@@ -53,7 +53,7 @@ class QueryStateTest {
             state.setBestTime(B, 300);
             state.setTripLabel(B, tripLabel(B, 300));
 
-            state.startPass();
+            state.startPass(false);
             state.setBestTime(A, 90);
             state.setBestTime(C, 250);
             state.setTripLabel(C, tripLabel(C, 260));
@@ -74,7 +74,7 @@ class QueryStateTest {
             state.setBestTime(B, 150);
 
             // a later pass reaches B in round 0, but later than the pass before did in round 1
-            state.startPass();
+            state.startPass(false);
             state.setBestTime(B, 180);
             assertEquals(180, state.getComparableBestTime(B));
             state.addNewRound();
@@ -91,15 +91,15 @@ class QueryStateTest {
             assertEquals(100, state.getComparableBestTime(A));
 
             // two passes that end in round 0 and 1, each improving A there
-            state.startPass();
+            state.startPass(false);
             state.setBestTime(A, 80);
-            state.startPass();
+            state.startPass(false);
             state.setBestTime(A, 70);
             state.addNewRound();
             state.setTripLabel(A, tripLabel(A, 75));
 
             // the next pass runs through all rounds
-            state.startPass();
+            state.startPass(false);
             state.addNewRound();
             assertEquals(70, state.getComparableBestTime(A));
             assertEquals(75, state.getBestTripTime(A));
@@ -115,7 +115,7 @@ class QueryStateTest {
             state.addNewRound();
             state.setBestTime(B, 50);
 
-            state.startPass();
+            state.startPass(false);
             state.setBestTime(A, 120);
             state.setBestTime(B, 40);
             state.addNewRound();

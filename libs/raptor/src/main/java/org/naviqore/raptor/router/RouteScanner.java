@@ -67,9 +67,6 @@ class RouteScanner {
     private final List<FoundBoarding> foundBoardings = new ArrayList<>();
     // how long after the start of a journey its first trip may leave at the latest, see setFirstTripLimit
     private int firstTripLimit = NO_LIMIT;
-    // the source stops and their labels at the start of the current pass, see setSourceLabels
-    private int[] sourceStopIndices = new int[0];
-    private QueryState.Label[] sourceLabels = new QueryState.Label[0];
     // the time beyond which a label is of no use, see setTimeLimit
     private int timeLimit;
     // the boardings found along trip transfers, by route: those to board in the round scanned, and in the next
@@ -179,25 +176,13 @@ class RouteScanner {
     /**
      * Limits how long after the start of a journey, a source stop at its source time or a stop walked to from it, its
      * first trip may leave (routing backward: how long before the end its last trip may arrive). A pass of a range
-     * query takes only trips leaving in the time window, the rest of which this is.
+     * query takes only trips leaving in the time window, the rest of which this is. Each start of a journey at a stop
+     * has a limit of its own, and an arrival that starts no journey has none, see {@link QueryState}.
      *
      * @param duration the limit in seconds, inclusive, or -1 for none.
      */
     void setFirstTripLimit(int duration) {
         firstTripLimit = duration;
-    }
-
-    /**
-     * Sets the source stops and the array their labels at the start of each pass are in. A source stop that another one
-     * reaches earlier on foot boards from that walk, but under a limit of the first trip (see
-     * {@link #setFirstTripLimit}) also from its own label, whose limit is later.
-     *
-     * @param stopIndices the indices of the source stops.
-     * @param labels      the labels of the source stops, in the order of their indices, updated by each pass.
-     */
-    void setSourceLabels(int[] stopIndices, QueryState.Label[] labels) {
-        sourceStopIndices = stopIndices;
-        sourceLabels = labels;
     }
 
     /**
@@ -601,10 +586,25 @@ class RouteScanner {
             queryState.setTripLabel(idx, label);
             queryState.mark(idx);
             return true;
-        } else if (isBetter(targetTime, queryState.getBestTripTime(idx))) {
+        }
+        boolean boardsAfterStarts = boardsAfterStarts(idx, targetTime);
+        if (boardsAfterStarts) {
+            queryState.setLabel(round, idx, label);
+            queryState.mark(idx);
+        }
+        if (isBetter(targetTime, queryState.getBestTripTime(idx))) {
             queryState.setTripLabel(idx, label);
         }
-        return false;
+        return boardsAfterStarts;
+    }
+
+    /**
+     * Whether the next round boards after an arrival on a trip that is no improvement at its stop: under a limit of
+     * the first trip, if only starts of journeys beat it there, see {@link QueryState#isBestAfterStarts}.
+     */
+    private boolean boardsAfterStarts(int idx, int targetTime) {
+        return firstTripLimit != NO_LIMIT && !stops[idx].refusesTransfers() && queryState.isBestAfterStarts(idx,
+                targetTime);
     }
 
     /**
@@ -1174,6 +1174,10 @@ class RouteScanner {
 
             return false;
         } else {
+            if (isInTime && boardsAfterStarts(stopIdx, targetTime)) {
+                queryState.setLabel(thisRound, stopIdx, routeLabel(activeTrip, targetTime, currentRouteIdx, stopIdx));
+                queryState.mark(stopIdx);
+            }
             if (isInTime && isBetter(targetTime, queryState.getBestTripTime(stopIdx))) {
                 // the earliest arrival on a trip so far, which walks start from
                 queryState.setTripLabel(stopIdx, routeLabel(activeTrip, targetTime, currentRouteIdx, stopIdx));
@@ -1212,21 +1216,19 @@ class RouteScanner {
     }
 
     /**
-     * Finds the possible trip on a route after a label at a stop, or where a walk from a source stop reached another
-     * one under a limit of the first trip, after either the walk or the source stop's own label: the later label may be
-     * in time for a trip beyond the limit of the walk, and of equally good trips, the one without the walk is taken.
+     * Finds the possible trip on a route after a label at a stop, or under a limit of the first trip, after any label
+     * that starts a journey there if the label does: a later one may be in time for a trip beyond the limit of an
+     * earlier one, and of equally good trips, the one of the first is taken, the stop's own before a walk to it.
      */
     private @Nullable ActiveTrip findPossibleTripAfter(QueryState.Label label, Stop stop, int stopOffset, int routeIdx,
                                                        int numberOfStops) {
-        ActiveTrip trip = findPossibleTrip(label, stop, stopOffset, routeIdx, numberOfStops);
-        if (firstTripLimit == NO_LIMIT || label.type() != QueryState.LabelType.TRANSFER || !isStartOfJourney(label)) {
-            return trip;
+        if (firstTripLimit == NO_LIMIT || !isStartOfJourney(label)) {
+            return findPossibleTrip(label, stop, stopOffset, routeIdx, numberOfStops);
         }
 
-        for (int i = 0; i < sourceStopIndices.length; i++) {
-            if (sourceStopIndices[i] == label.stopIdx()) {
-                return better(findPossibleTrip(sourceLabels[i], stop, stopOffset, routeIdx, numberOfStops), trip);
-            }
+        ActiveTrip trip = null;
+        for (QueryState.Label startLabel : queryState.getStartLabels(label.stopIdx())) {
+            trip = better(trip, findPossibleTrip(startLabel, stop, stopOffset, routeIdx, numberOfStops));
         }
         return trip;
     }
@@ -1513,8 +1515,6 @@ class RouteScanner {
     }
 
     /**
-     * A trip that a trip transfer allows changing to, see {@link #findTripTransferTarget}.
-    /**
      * A boarding found along a group of trip transfers, see {@link #addPendingBoarding}.
      *
      * @param target    the trip to board.
@@ -1525,6 +1525,8 @@ class RouteScanner {
     private record FoundBoarding(TransferTarget target, int position, int time, int entryTime) {
     }
 
+    /**
+     * A trip that a trip transfer allows changing to, see {@link #findTripTransferTarget}.
      *
      * @param transferTime the time the trip transfer takes.
      */

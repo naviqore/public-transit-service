@@ -4,10 +4,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.TimeType;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.BitSet;
-import java.util.List;
+import java.util.*;
 import java.util.function.IntUnaryOperator;
 
 /**
@@ -28,6 +25,11 @@ import java.util.function.IntUnaryOperator;
  * improves, not the number of stops. A query of one pass needs no best times per round: its rounds only improve on the
  * rounds before them, so the best times of its current round are those of all its rounds, and all rounds share one
  * array.
+ * <p>
+ * A pass of an isoline range query limits the first trip of a journey (see {@link RouteScanner#setFirstTripLimit}), so
+ * the labels that start a journey, at a source stop or after a walk from one, differ from all others: an earlier one
+ * does not beat a later one, whose limit is later, nor an arrival that starts no journey, which has none. A stop then
+ * keeps every label that starts a journey there, and besides the best of them the best arrival that starts none.
  * <p>
  * The marked stops are bit sets, which a round reads in the order of the stops by their set bits: a round marks few of
  * all stops, and a range query runs many rounds.
@@ -54,6 +56,11 @@ final class QueryState {
     private final List<BitSet> changedStopsPerRound = new ArrayList<>();
     // the stops whose best arrival on a trip the current round improved, to walk on from
     private final BitSet tripArrivalImprovedMask;
+    // under a limit of the first trip: the labels that start a journey in the current pass, by stop, and the stops a
+    // journey started at in any pass
+    private final Map<Integer, List<Label>> startLabels = new HashMap<>();
+    private final BitSet startStops;
+    private boolean firstTripLimited;
     // the best time at the target per round, of the round and the rounds before it
     private int[] bestTimesAtTarget = new int[0];
     // the marked stops for route scanning and footpath relaxing
@@ -76,14 +83,19 @@ final class QueryState {
         markedStopsMaskThisRound = new BitSet(stops.length);
         markedStopsMaskNextRound = new BitSet(stops.length);
         tripArrivalImprovedMask = new BitSet(stops.length);
+        startStops = new BitSet(stops.length);
 
-        startPass();
+        startPass(false);
     }
 
     /**
      * Starts a pass at round 0, without any marked stop, keeping the labels and best times of the passes before.
+     *
+     * @param firstTripLimited whether the pass limits the first trip of a journey.
      */
-    void startPass() {
+    void startPass(boolean firstTripLimited) {
+        this.firstTripLimited = firstTripLimited;
+        startLabels.clear();
         round = 0;
         markedStopsMaskThisRound.clear();
         markedStopsMaskNextRound.clear();
@@ -192,6 +204,54 @@ final class QueryState {
      */
     void setLabel(int round, int stopIdx, @Nullable Label label) {
         bestLabelsPerRound.get(round)[stopIdx] = label;
+    }
+
+    /**
+     * Whether the current pass limits the first trip of a journey.
+     */
+    boolean isFirstTripLimited() {
+        return firstTripLimited;
+    }
+
+    /**
+     * Adds a label that starts a journey in the current pass, which a stop keeps under a limit of the first trip.
+     */
+    void addStartLabel(Label label) {
+        if (firstTripLimited) {
+            startLabels.computeIfAbsent(label.stopIdx(), _ -> new ArrayList<>(1)).add(label);
+            startStops.set(label.stopIdx());
+        }
+    }
+
+    /**
+     * Gets the labels that start a journey at a stop in the current pass, in the order added.
+     */
+    List<Label> getStartLabels(int stopIdx) {
+        return startLabels.getOrDefault(stopIdx, List.of());
+    }
+
+    /**
+     * Whether an arrival that starts no journey is the best of its kind at a stop a journey starts at under a limit of
+     * the first trip, up to the current round: it is then of use even if a start there is as good, since it may catch
+     * a trip leaving after the limit of the start. The rounds after the first hold only labels that start no journey.
+     *
+     * @param comparableTime the time of the arrival, see {@link #getComparableTime(Label)}.
+     */
+    boolean isBestAfterStarts(int stopIdx, int comparableTime) {
+        if (!startStops.get(stopIdx)) {
+            return false;
+        }
+        for (int i = 1; i <= round; i++) {
+            Label label = bestLabelsPerRound.get(i)[stopIdx];
+            if (label == null) {
+                continue;
+            }
+            int time = getComparableTime(label);
+            if (timeType == TimeType.DEPARTURE ? time <= comparableTime : time >= comparableTime) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
