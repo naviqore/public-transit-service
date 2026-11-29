@@ -63,6 +63,8 @@ class RouteScanner {
     // on a route with trip transfers, the trips ridden besides the active trip, which is the earliest: later trips
     // that may change to trips the active trip may not, see covers
     private final List<ActiveTrip> otherTrips = new ArrayList<>();
+    // the boardings found along a group of trip transfers at a call, see addPendingBoarding
+    private final List<FoundBoarding> foundBoardings = new ArrayList<>();
     // how long after the start of a journey its first trip may leave at the latest, see setFirstTripLimit
     private int firstTripLimit = NO_LIMIT;
     // the source stops and their labels at the start of the current pass, see setSourceLabels
@@ -664,8 +666,8 @@ class RouteScanner {
      * another. The trips of this route are those that can be boarded where the active trip was, the active trip and
      * those after it (before it, routing backward) on every day to scan: one trip may refuse a change that a later one
      * allows, also one of another service day. A trip boarded along a trip transfer is the first that transfer allows,
-     * so a later trip counts only if the transfer allows it too. The trips of a day are read until one reaches the stop
-     * no earlier than the best trip found leaves.
+     * so a later trip counts only if the transfer allows it too. Every boarding found counts that no earlier one leads
+     * to (see {@link #leadsTo}): the later of two trips of the other route may change to trips the earlier may not.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -712,10 +714,7 @@ class RouteScanner {
         int stopTransferTime = changesByStops ? transferTime(group, TripTransfers.DEFAULT) : NOT_POSSIBLE;
         int changedByStops = activeTime + timeDirection * stopTransferTime;
 
-        TransferTarget best = null;
-        int bestPosition = 0;
-        int bestTime = 0;
-        int bestEntryTime = 0;
+        foundBoardings.clear();
         for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
             DayStopTimes day = days[dayIndex];
             int numberOfTrips = day.numberOfTrips(routeIdx);
@@ -736,8 +735,7 @@ class RouteScanner {
                 // in time, and if one of its trips is boarded after the active trip (before it, routing backward)
                 int dayTime = stopTimes[routeStopTimes + (forward ? 0 : numberOfTrips - 1) * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
                 int furthestTime = (forward ? day.routeLatest()[routeIdx] : day.routeEarliest()[routeIdx]) + timeOffset;
-                if ((best != null && !isBetter(dayTime,
-                        best.entryTime())) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
+                if (isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
                         changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
                     continue;
                 }
@@ -748,7 +746,7 @@ class RouteScanner {
             for (int trip = firstTrip; trip >= 0 && trip < numberOfTrips; trip += timeDirection) {
                 // when the trip reaches the stop, and when it is boarded where the active trip was
                 int time = stopTimes[routeStopTimes + trip * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
-                if ((best != null && !isBetter(time, best.entryTime())) || isBeyondTimeLimit(time)) {
+                if (isBeyondTimeLimit(time)) {
                     break;
                 }
                 if (stopTransferTime != NOT_POSSIBLE && !isBetter(time, changedByStops)) {
@@ -765,48 +763,79 @@ class RouteScanner {
                 if (changesByStops && !hasRules) {
                     continue;
                 }
-                if (!group.mayChange(position, forward)) {
+                if (!group.mayChange(position, forward) || !(active || isBoardedLikeActiveTrip(activeTrip, position,
+                        entryTime))) {
                     continue;
                 }
-                // whether a later trip can be boarded where the active trip was is asked of the few that do better
                 TransferTarget target = inSeat ? findTripTransferTarget(group, targetOffset, position, time,
                         true) : findTripTransferTarget(group, call, targetOffset, position, time, dayIndex, trip);
-                if (target != null && (best == null || isBetter(target.entryTime(),
-                        best.entryTime())) && (active || isBoardedLikeActiveTrip(activeTrip, position, entryTime))) {
-                    best = target;
-                    bestPosition = position;
-                    bestTime = time;
-                    bestEntryTime = entryTime;
+                if (target == null || isBeyondTimeLimit(target.entryTime())) {
+                    continue;
+                }
+                boolean isLedTo = false;
+                for (FoundBoarding found : foundBoardings) {
+                    if (leadsTo(group, found, target, inSeat)) {
+                        isLedTo = true;
+                        break;
+                    }
+                }
+                if (!isLedTo) {
+                    foundBoardings.add(new FoundBoarding(target, position, time, entryTime));
                 }
             }
         }
-        if (best == null || isBeyondTimeLimit(best.entryTime())) {
-            return;
+
+        for (FoundBoarding found : foundBoardings) {
+            addPendingBoarding(group, call, targetOffset, activeTrip, arrivalIdx, routeIdx, inSeat, found);
         }
+    }
+
+    /**
+     * Whether a boarding found along a group of trip transfers leads to the trip of another one: its own trip is no
+     * later (earlier, routing backward) and is that trip, or the trip it changes from may change to that trip too, so
+     * that the scan of the other route reaches it, see {@link #isBoardedLikeActiveTrip}.
+     */
+    private boolean leadsTo(TripTransfers.Group group, FoundBoarding found, TransferTarget target, boolean inSeat) {
+        TransferTarget foundTarget = found.target();
+        if (isBetter(target.entryTime(), foundTarget.entryTime())) {
+            return false;
+        }
+        boolean sameTrip = foundTarget.dayIndex() == target.dayIndex() && foundTarget.tripOffset() == target.tripOffset();
+        return sameTrip || changeTime(group, found.position(), found.time(), target.tripOffset(), target.entryTime(),
+                inSeat) != NOT_POSSIBLE;
+    }
+
+    /**
+     * Adds a boarding found along a group of trip transfers for the next round, unless the labels at the stop board
+     * its trip anyway, see {@link #boardsAtStop}.
+     */
+    private void addPendingBoarding(TripTransfers.Group group, int call, int targetOffset, ActiveTrip activeTrip,
+                                    int arrivalIdx, int routeIdx, boolean inSeat, FoundBoarding found) {
+        TransferTarget target = found.target();
         // the labels of a query of several passes may be of a pass before, which boarded after them; and a call that
         // picks up no one is not boarded at the stop
         boolean boardingCall = (forward ? group.toBoarding : group.fromAlighting)[call];
         if (!severalPasses && boardingCall && boardsAtStop(forward ? group.toStopIdx : group.fromStopIdx,
-                best.entryTime())) {
+                target.entryTime())) {
             return;
         }
 
         // the labels the boarding follows: the trip of this route, and between two stops, the transfer as a walk, or
         // staying on board, which is no walk but tells the stop the next trip leaves from (routing backward: reaches)
-        QueryState.Label previousLabel = new QueryState.Label(bestEntryTime, bestTime, QueryState.LabelType.ROUTE,
-                routeIdx, bestPosition, arrivalIdx, activeTrip.previousLabel);
+        QueryState.Label previousLabel = new QueryState.Label(found.entryTime(), found.time(),
+                QueryState.LabelType.ROUTE, routeIdx, found.position(), arrivalIdx, activeTrip.previousLabel);
         if (!group.isAtOneStop()) {
-            int rule = forward ? group.rule(bestPosition, best.tripOffset()) : group.rule(best.tripOffset(),
-                    bestPosition);
+            int rule = forward ? group.rule(found.position(), target.tripOffset()) : group.rule(target.tripOffset(),
+                    found.position());
             QueryState.LabelType type = rule == TripTransfers.IN_SEAT ? QueryState.LabelType.IN_SEAT : QueryState.LabelType.TRANSFER;
-            previousLabel = new QueryState.Label(bestTime, bestTime + timeDirection * best.transferTime(), type,
-                    QueryState.NO_INDEX, QueryState.NO_INDEX, forward ? group.toStopIdx : group.fromStopIdx,
+            previousLabel = new QueryState.Label(found.time(), found.time() + timeDirection * target.transferTime(),
+                    type, QueryState.NO_INDEX, QueryState.NO_INDEX, forward ? group.toStopIdx : group.fromStopIdx,
                     previousLabel);
         }
         addPendingBoarding(forward ? group.toRouteIdx : group.fromRouteIdx, targetOffset,
-                new ActiveTrip(best.tripOffset(), best.entryTime(), best.dayTimeOffset(), previousLabel,
-                        best.stopTimes(), best.firstStopTimeIdx(), best.dayIndex(), best.entryOffset(),
-                        new BoardingByRule(group, bestPosition, bestTime, inSeat)));
+                new ActiveTrip(target.tripOffset(), target.entryTime(), target.dayTimeOffset(), previousLabel,
+                        target.stopTimes(), target.firstStopTimeIdx(), target.dayIndex(), target.entryOffset(),
+                        new BoardingByRule(group, found.position(), found.time(), inSeat)));
     }
 
     /**
@@ -958,7 +987,8 @@ class RouteScanner {
     /**
      * Gets the time a group of trip transfers takes to change from a known trip to another trip, or
      * {@link #NOT_POSSIBLE} if the rule of the pair refuses the change or the other trip leaves (arrives, routing
-     * backward) too early (late) for it.
+     * backward) too early (late) for it. A vehicle continues as a trip of the same service day or the next one, so
+     * staying on board takes less than a day: a trip that only runs days later is another vehicle.
      *
      * @param knownPosition the position of the known trip on its route.
      * @param time          the time the known trip reaches (routing backward: leaves) its stop.
@@ -970,6 +1000,9 @@ class RouteScanner {
                            boolean inSeat) {
         int rule = forward ? group.rule(knownPosition, position) : group.rule(position, knownPosition);
         if (inSeat && rule != TripTransfers.IN_SEAT) {
+            return NOT_POSSIBLE;
+        }
+        if (rule == TripTransfers.IN_SEAT && Math.abs(tripTime - time) >= SECONDS_IN_DAY) {
             return NOT_POSSIBLE;
         }
         int transferTime = transferTime(group, rule);
@@ -1481,6 +1514,17 @@ class RouteScanner {
 
     /**
      * A trip that a trip transfer allows changing to, see {@link #findTripTransferTarget}.
+    /**
+     * A boarding found along a group of trip transfers, see {@link #addPendingBoarding}.
+     *
+     * @param target    the trip to board.
+     * @param position  the position on its route of the trip changed from (routing backward: changed to).
+     * @param time      the time that trip reaches (routing backward: leaves) the stop of the group.
+     * @param entryTime the time that trip is boarded at (alighted from) where the active trip was.
+     */
+    private record FoundBoarding(TransferTarget target, int position, int time, int entryTime) {
+    }
+
      *
      * @param transferTime the time the trip transfer takes.
      */
