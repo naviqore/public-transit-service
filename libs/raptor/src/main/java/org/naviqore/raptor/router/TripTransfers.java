@@ -318,6 +318,15 @@ final class TripTransfers {
         }
 
         /**
+         * Whether a trip transfer of the group names a trip, which then changes unlike the trips none names.
+         *
+         * @param from whether the trip is one the group starts from, or one it ends at.
+         */
+        boolean namesTrip(int position, boolean from) {
+            return Arrays.binarySearch(from ? fromPositions : toPositions, position) >= 0;
+        }
+
+        /**
          * Whether a trip transfer names the trip, or a trip of the other route.
          */
         private boolean hasTripRules(int knownPosition, boolean from) {

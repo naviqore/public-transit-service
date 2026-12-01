@@ -22,9 +22,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * same stop transfer times where none does, and a trip transfer that refuses a change or takes longer than the stop
  * never hides another arrival at the stop. A later trip that a trip transfer allows to change is found on another
  * service day too, and a trip boarded along a trip transfer leads to no later trip that transfer refuses. Of two trips
- * of a route that each change to a trip of their own, either is followed. A vehicle continues as another trip within a
- * day. A route calling twice at a stop is changed to at the call reached in time. A search ends where trip transfers
- * lead in a circle.
+ * of a route that each change to a trip of their own, either is followed. A vehicle continues as the trip of its
+ * service day, or of the next one if that leaves earlier in the day. A route calling twice at a stop is changed to at
+ * the call reached in time. A search ends where trip transfers lead in a circle.
  */
 class RaptorRouterTripTransferTest {
 
@@ -354,6 +354,37 @@ class RaptorRouterTripTransferTest {
             assertEquals(at(8, 23),
                     raptor.isolineQuery(Map.of("S", at(8, 0)), TimeType.DEPARTURE, config).get("E").getArrivalTime(),
                     message);
+        }
+    }
+
+    @Test
+    void feedersOfOneRoute_changeToEveryTripTheyMay() {
+        // F runs S - C at 08:00 and 08:04, reaching C at 08:05 and 08:08; X runs C - D at 08:09 and 08:13, reaching D
+        // after 5; Y runs D - E at 08:19. Both F change to the X of 08:09, only the later F to the X of 08:13 too,
+        // which alone changes to Y: from S at 08:00, the later F leads to E though its first X is that of the earlier
+        RaptorRouterBuilder builder = builder("S", "C", "D", "E");
+        builder.addRoute("F", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "C"));
+        int[][] times = {{8 * 60, 8 * 60 + 5}, {8 * 60 + 4, 8 * 60 + 8}};
+        for (int i = 0; i < times.length; i++) {
+            builder.addTrip("F-" + i, "F");
+            builder.addStopTime("F", "F-" + i, 0, "S", times[i][0] * 60, times[i][0] * 60);
+            builder.addStopTime("F", "F-" + i, 1, "C", times[i][1] * 60, times[i][1] * 60);
+        }
+        addRoute(builder, "X", List.of("C", "D"), new int[]{0, 5}, 8 * 60 + 9, 8 * 60 + 13);
+        addRoute(builder, "Y", List.of("D", "E"), new int[]{0, 4}, 8 * 60 + 19);
+        builder.refuseTransfers("C", "C");
+        builder.refuseTransfers("D", "D");
+        builder.addTripTransfer(trips("C", "F-0", "C", "X-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        builder.addTripTransfer(trips("C", "F-1", "C", "X-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        builder.addTripTransfer(trips("C", "F-1", "C", "X-1", TripTransfer.Type.MINIMUM_TIME, 0));
+        builder.addTripTransfer(trips("D", "X-1", "D", "Y-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        RaptorAlgorithm raptor = builder.build();
+
+        for (int minute : new int[]{0, 4}) {
+            List<Connection> connections = route(raptor, Map.of("S", at(8, minute)), "E", QueryConfig.defaults());
+            assertEquals(1, connections.size());
+            assertEquals(List.of("F-1", "X-1", "Y-0"), tripsOf(connections.getFirst()));
+            assertEquals(at(8, 23), connections.getFirst().getArrivalTime());
         }
     }
 
@@ -825,7 +856,124 @@ class RaptorRouterTripTransferTest {
     }
 
     @Test
-    void anInSeatTransfer_continuesWithinADay() {
+    void anInSeatTransfer_continuesAsTheTripOfItsServiceDay() {
+        // Q runs A - S at 00:30, reaching S at 00:40, and R runs S - T at 24:55 of the same service day, every day:
+        // the vehicle of Q continues as the R of its own service day, a day later, not as the R of the service day
+        // before, which leaves S fifteen minutes after Q arrives
+        RaptorRouterBuilder builder = builder(RaptorConfig.builder().daysToScan(3).build(), "A", "S", "T");
+        builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
+        builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "T"));
+        addTripOfTwoStops(builder, "Q", "Q-0", List.of("A", "S"), 30, true, false);
+        addTripOfTwoStops(builder, "R", "R-0", List.of("S", "T"), 24 * 60 + 55, false, true);
+        builder.addTripTransfer(trips("S", "Q-0", "S", "R-0", TripTransfer.Type.IN_SEAT, 0));
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.defaults();
+
+        Connection connection = route(raptor, Map.of("A", at(0, 20)), "T", config).getFirst();
+        assertEquals(List.of("Q-0", "R-0"), tripsOf(connection));
+        assertEquals(at(0, 30), connection.getDepartureTime());
+        assertEquals(at(24 + 1, 5), connection.getArrivalTime());
+
+        connection = raptor.connectionQuery(Map.of("T", at(24 + 1, 10)), Map.of("A", 0), TimeType.ARRIVAL, config)
+                .getFirst();
+        assertEquals(at(0, 30), connection.getDepartureTime());
+        assertEquals(at(24 + 1, 5), connection.getArrivalTime());
+    }
+
+    @Test
+    void anInSeatTransfer_continuesAsTheTripOfTheNextServiceDayThatLeavesEarlier() {
+        // Q runs A - S at 23:45, reaching S at 23:55, and R runs S - T at 00:05, every day: the vehicle of Q continues
+        // as the R of the next service day
+        RaptorRouterBuilder builder = builder(RaptorConfig.builder().daysToScan(3).build(), "A", "S", "T");
+        builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
+        builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "T"));
+        addTripOfTwoStops(builder, "Q", "Q-0", List.of("A", "S"), 23 * 60 + 45, true, false);
+        addTripOfTwoStops(builder, "R", "R-0", List.of("S", "T"), 5, false, true);
+        builder.addTripTransfer(trips("S", "Q-0", "S", "R-0", TripTransfer.Type.IN_SEAT, 0));
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.defaults();
+
+        Connection connection = route(raptor, Map.of("A", at(23, 40)), "T", config).getFirst();
+        assertEquals(List.of("Q-0", "R-0"), tripsOf(connection));
+        assertEquals(at(24, 15), connection.getArrivalTime());
+
+        connection = raptor.connectionQuery(Map.of("T", at(24, 20)), Map.of("A", 0), TimeType.ARRIVAL, config)
+                .getFirst();
+        assertEquals(at(23, 45), connection.getDepartureTime());
+    }
+
+    @Test
+    void anInSeatTransfer_continuesAtTheFirstCallOfARouteCallingTwice() {
+        // Q runs A - S at 08:00, reaching S at 08:10, where it sets down no one; L runs S - Y - S - T, leaving S at
+        // 08:11 and, a day later, at 08:10:30, picking up no one at S; both run every day. The vehicle of Q continues
+        // as the L of its service day from its first call, not as the L of the day before at its second call, which
+        // leaves S half a minute after Q arrives
+        RaptorRouterBuilder builder = builder(RaptorConfig.builder().daysToScan(3).build(), "A", "S", "Y", "T");
+        builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
+        addTripOfTwoStops(builder, "Q", "Q-0", List.of("A", "S"), 8 * 60, true, false);
+        List<String> stops = List.of("S", "Y", "S", "T");
+        builder.addRoute("L", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, stops);
+        builder.addTrip("L-0", "L");
+        int day = 24 * 3600;
+        int[] times = {8 * 3600 + 11 * 60, 8 * 3600 + 15 * 60, day + 8 * 3600 + 630, day + 8 * 3600 + 675};
+        for (int i = 0; i < times.length; i++) {
+            builder.addStopTime("L", "L-0", i, stops.get(i), times[i], times[i], i % 2 == 1, i % 2 == 1);
+        }
+        builder.addTripTransfer(trips("S", "Q-0", "S", "L-0", TripTransfer.Type.IN_SEAT, 0));
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.defaults();
+        OffsetDateTime arrival = at(24 + 8, 11).plusSeconds(15);
+
+        List<Connection> connections = route(raptor, Map.of("A", at(8, 0)), "T", config);
+        assertEquals(1, connections.size());
+        assertEquals(at(8, 11), connections.getFirst().getRouteLegs().getLast().getDepartureTime());
+        assertEquals(arrival, connections.getFirst().getArrivalTime());
+
+        connections = raptor.connectionQuery(Map.of("T", arrival), Map.of("A", 0), TimeType.ARRIVAL, config);
+        assertEquals(1, connections.size());
+        assertEquals(at(8, 0), connections.getFirst().getDepartureTime());
+        assertEquals(at(8, 11), connections.getFirst().getRouteLegs().getLast().getDepartureTime());
+    }
+
+    @Test
+    void aLaterTripBoardedAlongATripTransferBetweenStops_walksAsItsOwnRuleTells() {
+        // P runs S - C, reaching C at 08:00; X runs B - D at 08:01 and 08:07, reaching D after 10; Y runs D - E at
+        // 08:18. The vehicle of P continues as the X of 08:01, which may not change to Y; P changes to the X of 08:07
+        // in six minutes, and that X to Y in no time: the walk from C to B is shown, also where the search rides the
+        // X of 08:01 first
+        RaptorRouterBuilder builder = builder("S", "C", "B", "D", "E");
+        addRoute(builder, "P", List.of("S", "C"), new int[]{0, 10}, 7 * 60 + 50);
+        addRoute(builder, "X", List.of("B", "D"), new int[]{0, 10}, 8 * 60 + 1, 8 * 60 + 7);
+        addRoute(builder, "Y", List.of("D", "E"), new int[]{0, 10}, 8 * 60 + 18);
+        builder.addTransfer("C", "B", 60);
+        builder.addTripTransfer(trips("C", "P-0", "B", "X-0", TripTransfer.Type.IN_SEAT, 0));
+        builder.addTripTransfer(trips("C", "P-0", "B", "X-1", TripTransfer.Type.MINIMUM_TIME, 360));
+        builder.addTripTransfer(trips("D", "X-0", "D", "Y-0", TripTransfer.Type.NOT_POSSIBLE, 0));
+        builder.addTripTransfer(trips("D", "X-1", "D", "Y-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.defaults();
+
+        List<Connection> forward = route(raptor, Map.of("S", at(7, 50)), "E", config);
+        List<Connection> backward = raptor.connectionQuery(Map.of("E", at(8, 28)), Map.of("S", 0), TimeType.ARRIVAL,
+                config);
+        Connection isoline = raptor.isolineQuery(Map.of("S", at(7, 50)), TimeType.DEPARTURE, config).get("E");
+
+        for (Connection connection : List.of(forward.getFirst(), backward.getFirst(), isoline)) {
+            assertEquals(List.of("P-0", "X-1", "Y-0"), tripsOf(connection));
+            List<Leg> legs = connection.getLegs();
+            assertEquals(4, legs.size());
+            assertEquals(Leg.Type.WALK_TRANSFER, legs.get(1).getType());
+            assertEquals("C", legs.get(1).getFromStopId());
+            assertEquals("B", legs.get(1).getToStopId());
+            assertEquals(Duration.ofMinutes(6),
+                    Duration.between(legs.get(1).getDepartureTime(), legs.get(1).getArrivalTime()));
+        }
+        // the vehicle itself continues to D without a walk
+        assertEquals(2, route(raptor, Map.of("S", at(7, 50)), "D", config).getFirst().getLegs().size());
+    }
+
+    @Test
+    void anInSeatTransfer_continuesAsNoTripOfALaterDay() {
         // Q runs A - S at 09:50 every day, setting down no one at S; R runs S - T at 10:05, picking up no one at S, on
         // the day after the reference day only: the vehicle of Q continues as R on that day alone
         RaptorConfig raptorConfig = RaptorConfig.builder()
