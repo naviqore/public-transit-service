@@ -162,4 +162,37 @@ class RaptorRouterIsolineRangeStartsTest {
         assertLeg(toZ.getLegs().get(0), Leg.Type.ROUTE, "A", at(8, 5), "X", at(8, 7));
         assertLeg(toZ.getLegs().get(1), Leg.Type.ROUTE, "X", at(8, 30), "Z", at(9, 0));
     }
+
+    @Test
+    void aLaterTripALaterStartIsInTimeFor_isRiddenBesideTheEarlierOne() {
+        // X is a minute's walk from A and eight from B; R runs X - P at 08:10 and 08:18 and S runs P - Z at 08:26. P
+        // refuses transfers, except from the R of 08:18 to S. Over five minutes from 08:00 at A and B and from 08:16
+        // at X, the walk from B is in time for the R of 08:10, but only X's own start for the R of 08:18, which
+        // alone leads to Z
+        RaptorRouterBuilder builder = builder("A", "B", "X", "P", "Z");
+        builder.addTransfer("A", "X", 60);
+        builder.addTransfer("B", "X", 480);
+        builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("X", "P"));
+        for (int[] trip : new int[][]{{0, 8 * 60 + 10}, {1, 8 * 60 + 18}}) {
+            builder.addTrip("R-" + trip[0], "R");
+            builder.addStopTime("R", "R-" + trip[0], 0, "X", trip[1] * 60, trip[1] * 60);
+            builder.addStopTime("R", "R-" + trip[0], 1, "P", (trip[1] + 5) * 60, (trip[1] + 5) * 60);
+        }
+        addTrip(builder, "S", "P", 8 * 60 + 26, "Z", 8 * 60 + 30);
+        builder.refuseTransfers("P", "P");
+        builder.addTripTransfer(
+                new TripTransfer("P", null, "R-1", "P", null, "S-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        RaptorAlgorithm raptor = builder.build();
+
+        for (Map<String, OffsetDateTime> sources : List.of(Map.of("X", at(8, 16)),
+                Map.of("A", at(8, 0), "X", at(8, 16)), Map.of("A", at(8, 0), "B", at(8, 0), "X", at(8, 16)))) {
+            Connection toZ = raptor.isolineRangeQuery(sources, TimeType.DEPARTURE, Duration.ofMinutes(5),
+                    QueryConfig.defaults()).get("Z");
+
+            assertNotNull(toZ);
+            assertEquals(2, toZ.getLegs().size());
+            assertLeg(toZ.getLegs().get(0), Leg.Type.ROUTE, "X", at(8, 18), "P", at(8, 23));
+            assertLeg(toZ.getLegs().get(1), Leg.Type.ROUTE, "P", at(8, 26), "Z", at(8, 30));
+        }
+    }
 }

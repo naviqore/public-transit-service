@@ -340,6 +340,8 @@ class RouteScanner {
                     lastRound);
             if (withTransfers) {
                 activeTrip = board(activeTrip, possibleTrip, stopOffset);
+                activeTrip = boardAfterStarts(activeTrip, stopIdx, stop, stopOffset, currentRouteIdx, numberOfStops,
+                        lastRound);
             } else if (activeTrip == null || (possibleTrip != null && !isBetter(getTripTime(activeTrip, stopOffset),
                     possibleTrip.entryTime()))) {
                 // a trip boarded here replaces the active trip unless it is worse: the stop's label may be in time for
@@ -578,7 +580,33 @@ class RouteScanner {
             }
         }
 
-        return boardPending(board(activeTrip, possibleTrip, stopOffset), pending, stopOffset);
+        ActiveTrip boarded = boardAfterStarts(board(activeTrip, possibleTrip, stopOffset), stopIdx, stop, stopOffset,
+                routeIdx, numberOfStops, round - 1);
+        return boardPending(boarded, pending, stopOffset);
+    }
+
+    /**
+     * Boards the trips of a route with trip transfers after every label that starts a journey at a stop, under a limit
+     * of the first trip (see {@link #findPossibleTripAfter}): a later trip, which a later start is in time for, may
+     * change to trips the earliest may not, so both are ridden unless one covers the other, see {@link #board}.
+     *
+     * @return the active trip, the earliest (latest, routing backward) ridden.
+     */
+    private @Nullable ActiveTrip boardAfterStarts(@Nullable ActiveTrip activeTrip, int stopIdx, Stop stop,
+                                                  int stopOffset, int routeIdx, int numberOfStops, int lastRound) {
+        if (firstTripLimit == NO_LIMIT || !queryState.isMarkedThisRound(stopIdx)) {
+            return activeTrip;
+        }
+        QueryState.Label label = queryState.getLabel(lastRound, stopIdx);
+        if (label == null || !isStartOfJourney(label)) {
+            return activeTrip;
+        }
+
+        for (QueryState.Label startLabel : queryState.getStartLabels(stopIdx)) {
+            activeTrip = board(activeTrip, findPossibleTrip(startLabel, stop, stopOffset, routeIdx, numberOfStops),
+                    stopOffset);
+        }
+        return activeTrip;
     }
 
     /**
