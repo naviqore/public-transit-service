@@ -59,12 +59,12 @@ final class QueryState {
     private final List<BitSet> changedStopsPerRound = new ArrayList<>();
     // the stops whose best arrival on a trip the current round improved, to walk on from
     private final BitSet tripArrivalImprovedMask;
+    private final List<List<Label>> startLabels = new ArrayList<>();
+    private final List<int[]> bestTimesAfterStarts = new ArrayList<>();
     // under a limit of the first trip, the stops a journey starts at, each with a number: by stop that number, by
     // number the labels that start a journey there in the current pass, and by number and round the best time of the
     // arrivals that start none, comparable for boarding
     private int @Nullable [] startStopNumbers;
-    private final List<List<Label>> startLabels = new ArrayList<>();
-    private final List<int[]> bestTimesAfterStarts = new ArrayList<>();
     private boolean firstTripLimited;
     // the best time at the target per round, of the round and the rounds before it
     private int[] bestTimesAtTarget = new int[0];
