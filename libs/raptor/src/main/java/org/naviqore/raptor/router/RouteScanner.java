@@ -766,10 +766,8 @@ class RouteScanner {
         foundBoardings.clear();
         boolean readsEveryTrip = group.leadsFurtherByTrip(forward);
         boolean tripsLeadFurther = readsEveryTrip && group.hasTripsLeadingFurther(forward);
-        // whether a trip no trip transfer names is boarded, which covers all trips but those leading further
-        boolean boardsUnnamed = false;
         int bestEntryTime = forward ? INFINITY : -INFINITY;
-        for (int dayIndex = 0; dayIndex < days.length && !(boardsUnnamed && !tripsLeadFurther); dayIndex++) {
+        for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
             DayStopTimes day = days[dayIndex];
             int numberOfTrips = day.numberOfTrips(routeIdx);
             if (numberOfTrips == 0) {
@@ -798,6 +796,9 @@ class RouteScanner {
                         activeTrip.entryTime - timeOffset);
             }
 
+            // whether a trip no trip transfer names is boarded, which covers the trips after it but those leading
+            // further: the trips of its day only, since those of another day are not in the order of their times
+            boolean boardsUnnamed = false;
             for (int trip = firstTrip; trip >= 0 && trip < numberOfTrips; trip += timeDirection) {
                 // when the trip reaches the stop, and when it is boarded where the active trip was
                 int time = stopTimes[routeStopTimes + trip * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
@@ -953,10 +954,12 @@ class RouteScanner {
 
     /**
      * Gets the rule of a group of trip transfers for a known trip and another trip, by their positions on their routes:
-     * staying on board only where the vehicle continues (see {@link #continuesAt}), else as the stops allow.
+     * staying on board only where the vehicle continues (see {@link #continuesAt}), else the next rule that applies,
+     * and as the stops allow where that is to stay on board too.
      */
     private int rule(TripTransfers.Group group, int knownPosition, int position, boolean continues) {
-        int rule = forward ? group.rule(knownPosition, position) : group.rule(position, knownPosition);
+        int rule = forward ? group.rule(knownPosition, position, continues) : group.rule(position, knownPosition,
+                continues);
         return rule == TripTransfers.IN_SEAT && !continues ? TripTransfers.DEFAULT : rule;
     }
 

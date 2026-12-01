@@ -515,11 +515,15 @@ final class TripTransfers {
         }
 
         /**
-         * Gets the rule of a pair of trips, by their positions on their routes.
+         * Gets the rule of a pair of trips, by their positions on their routes: the most specific one that applies. The
+         * rule of the two trips to stay on board applies only where the vehicle of the one continues as the other; at
+         * other calls of their routes at the stop, the next rule does.
+         *
+         * @param continues whether a vehicle continues between the calls of the trips.
          */
-        int rule(int fromPosition, int toPosition) {
+        int rule(int fromPosition, int toPosition, boolean continues) {
             int i = Arrays.binarySearch(pairs, pair(fromPosition, toPosition));
-            if (i >= 0) {
+            if (i >= 0 && (continues || pairRules[i] != IN_SEAT)) {
                 return pairRules[i];
             }
             Integer rule = get(fromTripRules, fromPosition);
