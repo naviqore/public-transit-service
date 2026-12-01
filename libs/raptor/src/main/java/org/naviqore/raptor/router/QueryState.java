@@ -61,10 +61,14 @@ final class QueryState {
     private final BitSet tripArrivalImprovedMask;
     private final List<List<Label>> startLabels = new ArrayList<>();
     private final List<int[]> bestTimesAfterStarts = new ArrayList<>();
+    private final BitSet repeatedStartWalks = new BitSet();
     // under a limit of the first trip, the stops a journey starts at, each with a number: by stop that number, by
     // number the labels that start a journey there in the current pass, and by number and round the best time of the
     // arrivals that start none, comparable for boarding
     private int @Nullable [] startStopNumbers;
+    // those stops, to tell fast that a stop is none of them, and the walks from the source stops that reach a stop at
+    // the time of a start kept there, by the index of their transfer: the same in every pass
+    private @Nullable BitSet startStops;
     private boolean firstTripLimited;
     // the best time at the target per round, of the round and the rounds before it
     private int[] bestTimesAtTarget = new int[0];
@@ -209,7 +213,7 @@ final class QueryState {
     void setLabel(int round, int stopIdx, @Nullable Label label) {
         bestLabelsPerRound.get(round)[stopIdx] = label;
         // the rounds after the first hold only labels that start no journey
-        if (startStopNumbers != null && round > 0 && label != null && startStopNumbers[stopIdx] != NO_INDEX) {
+        if (startStopNumbers != null && startStops != null && round > 0 && label != null && startStops.get(stopIdx)) {
             int number = startStopNumbers[stopIdx];
             int[] times = bestTimesAfterStarts.get(number);
             if (round >= times.length) {
@@ -246,6 +250,26 @@ final class QueryState {
     }
 
     /**
+     * Whether a walk from a source stop is known to reach its stop at the time of a start kept there, see
+     * {@link #setRepeatedStartWalk}.
+     *
+     * @param transferIdx the index of the transfer of the walk.
+     */
+    boolean isRepeatedStartWalk(int transferIdx) {
+        return repeatedStartWalks.get(transferIdx);
+    }
+
+    /**
+     * Remembers that a walk from a source stop reaches its stop at the time of a start kept there, which the stop does
+     * not keep: the passes shift all starts alike, so it does in every pass.
+     *
+     * @param transferIdx the index of the transfer of the walk.
+     */
+    void setRepeatedStartWalk(int transferIdx) {
+        repeatedStartWalks.set(transferIdx);
+    }
+
+    /**
      * Adds a label that starts a journey in the current pass, if its stop keeps it, see {@link #keepsStartLabel}.
      */
     void addStartLabel(Label label) {
@@ -253,11 +277,13 @@ final class QueryState {
         if (!keepsStartLabel(stopIdx, label.targetTime())) {
             return;
         }
-        if (startStopNumbers == null) {
+        if (startStopNumbers == null || startStops == null) {
             startStopNumbers = new int[stops.length];
             Arrays.fill(startStopNumbers, NO_INDEX);
+            startStops = new BitSet(stops.length);
         }
         if (startStopNumbers[stopIdx] == NO_INDEX) {
+            startStops.set(stopIdx);
             startStopNumbers[stopIdx] = startLabels.size();
             startLabels.add(new ArrayList<>(1));
             bestTimesAfterStarts.add(new int[0]);
@@ -301,7 +327,7 @@ final class QueryState {
      * @param comparableTime the time of the arrival, see {@link #getComparableTime(Label)}.
      */
     boolean isBestAfterStarts(int stopIdx, int comparableTime) {
-        if (startStopNumbers == null || startStopNumbers[stopIdx] == NO_INDEX) {
+        if (startStopNumbers == null || startStops == null || !startStops.get(stopIdx)) {
             return false;
         }
         int[] times = bestTimesAfterStarts.get(startStopNumbers[stopIdx]);

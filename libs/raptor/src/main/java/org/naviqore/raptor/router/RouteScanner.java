@@ -380,18 +380,28 @@ class RouteScanner {
         if (activeTrip == null) {
             return trip;
         }
-        if (ridesAlready(activeTrip, trip) || otherTrips.stream().anyMatch(other -> ridesAlready(other, trip))) {
+        if (ridesAlready(activeTrip, trip)) {
             return activeTrip;
         }
-        if (isBetter(getTripTime(activeTrip, stopOffset), trip.entryTime())) {
-            if (!covers(activeTrip, trip, stopOffset) && otherTrips.stream()
-                    .noneMatch(other -> covers(other, trip, stopOffset))) {
-                otherTrips.removeIf(other -> covers(trip, other, stopOffset));
-                otherTrips.add(trip);
+        boolean later = isBetter(getTripTime(activeTrip, stopOffset), trip.entryTime());
+        boolean covered = later && covers(activeTrip, trip, stopOffset);
+        for (ActiveTrip other : otherTrips) {
+            if (ridesAlready(other, trip)) {
+                return activeTrip;
             }
+            covered |= later && covers(other, trip, stopOffset);
+        }
+        if (covered) {
             return activeTrip;
         }
-        otherTrips.removeIf(other -> covers(trip, other, stopOffset));
+
+        if (!otherTrips.isEmpty()) {
+            otherTrips.removeIf(other -> covers(trip, other, stopOffset));
+        }
+        if (later) {
+            otherTrips.add(trip);
+            return activeTrip;
+        }
         if (!covers(trip, activeTrip, stopOffset)) {
             otherTrips.add(activeTrip);
         }
@@ -594,15 +604,19 @@ class RouteScanner {
      */
     private @Nullable ActiveTrip boardAfterStarts(@Nullable ActiveTrip activeTrip, int stopIdx, Stop stop,
                                                   int stopOffset, int routeIdx, int numberOfStops, int lastRound) {
-        if (firstTripLimit == NO_LIMIT || !queryState.isMarkedThisRound(stopIdx)) {
+        // a journey starts before the first round only, and the trips of a route change alike unless a trip transfer
+        // names one of them
+        if (firstTripLimit == NO_LIMIT || lastRound != 0 || !tripTransfers.namesTrips(timeType,
+                routeIdx) || !queryState.isMarkedThisRound(stopIdx)) {
             return activeTrip;
         }
         QueryState.Label label = queryState.getLabel(lastRound, stopIdx);
-        if (label == null || !isStartOfJourney(label)) {
+        List<QueryState.Label> startLabels = queryState.getStartLabels(stopIdx);
+        if (label == null || !isStartOfJourney(label) || startLabels.size() < 2) {
             return activeTrip;
         }
 
-        for (QueryState.Label startLabel : queryState.getStartLabels(stopIdx)) {
+        for (QueryState.Label startLabel : startLabels) {
             activeTrip = board(activeTrip, findPossibleTrip(startLabel, stop, stopOffset, routeIdx, numberOfStops),
                     stopOffset);
         }
@@ -723,10 +737,11 @@ class RouteScanner {
      * those after it (before it, routing backward) on every day to scan: one trip may refuse a change that a later one
      * allows, also one of another service day. A trip boarded along a trip transfer is the first that transfer allows,
      * so a later trip counts only if the transfer allows it too. Where the trips may lead further one than another (see
-     * {@link TripTransfers.Group#leadsFurtherByTrip}), the boarding of every trip a trip transfer names counts, since
-     * it may change to trips no other trip may, and of the trips none names, which change alike, the best one. Else
-     * only the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its
-     * trip leaves.
+     * {@link TripTransfers.Group#leadsFurtherByTrip}), the boarding of every trip counts that no earlier one covers
+     * (see {@link #coversChangesOf}), since the trip may change to trips the earlier ones may not: once a trip no trip
+     * transfer names is boarded, only a trip that a trip transfer lets change further or sooner than those. Else only
+     * the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its trip
+     * leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -775,9 +790,11 @@ class RouteScanner {
 
         foundBoardings.clear();
         boolean readsEveryTrip = group.leadsFurtherByTrip(forward);
+        boolean tripsLeadFurther = readsEveryTrip && group.hasTripsLeadingFurther(forward);
+        // whether a trip no trip transfer names is boarded, which covers all trips but those leading further
+        boolean boardsUnnamed = false;
         int bestEntryTime = forward ? INFINITY : -INFINITY;
-        int bestEntryTimeOfUnnamed = bestEntryTime;
-        for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
+        for (int dayIndex = 0; dayIndex < days.length && !(boardsUnnamed && !tripsLeadFurther); dayIndex++) {
             DayStopTimes day = days[dayIndex];
             int numberOfTrips = day.numberOfTrips(routeIdx);
             if (numberOfTrips == 0) {
@@ -812,6 +829,9 @@ class RouteScanner {
                 if ((!readsEveryTrip && !isBetter(time, bestEntryTime)) || isBeyondTimeLimit(time)) {
                     break;
                 }
+                if (boardsUnnamed && !tripsLeadFurther) {
+                    break;
+                }
                 if (stopTransferTime != NOT_POSSIBLE && !isBetter(time, changedByStops)) {
                     break;
                 }
@@ -821,12 +841,16 @@ class RouteScanner {
                 }
 
                 int position = day.tripPosition(routeIdx, trip);
+                if (boardsUnnamed && !group.leadsFurther(position, forward)) {
+                    continue;
+                }
                 boolean active = dayIndex == activeTrip.dayIndex && trip == activeTripNumber;
                 boolean hasRules = active ? activeHasRules : group.hasRules(position, forward);
                 if (changesByStops && !hasRules) {
                     continue;
                 }
-                if (!group.mayChange(position, forward)) {
+                if (!group.mayChange(position, forward) || !(active || isBoardedLikeActiveTrip(activeTrip, position,
+                        entryTime, dayIndex))) {
                     continue;
                 }
                 TransferTarget target = inSeat ? findTripTransferTarget(group, targetOffset, position, time, dayIndex,
@@ -834,12 +858,8 @@ class RouteScanner {
                 if (target == null || isBeyondTimeLimit(target.entryTime())) {
                     continue;
                 }
-                // whether a later trip can be boarded where the active trip was is asked of the few that count
                 boolean better = isBetter(target.entryTime(), bestEntryTime);
-                boolean named = readsEveryTrip && group.namesTrip(position, forward);
-                boolean counts = readsEveryTrip ? named || isBetter(target.entryTime(),
-                        bestEntryTimeOfUnnamed) : better;
-                if (!counts || !(active || isBoardedLikeActiveTrip(activeTrip, position, entryTime, dayIndex))) {
+                if (readsEveryTrip ? isCovered(group, position, time, dayIndex, inSeat) : !better) {
                     continue;
                 }
                 if (!readsEveryTrip) {
@@ -849,15 +869,88 @@ class RouteScanner {
                 if (better) {
                     bestEntryTime = target.entryTime();
                 }
-                if (!named) {
-                    bestEntryTimeOfUnnamed = target.entryTime();
-                }
+                boardsUnnamed |= readsEveryTrip && !group.namesTrip(position, forward);
             }
         }
 
         for (FoundBoarding found : foundBoardings) {
             addPendingBoarding(group, call, targetOffset, activeTrip, arrivalIdx, routeIdx, inSeat, found);
         }
+    }
+
+    /**
+     * Whether a boarding found along a group of trip transfers covers that of a trip of the route, see
+     * {@link #coversChangesOf}.
+     */
+    private boolean isCovered(TripTransfers.Group group, int position, int time, int dayIndex, boolean inSeat) {
+        for (FoundBoarding found : foundBoardings) {
+            if (coversChangesOf(group, found, position, time, dayIndex, inSeat)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the trip of a boarding found along a group of trip transfers changes to every trip that a later trip of
+     * its route (earlier, routing backward) changes to, so that the boarding of that trip adds nothing: it reaches the
+     * stop earlier, and no trip transfer takes it longer by more than that, or lets only the other trip change. The two
+     * trips change alike but for the trip transfers that name one of them with a trip of the other route, which are
+     * compared pair by pair; a trip with a trip transfer for all its changes is not compared, nor are trips of
+     * different days, on which a vehicle continues as other trips.
+     *
+     * @param position the position of the other trip on the route.
+     * @param time     the time the other trip reaches (routing backward: leaves) the stop of the group.
+     * @param dayIndex the index of the day of the other trip among the days to scan.
+     * @param inSeat   whether only a rule to stay on board allows a change.
+     */
+    private boolean coversChangesOf(TripTransfers.Group group, FoundBoarding found, int position, int time,
+                                    int dayIndex, boolean inSeat) {
+        if (found.dayIndex() != dayIndex || group.hasOwnRule(found.position(), forward) || group.hasOwnRule(position,
+                forward)) {
+            return false;
+        }
+        int timeAhead = timeDirection * (time - found.time());
+        return changesAsPairsOf(group, position, found.position(), position, timeAhead, inSeat) && changesAsPairsOf(
+                group, found.position(), found.position(), position, timeAhead, inSeat);
+    }
+
+    /**
+     * Whether a trip changes to each trip that a trip transfer names with a given trip of its route, if another trip of
+     * the route does, see {@link #coversChangesOf}.
+     *
+     * @param pairedPosition the position of the trip whose pairs are compared.
+     * @param position       the position of the trip that is to change wherever the other does.
+     * @param otherPosition  the position of the other trip.
+     * @param timeAhead      the time the trip reaches the stop ahead of the other trip.
+     */
+    private boolean changesAsPairsOf(TripTransfers.Group group, int pairedPosition, int position, int otherPosition,
+                                     int timeAhead, boolean inSeat) {
+        int numberOfPairs = group.numberOfPairs();
+        for (int i = group.firstPair(pairedPosition, forward); i < numberOfPairs && group.pairTrip(i,
+                forward) == pairedPosition; i++) {
+            int partner = group.pairPartner(i, forward);
+            int otherTransferTime = transferTime(group, otherPosition, partner, inSeat);
+            if (otherTransferTime == NOT_POSSIBLE) {
+                continue;
+            }
+            int transferTime = transferTime(group, position, partner, inSeat);
+            if (transferTime == NOT_POSSIBLE || transferTime - otherTransferTime > timeAhead) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Gets the time the rule of a known trip and another trip takes, see
+     * {@link #transferTime(TripTransfers.Group, int)}.
+     *
+     * @param inSeat whether only a rule to stay on board allows the change.
+     */
+    private int transferTime(TripTransfers.Group group, int knownPosition, int position, boolean inSeat) {
+        int rule = forward ? group.rule(knownPosition, position) : group.rule(position, knownPosition);
+        return inSeat && rule != TripTransfers.IN_SEAT ? NOT_POSSIBLE : transferTime(group, rule);
     }
 
     /**

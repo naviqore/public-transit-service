@@ -75,11 +75,13 @@ final class TripTransfers {
     // per direction: the routes with a stop that has slots or starts groups, and those route stops
     private final boolean[][] routesWithTransfers;
     private final BitSet[] routeStopsWithTransfers;
+    // per direction: the routes with a trip that a trip transfer from them names (routing backward: to them)
+    private final boolean[][] routesNamingTrips;
 
     private TripTransfers(int numberOfStops, int numberOfGroups, int[] slotStops, int[][] governedRoutes,
                           Group[][] governingGroups, int[][] walkTargets, int[][] walksToOwnSlots, int[][] arrivalSlots,
                           Group[][][] groups, int[][][] stopSlots, boolean[][] routesWithTransfers,
-                          BitSet[] routeStopsWithTransfers) {
+                          BitSet[] routeStopsWithTransfers, boolean[][] routesNamingTrips) {
         this.numberOfStops = numberOfStops;
         this.numberOfGroups = numberOfGroups;
         this.slotStops = slotStops;
@@ -92,6 +94,7 @@ final class TripTransfers {
         this.stopSlots = stopSlots;
         this.routesWithTransfers = routesWithTransfers;
         this.routeStopsWithTransfers = routeStopsWithTransfers;
+        this.routesNamingTrips = routesNamingTrips;
     }
 
     /**
@@ -101,7 +104,8 @@ final class TripTransfers {
         return new TripTransfers(numberOfStops, 0, NO_SLOTS, new int[0][], new Group[0][], new int[0][], new int[0][],
                 new int[][]{filled(numberOfRouteStops), filled(numberOfRouteStops)}, new Group[2][][], new int[2][][],
                 new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]},
-                new BitSet[]{new BitSet(), new BitSet()});
+                new BitSet[]{new BitSet(), new BitSet()},
+                new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]});
     }
 
     private static int[] filled(int size) {
@@ -140,6 +144,14 @@ final class TripTransfers {
      */
     boolean hasTransfers(TimeType timeType, int routeIdx) {
         return routesWithTransfers[direction(timeType)][routeIdx];
+    }
+
+    /**
+     * Whether a trip transfer names a trip of a route it starts from (routing backward: ends at), which then changes
+     * unlike the other trips of the route: else the trips of the route lead as far one as another.
+     */
+    boolean namesTrips(TimeType timeType, int routeIdx) {
+        return routesNamingTrips[direction(timeType)][routeIdx];
     }
 
     /**
@@ -256,6 +268,12 @@ final class TripTransfers {
         // backward those of the route it ends at, see leadsFurtherByTrip
         private boolean fromTripsDiffer;
         private boolean toTripsDiffer;
+        // the pairs of trips in the order of the trip they end at: their indices among the pairs
+        private int[] pairsByTo = NO_SLOTS;
+        // the positions of the trips that a trip transfer naming them lets change where the trips none names may not,
+        // or sooner, on the route the group starts from and the one it ends at, see leadsFurther
+        private int[] furtherFromPositions = NO_SLOTS;
+        private int[] furtherToPositions = NO_SLOTS;
 
         Group(int fromStopIdx, int fromRouteIdx, int toStopIdx, int toRouteIdx) {
             this.fromStopIdx = fromStopIdx;
@@ -324,6 +342,139 @@ final class TripTransfers {
          */
         boolean namesTrip(int position, boolean from) {
             return Arrays.binarySearch(from ? fromPositions : toPositions, position) >= 0;
+        }
+
+        /**
+         * Whether a trip transfer of the group names a trip without a trip of the other route, so that it applies to
+         * all its changes along the group.
+         *
+         * @param from whether the trip is one the group starts from, or one it ends at.
+         */
+        boolean hasOwnRule(int position, boolean from) {
+            if (from) {
+                return get(fromTripRules, position) != null || get(fromTripAnyRules, position) != null;
+            }
+            return get(toTripRules, position) != null || get(toTripAnyRules, position) != null;
+        }
+
+        /**
+         * Whether a trip transfer naming a trip lets it change where the trips none names may not, or sooner: every
+         * other trip changes at most where those trips do, and no sooner.
+         *
+         * @param from whether the trip is one the group starts from, or one it ends at.
+         */
+        boolean leadsFurther(int position, boolean from) {
+            return Arrays.binarySearch(from ? furtherFromPositions : furtherToPositions, position) >= 0;
+        }
+
+        /**
+         * Whether any trip leads further than the trips no trip transfer names, see {@link #leadsFurther}.
+         */
+        boolean hasTripsLeadingFurther(boolean from) {
+            return (from ? furtherFromPositions : furtherToPositions).length > 0;
+        }
+
+        /**
+         * The number of pairs of trips that a trip transfer names both of.
+         */
+        int numberOfPairs() {
+            return pairs.length;
+        }
+
+        /**
+         * The number of the first pair of a trip among the pairs in the order of its side, see {@link #pairTrip}; the
+         * pairs of the trip follow one another from there.
+         *
+         * @param from whether the trip is one the group starts from, or one it ends at.
+         */
+        int firstPair(int position, boolean from) {
+            int low = 0;
+            int high = pairs.length;
+            while (low < high) {
+                int middle = (low + high) >>> 1;
+                if (pairTrip(middle, from) < position) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            return low;
+        }
+
+        /**
+         * The position of the trip of a pair on the side given: the trip the pair starts from, or the one it ends at.
+         *
+         * @param i    the number of the pair among the pairs in the order of that side.
+         * @param from whether the side is the route the group starts from, or the one it ends at.
+         */
+        int pairTrip(int i, boolean from) {
+            return from ? (int) (pairs[i] >>> 32) : (int) pairs[pairsByTo[i]];
+        }
+
+        /**
+         * The position of the other trip of a pair, see {@link #pairTrip}.
+         */
+        int pairPartner(int i, boolean from) {
+            return from ? (int) pairs[i] : (int) (pairs[pairsByTo[i]] >>> 32);
+        }
+
+        /**
+         * Finds the trips that a trip transfer naming them lets change where the trips none names may not, or sooner. A
+         * trip none names changes to a trip of the other route by the trip transfers that do not name it; a trip named
+         * in a pair leads further if the pair takes less time than those, and a trip with a trip transfer for all its
+         * changes is taken to.
+         */
+        private void findTripsLeadingFurther() {
+            IntStream.Builder further = IntStream.builder();
+            IntStream.Builder furtherTo = IntStream.builder();
+            for (int i = 0; i < pairs.length; i++) {
+                int fromPosition = (int) (pairs[i] >>> 32);
+                int toPosition = (int) pairs[i];
+                long time = time(pairRules[i]);
+                if (time < time(ruleNotNaming(toTripRules, toTripAnyRules, toPosition))) {
+                    further.add(fromPosition);
+                }
+                if (time < time(ruleNotNaming(fromTripRules, fromTripAnyRules, fromPosition))) {
+                    furtherTo.add(toPosition);
+                }
+            }
+            furtherFromPositions = IntStream.concat(further.build(),
+                    IntStream.concat(keys(fromTripRules), keys(fromTripAnyRules))).distinct().sorted().toArray();
+            furtherToPositions = IntStream.concat(furtherTo.build(),
+                    IntStream.concat(keys(toTripRules), keys(toTripAnyRules))).distinct().sorted().toArray();
+        }
+
+        /**
+         * Gets the rule for a trip of one route and any trip of the other route that no trip transfer names.
+         *
+         * @param rules    the rules naming the trip with the other route.
+         * @param anyRules the rules naming the trip with any route.
+         */
+        private int ruleNotNaming(Map<Integer, Integer> rules, Map<Integer, Integer> anyRules, int position) {
+            Integer rule = get(rules, position);
+            if (rule == null) {
+                rule = get(anyRules, position);
+            }
+            if (rule != null) {
+                return rule;
+            }
+            return routeRule == NO_RULE ? DEFAULT : routeRule;
+        }
+
+        /**
+         * Gets the time of a rule to compare rules by: staying on board is the soonest, a change that is not possible
+         * the latest.
+         */
+        private long time(int rule) {
+            int time = switch (rule) {
+                case STOP_TIME -> stopTime;
+                case DEFAULT -> defaultTime;
+                default -> rule;
+            };
+            if (time == IN_SEAT) {
+                return -1;
+            }
+            return time == NOT_POSSIBLE ? Long.MAX_VALUE : time;
         }
 
         /**
@@ -431,6 +582,11 @@ final class TripTransfers {
                     IntStream.concat(keys(fromTripRules), keys(fromTripAnyRules))).distinct().sorted().toArray();
             toPositions = IntStream.concat(Arrays.stream(pairs).mapToInt(pair -> (int) pair),
                     IntStream.concat(keys(toTripRules), keys(toTripAnyRules))).distinct().sorted().toArray();
+            pairsByTo = IntStream.range(0, pairs.length)
+                    .boxed()
+                    .sorted(Comparator.comparingLong(i -> pair((int) pairs[i], (int) (pairs[i] >>> 32))))
+                    .mapToInt(Integer::intValue)
+                    .toArray();
         }
 
     }
@@ -642,20 +798,15 @@ final class TripTransfers {
             }
 
             // the routes with trips that a trip transfer from them names, and routing backward to them
-            Set<Integer> routesNamingFromTrips = new HashSet<>();
-            Set<Integer> routesNamingToTrips = new HashSet<>();
+            boolean[][] routesNamingTrips = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
             for (Group group : groups.values()) {
-                if (group.fromPositions.length > 0) {
-                    routesNamingFromTrips.add(group.fromRouteIdx);
-                }
-                if (group.toPositions.length > 0) {
-                    routesNamingToTrips.add(group.toRouteIdx);
-                }
+                routesNamingTrips[FORWARD][group.fromRouteIdx] |= group.fromPositions.length > 0;
+                routesNamingTrips[BACKWARD][group.toRouteIdx] |= group.toPositions.length > 0;
             }
             for (Group group : groups.values()) {
-                group.fromTripsDiffer = group.fromPositions.length > 0 && routesNamingFromTrips.contains(
-                        group.toRouteIdx);
-                group.toTripsDiffer = group.toPositions.length > 0 && routesNamingToTrips.contains(group.fromRouteIdx);
+                group.fromTripsDiffer = group.fromPositions.length > 0 && routesNamingTrips[FORWARD][group.toRouteIdx];
+                group.toTripsDiffer = group.toPositions.length > 0 && routesNamingTrips[BACKWARD][group.fromRouteIdx];
+                group.findTripsLeadingFurther();
             }
 
             // the origins of the groups: forward the route at the stop a group starts at, backward the one it ends at
@@ -817,7 +968,7 @@ final class TripTransfers {
             return new TripTransfers(numberOfStops, numberOfGroups,
                     slotStops.stream().mapToInt(Integer::intValue).toArray(), governedRoutes, governingGroups,
                     walkTargets, walksToOwnSlots, arrivalSlots, routeStopGroups, stopSlots, routesWithTransfers,
-                    routeStopsWithTransfers);
+                    routeStopsWithTransfers, routesNamingTrips);
         }
     }
 }

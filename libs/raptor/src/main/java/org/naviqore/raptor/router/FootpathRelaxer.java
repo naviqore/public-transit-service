@@ -196,8 +196,15 @@ class FootpathRelaxer {
      */
     private void keepUnderFirstTripLimit(QueryState.Label previousLabel, int transferIdx, int targetIdx, int targetTime,
                                          int comparableTargetTime, int round) {
-        if (!(round == 0 ? queryState.keepsStartLabel(targetIdx, targetTime) : queryState.isBestAfterStarts(targetIdx,
-                comparableTargetTime))) {
+        if (round == 0) {
+            if (queryState.isRepeatedStartWalk(transferIdx)) {
+                return;
+            }
+            if (!queryState.keepsStartLabel(targetIdx, targetTime)) {
+                queryState.setRepeatedStartWalk(transferIdx);
+                return;
+            }
+        } else if (!queryState.isBestAfterStarts(targetIdx, comparableTargetTime)) {
             return;
         }
 
