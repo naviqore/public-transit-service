@@ -139,9 +139,10 @@ minimum, but is a ride of its own, so a transfer. It needs no pickup or drop-off
 rider neither alights nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there
 to change or walk from, and the departing trip is boarded there only by staying on board. Where the departing trip
 leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
-the ride of the departing trip from its stop. A vehicle continues as a trip of the same service day or the next, as
-GTFS links trips, so staying on board takes less than a day: a departing trip that only runs a day later or more is
-another vehicle.
+the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
+the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
+of another day is another vehicle, however soon it leaves. Where a route calls at the stop twice, the vehicle
+continues from the last call of the arriving trip as the departing trip from its first call after it.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
@@ -156,12 +157,13 @@ the trips of such rules apart:
   one call may be caught at a later one, and boards them in the next round, between two stops after the walk the rule
   gives. As one trip may refuse a transfer that a later one allows, it also looks at the later trips of the route that
   could be boarded where the trip was, on every day it scans; after a trip boarded by a rule, at those that rule allows
-  too. Of the trips found so, the one boarded earliest counts, unless the trips may lead further one than another:
-  where rules name trips of the route, and rules from the route changed to name trips in turn, a later trip may change
-  to a trip that changes on where the earlier one does not. Then every trip found is boarded that no earlier one leads
-  to, so that leaving earlier finds what leaving later finds. A trip no rule applies to changes as the stop allows. The
-  trip a rule lets the rider board depends on the timetable and the options of the query alone, so a range query finds
-  it once and keeps it for its passes.
+  too. Of the trips found so, the one boarded earliest counts, unless the trips may lead further one than another: where
+  rules name trips of the route, and rules from the route changed to name trips in turn, a later trip may change to a
+  trip that changes on where the earlier one does not. Then the trip found for every trip a rule names is boarded, and
+  the earliest of those found for the trips no rule names, which change alike, so that leaving earlier finds what
+  leaving later finds. A later trip boarded so between two stops walks, or stays on board, as its own rule tells. A trip
+  no rule applies to changes as the stop allows. The trip a rule lets the rider board depends on the timetable and the
+  options of the query alone, so a range query finds it once and keeps it for its passes.
 - **Which boardings are kept.** A trip boarded at a stop may change to every later trip of its route, a trip boarded
   by a rule only to those the rule allows. So an earlier trip is only as good as a later one if it may change to every
   trip the later one may: if it was boarded at a stop, or by the same rule from the same trip at the same stop. Else
@@ -205,8 +207,9 @@ its first ride leaves until that window ends. So an earlier start at a stop does
 window ends later, nor for an arrival on a trip or after one, which has no window and may board a trip leaving after
 it. A stop a journey starts at therefore keeps every start of a pass, those at the same time as one, and boards its
 first ride after the earliest that is in time for a trip; besides them it keeps the best arrival that starts no
-journey, per round as the best times. The isolines from several source stops so reach what the isolines from each of
-them reach. This costs only at the stops a journey starts at.
+journey, per round as the best times. On a route with transfer rules, it rides the trip of every start, since a later
+trip may change where the earliest may not. The isolines from several source stops so reach what the isolines from
+each of them reach. This costs only at the stops a journey starts at.
 
 A query without a window is a range query of one pass: its best times need not be kept per round, since its rounds
 only improve on the ones before them.
