@@ -599,8 +599,8 @@ class RouteScanner {
     }
 
     /**
-     * Whether the next round boards after an arrival on a trip that is no improvement at its stop: under a limit of
-     * the first trip, if only starts of journeys beat it there, see {@link QueryState#isBestAfterStarts}.
+     * Whether the next round boards after an arrival on a trip that is no improvement at its stop: under a limit of the
+     * first trip, if only starts of journeys beat it there, see {@link QueryState#isBestAfterStarts}.
      */
     private boolean boardsAfterStarts(int idx, int targetTime) {
         // an arrival on a trip as early has been asked before
@@ -668,11 +668,11 @@ class RouteScanner {
      * another. The trips of this route are those that can be boarded where the active trip was, the active trip and
      * those after it (before it, routing backward) on every day to scan: one trip may refuse a change that a later one
      * allows, also one of another service day. A trip boarded along a trip transfer is the first that transfer allows,
-     * so a later trip counts only if the transfer allows it too. Where the trips may lead further one than another
-     * (see {@link TripTransfers.Group#leadsFurtherByTrip}), every boarding found counts that no earlier one leads to
-     * (see {@link #leadsTo}): the later of two trips of the other route may change to trips the earlier may not. Else
-     * only the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its
-     * trip leaves.
+     * so a later trip counts only if the transfer allows it too. Where the trips may lead further one than another (see
+     * {@link TripTransfers.Group#leadsFurtherByTrip}), every boarding found counts that no earlier one leads to (see
+     * {@link #leadsTo}): the later of two trips of the other route may change to trips the earlier may not. Else only
+     * the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its trip
+     * leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -781,8 +781,8 @@ class RouteScanner {
                 }
                 // whether a later trip can be boarded where the active trip was is asked of the few that count
                 boolean better = isBetter(target.entryTime(), bestEntryTime);
-                if (!(readsEveryTrip ? isLedToByNone(group, target, inSeat) : better) || !(active || isBoardedLikeActiveTrip(
-                        activeTrip, position, entryTime))) {
+                if (!(readsEveryTrip ? isLedToByNone(group, target,
+                        inSeat) : better) || !(active || isBoardedLikeActiveTrip(activeTrip, position, entryTime))) {
                     continue;
                 }
                 if (!readsEveryTrip) {
@@ -825,8 +825,8 @@ class RouteScanner {
     }
 
     /**
-     * Adds a boarding found along a group of trip transfers for the next round, unless the labels at the stop board
-     * its trip anyway, see {@link #boardsAtStop}.
+     * Adds a boarding found along a group of trip transfers for the next round, unless the labels at the stop board its
+     * trip anyway, see {@link #boardsAtStop}.
      */
     private void addPendingBoarding(TripTransfers.Group group, int call, int targetOffset, ActiveTrip activeTrip,
                                     int arrivalIdx, int routeIdx, boolean inSeat, FoundBoarding found) {

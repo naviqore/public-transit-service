@@ -194,8 +194,8 @@ class FootpathRelaxer {
      * start of a journey with a limit of its own, and after a trip as a label to board after if it is the best arrival
      * that starts no journey, see {@link QueryState}.
      */
-    private void keepUnderFirstTripLimit(QueryState.Label previousLabel, int transferIdx, int targetIdx,
-                                         int targetTime, int comparableTargetTime, int round) {
+    private void keepUnderFirstTripLimit(QueryState.Label previousLabel, int transferIdx, int targetIdx, int targetTime,
+                                         int comparableTargetTime, int round) {
         if (!(round == 0 ? queryState.keepsStartLabel(targetIdx, targetTime) : queryState.isBestAfterStarts(targetIdx,
                 comparableTargetTime))) {
             return;

@@ -25,11 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
  * Transfers between particular routes or trips: the most specific one applies to a pair of trips, the stops' walks and
  * same stop transfer times where none does, and a trip transfer that refuses a change or takes longer than the stop
  * never hides another arrival at the stop. A later trip that a trip transfer allows to change is found on another
- * service day too, and a trip boarded along a trip transfer leads to no later trip that transfer refuses. Of two
- * trips of a route that each change to a trip of their own, either is followed. A vehicle continues as another trip
- * within a day. A route
- * calling twice at a stop is changed to at the call reached in time. A search ends where trip transfers lead in a
- * circle.
+ * service day too, and a trip boarded along a trip transfer leads to no later trip that transfer refuses. Of two trips
+ * of a route that each change to a trip of their own, either is followed. A vehicle continues as another trip within a
+ * day. A route calling twice at a stop is changed to at the call reached in time. A search ends where trip transfers
+ * lead in a circle.
  */
 class RaptorRouterTripTransferTest {
 
@@ -833,7 +832,10 @@ class RaptorRouterTripTransferTest {
     void anInSeatTransfer_continuesWithinADay() {
         // Q runs A - S at 09:50 every day, setting down no one at S; R runs S - T at 10:05, picking up no one at S, on
         // the day after the reference day only: the vehicle of Q continues as R on that day alone
-        RaptorConfig raptorConfig = RaptorConfig.builder().daysToScan(3).maskProvider(new NextDayOnlyMasker("R")).build();
+        RaptorConfig raptorConfig = RaptorConfig.builder()
+                .daysToScan(3)
+                .maskProvider(new NextDayOnlyMasker("R"))
+                .build();
         RaptorRouterBuilder builder = builder(raptorConfig, "A", "S", "T");
         builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
         builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "T"));

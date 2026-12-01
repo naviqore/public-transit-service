@@ -295,8 +295,8 @@ final class QueryState {
 
     /**
      * Whether an arrival that starts no journey is the best of its kind at a stop a journey starts at under a limit of
-     * the first trip, up to the current round: it is then of use even if a start there is as good, since it may catch
-     * a trip leaving after the limit of the start.
+     * the first trip, up to the current round: it is then of use even if a start there is as good, since it may catch a
+     * trip leaving after the limit of the start.
      *
      * @param comparableTime the time of the arrival, see {@link #getComparableTime(Label)}.
      */

@@ -306,10 +306,10 @@ final class TripTransfers {
         }
 
         /**
-         * Whether a later trip of the route the group starts from may lead further along the group than an earlier
-         * one (routing backward: an earlier trip of the route it ends at than a later one). Trips that no trip transfer
-         * names change alike, so the earliest leads to all the others lead to; and a trip changed to leads further
-         * than an earlier one of its route only if a trip transfer from that route names trips in turn.
+         * Whether a later trip of the route the group starts from may lead further along the group than an earlier one
+         * (routing backward: an earlier trip of the route it ends at than a later one). Trips that no trip transfer
+         * names change alike, so the earliest leads to all the others lead to; and a trip changed to leads further than
+         * an earlier one of its route only if a trip transfer from that route names trips in turn.
          *
          * @param from whether the trips are those the group starts from, or those it ends at.
          */

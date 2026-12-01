@@ -11,9 +11,9 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Over a time window, the isolines from several source stops reach every stop that the isolines from one of them
- * reach: a journey starts at a source stop or after a walk from one, and each start has a window of its own, in which
- * its first trip leaves (routing backward: its last trip arrives). An earlier start at a stop hides neither a later one
+ * Over a time window, the isolines from several source stops reach every stop that the isolines from one of them reach:
+ * a journey starts at a source stop or after a walk from one, and each start has a window of its own, in which its
+ * first trip leaves (routing backward: its last trip arrives). An earlier start at a stop hides neither a later one
  * there nor an arrival on a trip, which may board a trip after the window of the start.
  */
 class RaptorRouterIsolineRangeStartsTest {
