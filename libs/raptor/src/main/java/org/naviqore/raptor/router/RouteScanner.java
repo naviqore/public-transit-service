@@ -603,7 +603,9 @@ class RouteScanner {
      * the first trip, if only starts of journeys beat it there, see {@link QueryState#isBestAfterStarts}.
      */
     private boolean boardsAfterStarts(int idx, int targetTime) {
-        return firstTripLimit != NO_LIMIT && !stops[idx].refusesTransfers() && queryState.isBestAfterStarts(idx,
+        // an arrival on a trip as early has been asked before
+        return firstTripLimit != NO_LIMIT && isBetter(targetTime,
+                queryState.getBestTripTime(idx)) && !stops[idx].refusesTransfers() && queryState.isBestAfterStarts(idx,
                 targetTime);
     }
 
@@ -666,8 +668,11 @@ class RouteScanner {
      * another. The trips of this route are those that can be boarded where the active trip was, the active trip and
      * those after it (before it, routing backward) on every day to scan: one trip may refuse a change that a later one
      * allows, also one of another service day. A trip boarded along a trip transfer is the first that transfer allows,
-     * so a later trip counts only if the transfer allows it too. Every boarding found counts that no earlier one leads
-     * to (see {@link #leadsTo}): the later of two trips of the other route may change to trips the earlier may not.
+     * so a later trip counts only if the transfer allows it too. Where the trips may lead further one than another
+     * (see {@link TripTransfers.Group#leadsFurtherByTrip}), every boarding found counts that no earlier one leads to
+     * (see {@link #leadsTo}): the later of two trips of the other route may change to trips the earlier may not. Else
+     * only the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its
+     * trip leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -715,6 +720,8 @@ class RouteScanner {
         int changedByStops = activeTime + timeDirection * stopTransferTime;
 
         foundBoardings.clear();
+        boolean readsEveryTrip = group.leadsFurtherByTrip(forward);
+        int bestEntryTime = forward ? INFINITY : -INFINITY;
         for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
             DayStopTimes day = days[dayIndex];
             int numberOfTrips = day.numberOfTrips(routeIdx);
@@ -735,7 +742,8 @@ class RouteScanner {
                 // in time, and if one of its trips is boarded after the active trip (before it, routing backward)
                 int dayTime = stopTimes[routeStopTimes + (forward ? 0 : numberOfTrips - 1) * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
                 int furthestTime = (forward ? day.routeLatest()[routeIdx] : day.routeEarliest()[routeIdx]) + timeOffset;
-                if (isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
+                boolean afterBest = !readsEveryTrip && !isBetter(dayTime, bestEntryTime);
+                if (afterBest || isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
                         changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
                     continue;
                 }
@@ -746,7 +754,7 @@ class RouteScanner {
             for (int trip = firstTrip; trip >= 0 && trip < numberOfTrips; trip += timeDirection) {
                 // when the trip reaches the stop, and when it is boarded where the active trip was
                 int time = stopTimes[routeStopTimes + trip * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
-                if (isBeyondTimeLimit(time)) {
+                if ((!readsEveryTrip && !isBetter(time, bestEntryTime)) || isBeyondTimeLimit(time)) {
                     break;
                 }
                 if (stopTransferTime != NOT_POSSIBLE && !isBetter(time, changedByStops)) {
@@ -763,8 +771,7 @@ class RouteScanner {
                 if (changesByStops && !hasRules) {
                     continue;
                 }
-                if (!group.mayChange(position, forward) || !(active || isBoardedLikeActiveTrip(activeTrip, position,
-                        entryTime))) {
+                if (!group.mayChange(position, forward)) {
                     continue;
                 }
                 TransferTarget target = inSeat ? findTripTransferTarget(group, targetOffset, position, time,
@@ -772,15 +779,18 @@ class RouteScanner {
                 if (target == null || isBeyondTimeLimit(target.entryTime())) {
                     continue;
                 }
-                boolean isLedTo = false;
-                for (FoundBoarding found : foundBoardings) {
-                    if (leadsTo(group, found, target, inSeat)) {
-                        isLedTo = true;
-                        break;
-                    }
+                // whether a later trip can be boarded where the active trip was is asked of the few that count
+                boolean better = isBetter(target.entryTime(), bestEntryTime);
+                if (!(readsEveryTrip ? isLedToByNone(group, target, inSeat) : better) || !(active || isBoardedLikeActiveTrip(
+                        activeTrip, position, entryTime))) {
+                    continue;
                 }
-                if (!isLedTo) {
-                    foundBoardings.add(new FoundBoarding(target, position, time, entryTime));
+                if (!readsEveryTrip) {
+                    foundBoardings.clear();
+                }
+                foundBoardings.add(new FoundBoarding(target, position, time, entryTime));
+                if (better) {
+                    bestEntryTime = target.entryTime();
                 }
             }
         }
@@ -788,6 +798,15 @@ class RouteScanner {
         for (FoundBoarding found : foundBoardings) {
             addPendingBoarding(group, call, targetOffset, activeTrip, arrivalIdx, routeIdx, inSeat, found);
         }
+    }
+
+    private boolean isLedToByNone(TripTransfers.Group group, TransferTarget target, boolean inSeat) {
+        for (FoundBoarding found : foundBoardings) {
+            if (leadsTo(group, found, target, inSeat)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1218,7 +1237,8 @@ class RouteScanner {
     /**
      * Finds the possible trip on a route after a label at a stop, or under a limit of the first trip, after any label
      * that starts a journey there if the label does: a later one may be in time for a trip beyond the limit of an
-     * earlier one, and of equally good trips, the one of the first is taken, the stop's own before a walk to it.
+     * earlier one. The labels are in the order of their times, so the first that is in time for a trip finds the best
+     * one; if the stop's own label is in time for it too, the trip is boarded without the walk.
      */
     private @Nullable ActiveTrip findPossibleTripAfter(QueryState.Label label, Stop stop, int stopOffset, int routeIdx,
                                                        int numberOfStops) {
@@ -1226,11 +1246,19 @@ class RouteScanner {
             return findPossibleTrip(label, stop, stopOffset, routeIdx, numberOfStops);
         }
 
-        ActiveTrip trip = null;
         for (QueryState.Label startLabel : queryState.getStartLabels(label.stopIdx())) {
-            trip = better(trip, findPossibleTrip(startLabel, stop, stopOffset, routeIdx, numberOfStops));
+            ActiveTrip trip = findPossibleTrip(startLabel, stop, stopOffset, routeIdx, numberOfStops);
+            if (trip == null) {
+                continue;
+            }
+            QueryState.Label ownLabel = startLabel.type() == QueryState.LabelType.INITIAL ? null : queryState.getOwnStartLabel(
+                    label.stopIdx());
+            if (ownLabel == null) {
+                return trip;
+            }
+            return better(findPossibleTrip(ownLabel, stop, stopOffset, routeIdx, numberOfStops), trip);
         }
-        return trip;
+        return null;
     }
 
     /**

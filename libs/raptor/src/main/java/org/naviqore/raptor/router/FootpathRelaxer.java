@@ -168,28 +168,44 @@ class FootpathRelaxer {
             int comparableTargetTime = queryState.getComparableTime(targetIdx, targetTime,
                     QueryState.LabelType.TRANSFER);
 
-            // if label is not improved, continue: unless the first trip is limited, where a walk at the start is kept
-            // with its own limit, and a walk after a trip if it is the best arrival that starts no journey, see
-            // QueryState
-            boolean improved = comparableTargetTime * timeDirection < queryState.getComparableBestTime(
-                    targetIdx) * timeDirection;
-            if (!improved && !(round == 0 ? queryState.isFirstTripLimited() : queryState.isBestAfterStarts(targetIdx,
-                    comparableTargetTime))) {
+            // if label is not improved, continue
+            if (comparableTargetTime * timeDirection >= queryState.getComparableBestTime(targetIdx) * timeDirection) {
+                if (queryState.isFirstTripLimited()) {
+                    keepUnderFirstTripLimit(previousLabel, i, targetIdx, targetTime, comparableTargetTime, round);
+                }
                 continue;
             }
 
+            // update best times with comparable target time
+            queryState.setBestTime(targetIdx, comparableTargetTime);
             // add real target time to label
             QueryState.Label label = new QueryState.Label(sourceTime, targetTime, QueryState.LabelType.TRANSFER, i,
                     NO_INDEX, targetIdx, previousLabel);
             if (round == 0) {
                 queryState.addStartLabel(label);
             }
-            if (improved) {
-                // update best times with comparable target time
-                queryState.setBestTime(targetIdx, comparableTargetTime);
-            } else if (round == 0) {
-                continue;
-            }
+            queryState.setLabel(round, targetIdx, label);
+            queryState.mark(targetIdx);
+        }
+    }
+
+    /**
+     * Keeps a walk that is no improvement at its stop where the first trip of a journey is limited: at the start as a
+     * start of a journey with a limit of its own, and after a trip as a label to board after if it is the best arrival
+     * that starts no journey, see {@link QueryState}.
+     */
+    private void keepUnderFirstTripLimit(QueryState.Label previousLabel, int transferIdx, int targetIdx,
+                                         int targetTime, int comparableTargetTime, int round) {
+        if (!(round == 0 ? queryState.keepsStartLabel(targetIdx, targetTime) : queryState.isBestAfterStarts(targetIdx,
+                comparableTargetTime))) {
+            return;
+        }
+
+        QueryState.Label label = new QueryState.Label(previousLabel.targetTime(), targetTime,
+                QueryState.LabelType.TRANSFER, transferIdx, NO_INDEX, targetIdx, previousLabel);
+        if (round == 0) {
+            queryState.addStartLabel(label);
+        } else {
             queryState.setLabel(round, targetIdx, label);
             queryState.mark(targetIdx);
         }

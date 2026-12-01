@@ -252,6 +252,10 @@ final class TripTransfers {
         private int[] toPositions = NO_SLOTS;
         private int routeRule = NO_RULE;
         private int routeRuleSpecificity = Integer.MAX_VALUE;
+        // whether the trips of the route the group starts from differ in what they lead to along it, and routing
+        // backward those of the route it ends at, see leadsFurtherByTrip
+        private boolean fromTripsDiffer;
+        private boolean toTripsDiffer;
 
         Group(int fromStopIdx, int fromRouteIdx, int toStopIdx, int toRouteIdx) {
             this.fromStopIdx = fromStopIdx;
@@ -299,6 +303,18 @@ final class TripTransfers {
                 default -> routeRule;
             };
             return genericRule != NOT_POSSIBLE || hasTripRules(knownPosition, from);
+        }
+
+        /**
+         * Whether a later trip of the route the group starts from may lead further along the group than an earlier
+         * one (routing backward: an earlier trip of the route it ends at than a later one). Trips that no trip transfer
+         * names change alike, so the earliest leads to all the others lead to; and a trip changed to leads further
+         * than an earlier one of its route only if a trip transfer from that route names trips in turn.
+         *
+         * @param from whether the trips are those the group starts from, or those it ends at.
+         */
+        boolean leadsFurtherByTrip(boolean from) {
+            return from ? fromTripsDiffer : toTripsDiffer;
         }
 
         /**
@@ -614,6 +630,23 @@ final class TripTransfers {
                     group.stopTime = refused == null ? group.defaultTime : refused;
                 }
                 group.restrictive = group.isRestrictive();
+            }
+
+            // the routes with trips that a trip transfer from them names, and routing backward to them
+            Set<Integer> routesNamingFromTrips = new HashSet<>();
+            Set<Integer> routesNamingToTrips = new HashSet<>();
+            for (Group group : groups.values()) {
+                if (group.fromPositions.length > 0) {
+                    routesNamingFromTrips.add(group.fromRouteIdx);
+                }
+                if (group.toPositions.length > 0) {
+                    routesNamingToTrips.add(group.toRouteIdx);
+                }
+            }
+            for (Group group : groups.values()) {
+                group.fromTripsDiffer = group.fromPositions.length > 0 && routesNamingFromTrips.contains(
+                        group.toRouteIdx);
+                group.toTripsDiffer = group.toPositions.length > 0 && routesNamingToTrips.contains(group.fromRouteIdx);
             }
 
             // the origins of the groups: forward the route at the stop a group starts at, backward the one it ends at

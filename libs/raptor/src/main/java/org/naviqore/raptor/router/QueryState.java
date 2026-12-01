@@ -4,7 +4,10 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.TimeType;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
 import java.util.function.IntUnaryOperator;
 
 /**
@@ -56,10 +59,12 @@ final class QueryState {
     private final List<BitSet> changedStopsPerRound = new ArrayList<>();
     // the stops whose best arrival on a trip the current round improved, to walk on from
     private final BitSet tripArrivalImprovedMask;
-    // under a limit of the first trip: the labels that start a journey in the current pass, by stop, and the stops a
-    // journey started at in any pass
-    private final Map<Integer, List<Label>> startLabels = new HashMap<>();
-    private final BitSet startStops;
+    // under a limit of the first trip, the stops a journey starts at, each with a number: by stop that number, by
+    // number the labels that start a journey there in the current pass, and by number and round the best time of the
+    // arrivals that start none, comparable for boarding
+    private int @Nullable [] startStopNumbers;
+    private final List<List<Label>> startLabels = new ArrayList<>();
+    private final List<int[]> bestTimesAfterStarts = new ArrayList<>();
     private boolean firstTripLimited;
     // the best time at the target per round, of the round and the rounds before it
     private int[] bestTimesAtTarget = new int[0];
@@ -83,7 +88,6 @@ final class QueryState {
         markedStopsMaskThisRound = new BitSet(stops.length);
         markedStopsMaskNextRound = new BitSet(stops.length);
         tripArrivalImprovedMask = new BitSet(stops.length);
-        startStops = new BitSet(stops.length);
 
         startPass(false);
     }
@@ -95,7 +99,7 @@ final class QueryState {
      */
     void startPass(boolean firstTripLimited) {
         this.firstTripLimited = firstTripLimited;
-        startLabels.clear();
+        startLabels.forEach(List::clear);
         round = 0;
         markedStopsMaskThisRound.clear();
         markedStopsMaskNextRound.clear();
@@ -204,6 +208,18 @@ final class QueryState {
      */
     void setLabel(int round, int stopIdx, @Nullable Label label) {
         bestLabelsPerRound.get(round)[stopIdx] = label;
+        // the rounds after the first hold only labels that start no journey
+        if (startStopNumbers != null && round > 0 && label != null && startStopNumbers[stopIdx] != NO_INDEX) {
+            int number = startStopNumbers[stopIdx];
+            int[] times = bestTimesAfterStarts.get(number);
+            if (round >= times.length) {
+                int length = times.length;
+                times = Arrays.copyOf(times, round + 1);
+                Arrays.fill(times, length, times.length, unreached);
+                bestTimesAfterStarts.set(number, times);
+            }
+            times[round] = better(times[round], getComparableTime(label));
+        }
     }
 
     /**
@@ -214,40 +230,83 @@ final class QueryState {
     }
 
     /**
-     * Adds a label that starts a journey in the current pass, which a stop keeps under a limit of the first trip.
+     * Whether a stop keeps a label that starts a journey at a time in the current pass: under a limit of the first
+     * trip, unless it has one at that time, whose limit is the same.
      */
-    void addStartLabel(Label label) {
-        if (firstTripLimited) {
-            startLabels.computeIfAbsent(label.stopIdx(), _ -> new ArrayList<>(1)).add(label);
-            startStops.set(label.stopIdx());
+    boolean keepsStartLabel(int stopIdx, int time) {
+        if (!firstTripLimited) {
+            return false;
         }
+        for (Label label : getStartLabels(stopIdx)) {
+            if (label.targetTime() == time) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
-     * Gets the labels that start a journey at a stop in the current pass, in the order added.
+     * Adds a label that starts a journey in the current pass, if its stop keeps it, see {@link #keepsStartLabel}.
+     */
+    void addStartLabel(Label label) {
+        int stopIdx = label.stopIdx();
+        if (!keepsStartLabel(stopIdx, label.targetTime())) {
+            return;
+        }
+        if (startStopNumbers == null) {
+            startStopNumbers = new int[stops.length];
+            Arrays.fill(startStopNumbers, NO_INDEX);
+        }
+        if (startStopNumbers[stopIdx] == NO_INDEX) {
+            startStopNumbers[stopIdx] = startLabels.size();
+            startLabels.add(new ArrayList<>(1));
+            bestTimesAfterStarts.add(new int[0]);
+        }
+        List<Label> labels = startLabels.get(startStopNumbers[stopIdx]);
+        int i = labels.size();
+        while (i > 0 && better(label.targetTime(), labels.get(i - 1).targetTime()) != labels.get(i - 1).targetTime()) {
+            i--;
+        }
+        labels.add(i, label);
+    }
+
+    /**
+     * Gets the labels that start a journey at a stop in the current pass, the earliest first (the latest, routing
+     * backward).
      */
     List<Label> getStartLabels(int stopIdx) {
-        return startLabels.getOrDefault(stopIdx, List.of());
+        if (startStopNumbers == null || startStopNumbers[stopIdx] == NO_INDEX) {
+            return List.of();
+        }
+        return startLabels.get(startStopNumbers[stopIdx]);
+    }
+
+    /**
+     * Gets the initial label of a source stop in the current pass, if the stop keeps it, or null.
+     */
+    @Nullable Label getOwnStartLabel(int stopIdx) {
+        for (Label label : getStartLabels(stopIdx)) {
+            if (label.type() == LabelType.INITIAL) {
+                return label;
+            }
+        }
+        return null;
     }
 
     /**
      * Whether an arrival that starts no journey is the best of its kind at a stop a journey starts at under a limit of
      * the first trip, up to the current round: it is then of use even if a start there is as good, since it may catch
-     * a trip leaving after the limit of the start. The rounds after the first hold only labels that start no journey.
+     * a trip leaving after the limit of the start.
      *
      * @param comparableTime the time of the arrival, see {@link #getComparableTime(Label)}.
      */
     boolean isBestAfterStarts(int stopIdx, int comparableTime) {
-        if (!startStops.get(stopIdx)) {
+        if (startStopNumbers == null || startStopNumbers[stopIdx] == NO_INDEX) {
             return false;
         }
-        for (int i = 1; i <= round; i++) {
-            Label label = bestLabelsPerRound.get(i)[stopIdx];
-            if (label == null) {
-                continue;
-            }
-            int time = getComparableTime(label);
-            if (timeType == TimeType.DEPARTURE ? time <= comparableTime : time >= comparableTime) {
+        int[] times = bestTimesAfterStarts.get(startStopNumbers[stopIdx]);
+        for (int i = 1; i < times.length && i <= round; i++) {
+            if (timeType == TimeType.DEPARTURE ? times[i] <= comparableTime : times[i] >= comparableTime) {
                 return false;
             }
         }
