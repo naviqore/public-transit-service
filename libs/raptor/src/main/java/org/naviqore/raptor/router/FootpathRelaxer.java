@@ -140,6 +140,8 @@ class FootpathRelaxer {
         int[] walks = sourceStopIdx != sourceIdx && sourceTime * timeDirection >= queryState.getBestTripTime(
                 sourceStopIdx) * timeDirection ? tripTransfers.walksToOwnSlots(sourceIdx) : null;
 
+        // read once: the walks of a search without a limit of the first trip are relaxed as if there were none
+        boolean firstTripLimited = queryState.isFirstTripLimited();
         int numberOfWalks = walks == null ? sourceStop.numberOfTransfers(timeType) : walks.length;
         for (int w = 0; w < numberOfWalks; w++) {
             int walk = walks == null ? w : walks[w];
@@ -170,7 +172,7 @@ class FootpathRelaxer {
 
             // if label is not improved, continue
             if (comparableTargetTime * timeDirection >= queryState.getComparableBestTime(targetIdx) * timeDirection) {
-                if (queryState.isFirstTripLimited()) {
+                if (firstTripLimited) {
                     keepUnderFirstTripLimit(previousLabel, i, targetIdx, targetTime, comparableTargetTime, round);
                 }
                 continue;
@@ -181,7 +183,7 @@ class FootpathRelaxer {
             // add real target time to label
             QueryState.Label label = new QueryState.Label(sourceTime, targetTime, QueryState.LabelType.TRANSFER, i,
                     NO_INDEX, targetIdx, previousLabel);
-            if (round == 0) {
+            if (firstTripLimited && round == 0) {
                 queryState.addStartLabel(label);
             }
             queryState.setLabel(round, targetIdx, label);
