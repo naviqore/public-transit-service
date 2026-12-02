@@ -1509,8 +1509,13 @@ class RouteScanner {
             }
 
             // check if any trip of the day can be better than the one found on a previous day
-            if (possibleTrip != null && !isBetter(forward ? earliestTripTime : latestTripTime,
-                    possibleTrip.entryTime())) {
+            int nearestTripTime = forward ? earliestTripTime : latestTripTime;
+            if (possibleTrip != null && !isBetter(nearestTripTime, possibleTrip.entryTime())) {
+                continue;
+            }
+
+            // with its nearest trip time beyond a limit, so is every trip of the day: its stop times need not be read
+            if ((limited && isBetter(limitTime, nearestTripTime)) || isBeyondTimeLimit(nearestTripTime)) {
                 continue;
             }
 
