@@ -448,6 +448,72 @@ class RaptorRouterTripTransferTest {
     }
 
     @Test
+    void tripsOfARouteLeavingAtTheSameTime_areChangedToAsTheFasterOne() {
+        // F runs S - C at 07:50 and 07:51, reaching C after 10; X runs C - E twice at 08:05, reaching E at 08:15 and at
+        // 08:25. C refuses transfers, or the routes F to X do: the F of 07:50 changes to the slower X only, the F of
+        // 07:51 to the faster one, which leaves no earlier but is the better trip to change to
+        for (boolean fasterFirst : new boolean[]{true, false}) {
+            for (boolean stopRefuses : new boolean[]{true, false}) {
+                RaptorRouterBuilder builder = builder("S", "C", "E");
+                addRoute(builder, "F", List.of("S", "C"), new int[]{0, 10}, 7 * 60 + 50, 7 * 60 + 51);
+                builder.addRoute("X", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("C", "E"));
+                String faster = fasterFirst ? "X-0" : "X-1";
+                String slower = fasterFirst ? "X-1" : "X-0";
+                for (String trip : List.of("X-0", "X-1")) {
+                    int arrival = 8 * 60 + (trip.equals(faster) ? 15 : 25);
+                    builder.addTrip(trip, "X");
+                    builder.addStopTime("X", trip, 0, "C", (8 * 60 + 5) * 60, (8 * 60 + 5) * 60);
+                    builder.addStopTime("X", trip, 1, "E", arrival * 60, arrival * 60);
+                }
+                if (stopRefuses) {
+                    builder.refuseTransfers("C", "C");
+                } else {
+                    builder.addTripTransfer(
+                            new TripTransfer("C", "F", null, "C", "X", null, TripTransfer.Type.NOT_POSSIBLE, 0));
+                }
+                builder.addTripTransfer(trips("C", "F-0", "C", slower, TripTransfer.Type.MINIMUM_TIME, 0));
+                builder.addTripTransfer(trips("C", "F-1", "C", faster, TripTransfer.Type.MINIMUM_TIME, 0));
+                RaptorAlgorithm raptor = builder.build();
+
+                for (int minute : new int[]{50, 51}) {
+                    List<Connection> connections = route(raptor, Map.of("S", at(7, minute)), "E",
+                            QueryConfig.defaults());
+                    assertEquals(1, connections.size());
+                    assertEquals(List.of("F-1", faster), tripsOf(connections.getFirst()));
+                    assertEquals(at(8, 15), connections.getFirst().getArrivalTime());
+                }
+            }
+        }
+    }
+
+    @Test
+    void tripsOfARouteArrivingAtTheSameTime_areChangedFromAsTheFasterOne_routingBackward() {
+        // the mirror: X runs E - C at 07:35 and 07:45, both reaching C at 07:55; F runs C - S at 07:59 and 08:00,
+        // reaching S after 10. C refuses transfers: the X of 07:35 changes to the F of 08:00 only, the X of 07:45 to
+        // the F of 07:59, which arrives no later at C but leaves E later
+        RaptorRouterBuilder builder = builder("E", "C", "S");
+        builder.addRoute("X", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("E", "C"));
+        for (int[] trip : new int[][]{{0, 7 * 60 + 35}, {1, 7 * 60 + 45}}) {
+            builder.addTrip("X-" + trip[0], "X");
+            builder.addStopTime("X", "X-" + trip[0], 0, "E", trip[1] * 60, trip[1] * 60);
+            builder.addStopTime("X", "X-" + trip[0], 1, "C", (7 * 60 + 55) * 60, (7 * 60 + 55) * 60);
+        }
+        addRoute(builder, "F", List.of("C", "S"), new int[]{0, 10}, 7 * 60 + 59, 8 * 60);
+        builder.refuseTransfers("C", "C");
+        builder.addTripTransfer(trips("C", "X-0", "C", "F-1", TripTransfer.Type.MINIMUM_TIME, 0));
+        builder.addTripTransfer(trips("C", "X-1", "C", "F-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        RaptorAlgorithm raptor = builder.build();
+
+        for (int minute : new int[]{10, 9}) {
+            List<Connection> connections = raptor.connectionQuery(Map.of("S", at(8, minute)), Map.of("E", 0),
+                    TimeType.ARRIVAL, QueryConfig.defaults());
+            assertEquals(1, connections.size());
+            assertEquals(List.of("X-1", "F-0"), tripsOf(connections.getFirst()));
+            assertEquals(at(7, 45), connections.getFirst().getDepartureTime());
+        }
+    }
+
+    @Test
     void tripsOfARouteLeavingAtTheSameTime_areRiddenAsTheFasterOne() {
         // F runs S - C at 08:00, 08:01 and 08:02, reaching C after 5; X runs B - D twice at 08:10, reaching D at 08:15
         // and at 08:30; Y runs D - E at 08:18 and Z runs D - T at 08:20. The F change to one X or the other by walks of

@@ -716,8 +716,9 @@ class RouteScanner {
      * {@link TripTransfers.Group#leadsFurtherByTrip}), the boarding of every trip counts that no earlier one covers
      * (see {@link #coversChangesOf}), since the trip may change to trips the earlier ones may not: once a trip no trip
      * transfer names is boarded, only a trip that reaches the stop before it, as one of another day may, or that a trip
-     * transfer lets change further or sooner than those. Else only the best boarding counts, and the trips of a day
-     * are read until one reaches the stop no earlier than its trip leaves.
+     * transfer lets change further or sooner than those. Else only the best boarding counts, of trips leaving at the
+     * same time the one before the other on its route, and the trips of a day are read until one reaches the stop
+     * after its trip leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -797,7 +798,7 @@ class RouteScanner {
                 // in time, and if one of its trips is boarded after the active trip (before it, routing backward)
                 int dayTime = stopTimes[routeStopTimes + (forward ? 0 : numberOfTrips - 1) * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
                 int furthestTime = (forward ? day.routeLatest()[routeIdx] : day.routeEarliest()[routeIdx]) + timeOffset;
-                boolean afterBest = !readsEveryTrip && !isBetter(dayTime, bestEntryTime);
+                boolean afterBest = !readsEveryTrip && isBetter(bestEntryTime, dayTime);
                 boolean afterUnnamed = !tripsLeadFurther && !isBetter(dayTime, unnamedTime);
                 if (afterBest || afterUnnamed || isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE
                         && !isBetter(dayTime, changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
@@ -810,7 +811,7 @@ class RouteScanner {
             for (int trip = firstTrip; trip >= 0 && trip < numberOfTrips; trip += timeDirection) {
                 // when the trip reaches the stop, and when it is boarded where the active trip was
                 int time = stopTimes[routeStopTimes + trip * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
-                if ((!readsEveryTrip && !isBetter(time, bestEntryTime)) || isBeyondTimeLimit(time)) {
+                if ((!readsEveryTrip && isBetter(bestEntryTime, time)) || isBeyondTimeLimit(time)) {
                     break;
                 }
                 boolean afterUnnamed = !isBetter(time, unnamedTime);
@@ -844,7 +845,10 @@ class RouteScanner {
                 if (target == null || isBeyondTimeLimit(target.entryTime())) {
                     continue;
                 }
-                boolean better = isBetter(target.entryTime(), bestEntryTime);
+                // of trips leaving at the same time, the one before the other on the route is no later at the stops
+                // after
+                boolean better = isBetter(target.entryTime(), bestEntryTime) || (!readsEveryTrip
+                        && target.entryTime() == bestEntryTime && isBefore(target, foundBoardings.getFirst().target()));
                 if (readsEveryTrip ? isCovered(group, position, time, dayIndex, continues, inSeat) : !better) {
                     continue;
                 }
@@ -864,6 +868,15 @@ class RouteScanner {
         for (FoundBoarding found : foundBoardings) {
             addPendingBoarding(group, call, targetOffset, activeTrip, arrivalIdx, routeIdx, continues, inSeat, found);
         }
+    }
+
+    /**
+     * Whether a trip to change to is before another of its route and day (after it, routing backward), by their order,
+     * which the trips keep at every stop.
+     */
+    private boolean isBefore(TransferTarget target, TransferTarget other) {
+        return target.dayIndex() == other.dayIndex()
+                && timeDirection * target.firstStopTimeIdx() < timeDirection * other.firstStopTimeIdx();
     }
 
     /**
