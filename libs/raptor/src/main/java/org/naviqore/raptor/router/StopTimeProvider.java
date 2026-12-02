@@ -150,8 +150,39 @@ class StopTimeProvider {
             }
         }
 
+        int[] stopRouteIdx = new int[data.getStopContext().stops().length + 1];
+        int[] stopRoutes = getRunningStopRoutes(runningTrips, stopRouteIdx);
+
         return new DayStopTimes(stopTimes, routeStopTimes, routeTrips, tripPositions, routeEarliest, routeLatest,
-                earliest, latest);
+                earliest, latest, stopRoutes, stopRouteIdx);
+    }
+
+    /**
+     * Gets the routes at each stop that run on a day, see {@link DayStopTimes}.
+     *
+     * @param runningTrips the number of trips of each route that run on the day.
+     * @param stopRouteIdx set to where the running routes of each stop start, and at the end to their number.
+     * @return the running routes, one stop after the other.
+     */
+    private int[] getRunningStopRoutes(int[] runningTrips, int[] stopRouteIdx) {
+        Stop[] stops = data.getStopContext().stops();
+        int[] stopRoutes = data.getStopContext().stopRoutes();
+
+        // a slot of the trip transfers has the routes of its stop, so there may be more than the stop routes
+        int[] runningStopRoutes = new int[Arrays.stream(stops).mapToInt(Stop::numberOfRoutes).sum()];
+        int numberOfRunning = 0;
+        for (int stopIdx = 0; stopIdx < stops.length; stopIdx++) {
+            stopRouteIdx[stopIdx] = numberOfRunning;
+            int endIdx = stops[stopIdx].stopRouteIdx() + stops[stopIdx].numberOfRoutes();
+            for (int i = stops[stopIdx].stopRouteIdx(); i < endIdx; i++) {
+                if (runningTrips[stopRoutes[i]] > 0) {
+                    runningStopRoutes[numberOfRunning++] = stopRoutes[i];
+                }
+            }
+        }
+        stopRouteIdx[stops.length] = numberOfRunning;
+
+        return Arrays.copyOf(runningStopRoutes, numberOfRunning);
     }
 
     /**

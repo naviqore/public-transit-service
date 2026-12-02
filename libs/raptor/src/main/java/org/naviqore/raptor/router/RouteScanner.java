@@ -228,19 +228,19 @@ class RouteScanner {
     }
 
     /**
-     * Set all routes to scan from the marked stops.
+     * Sets the routes to scan from the marked stops: the routes at them that run on a day to scan, see
+     * {@link DayStopTimes}.
      */
     private void setRoutesToScanMask() {
         routesToScanMask.clear();
         for (int stopIdx = queryState.nextStopMarkedThisRound(
                 0); stopIdx >= 0; stopIdx = queryState.nextStopMarkedThisRound(stopIdx + 1)) {
-            Stop currentStop = stops[stopIdx];
-            int stopRouteIdx = currentStop.stopRouteIdx();
-            int stopRouteEndIdx = stopRouteIdx + currentStop.numberOfRoutes();
-
-            while (stopRouteIdx < stopRouteEndIdx) {
-                routesToScanMask.set(stopRoutes[stopRouteIdx]);
-                stopRouteIdx++;
+            for (DayStopTimes day : days) {
+                int[] stopRoutesOfDay = day.stopRoutes();
+                int stopRouteEndIdx = day.stopRouteIdx()[stopIdx + 1];
+                for (int stopRouteIdx = day.stopRouteIdx()[stopIdx]; stopRouteIdx < stopRouteEndIdx; stopRouteIdx++) {
+                    routesToScanMask.set(stopRoutesOfDay[stopRouteIdx]);
+                }
             }
         }
 
