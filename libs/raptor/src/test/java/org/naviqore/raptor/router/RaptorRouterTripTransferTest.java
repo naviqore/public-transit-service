@@ -266,6 +266,42 @@ class RaptorRouterTripTransferTest {
         builder.addStopTime(routeId, tripId, 1, stops.getLast(), (start + 10) * 60, (start + 10) * 60, true, setDown);
     }
 
+    /**
+     * F runs A - C - B - C, leaving A at 07:55 and ending at C at 08:10; X runs C - D at 08:09 and 08:10, reaching D
+     * after 10; Y runs D - E at 08:25, reaching E at 08:35. C and D refuse transfers: the vehicle of F continues as the
+     * X of 08:10 from where F ends, and only that X changes to Y, in no time.
+     *
+     * @param firstCall when F first calls at C, in minutes after the start of the day.
+     * @param changes   whether F also changes to the X of 08:09 in no time, which leads no further.
+     */
+    private static RaptorAlgorithm linkedTripWhereARouteCallingTwiceEnds(int firstCall, boolean changes) {
+        RaptorRouterBuilder builder = builder("A", "C", "B", "D", "E");
+        List<String> stops = List.of("A", "C", "B", "C");
+        int[] times = {7 * 60 + 55, firstCall, firstCall, 8 * 60 + 10};
+        builder.addRoute("F", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, stops);
+        builder.addTrip("F-0", "F");
+        for (int i = 0; i < stops.size(); i++) {
+            builder.addStopTime("F", "F-0", i, stops.get(i), times[i] * 60, times[i] * 60);
+        }
+        addRoute(builder, "X", List.of("C", "D"), new int[]{0, 10}, 8 * 60 + 9, 8 * 60 + 10);
+        addRoute(builder, "Y", List.of("D", "E"), new int[]{0, 10}, 8 * 60 + 25);
+        builder.refuseTransfers("C", "C");
+        builder.refuseTransfers("D", "D");
+        builder.addTripTransfer(trips("C", "F-0", "C", "X-1", TripTransfer.Type.IN_SEAT, 0));
+        builder.addTripTransfer(trips("D", "X-1", "D", "Y-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        if (changes) {
+            builder.addTripTransfer(trips("C", "F-0", "C", "X-0", TripTransfer.Type.MINIMUM_TIME, 0));
+        }
+        return builder.build();
+    }
+
+    private static void assertRidesTheLinkedTrip(List<Connection> connections) {
+        assertEquals(1, connections.size());
+        assertEquals(List.of("F-0", "X-1", "Y-0"), tripsOf(connections.getFirst()));
+        assertEquals(at(7, 55), connections.getFirst().getDepartureTime());
+        assertEquals(at(8, 35), connections.getFirst().getArrivalTime());
+    }
+
     @Test
     void changesInACircle_endAsWithoutTheTripTransfers() {
         for (TripTransfer.Type type : new TripTransfer.Type[]{TripTransfer.Type.MINIMUM_TIME,
@@ -1208,42 +1244,6 @@ class RaptorRouterTripTransferTest {
             assertEquals(refused ? at(24, 4) : at(12, 5), connection.getRouteLegs().getLast().getDepartureTime(),
                     "refused " + refused);
         }
-    }
-
-    /**
-     * F runs A - C - B - C, leaving A at 07:55 and ending at C at 08:10; X runs C - D at 08:09 and 08:10, reaching D
-     * after 10; Y runs D - E at 08:25, reaching E at 08:35. C and D refuse transfers: the vehicle of F continues as the
-     * X of 08:10 from where F ends, and only that X changes to Y, in no time.
-     *
-     * @param firstCall when F first calls at C, in minutes after the start of the day.
-     * @param changes   whether F also changes to the X of 08:09 in no time, which leads no further.
-     */
-    private static RaptorAlgorithm linkedTripWhereARouteCallingTwiceEnds(int firstCall, boolean changes) {
-        RaptorRouterBuilder builder = builder("A", "C", "B", "D", "E");
-        List<String> stops = List.of("A", "C", "B", "C");
-        int[] times = {7 * 60 + 55, firstCall, firstCall, 8 * 60 + 10};
-        builder.addRoute("F", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, stops);
-        builder.addTrip("F-0", "F");
-        for (int i = 0; i < stops.size(); i++) {
-            builder.addStopTime("F", "F-0", i, stops.get(i), times[i] * 60, times[i] * 60);
-        }
-        addRoute(builder, "X", List.of("C", "D"), new int[]{0, 10}, 8 * 60 + 9, 8 * 60 + 10);
-        addRoute(builder, "Y", List.of("D", "E"), new int[]{0, 10}, 8 * 60 + 25);
-        builder.refuseTransfers("C", "C");
-        builder.refuseTransfers("D", "D");
-        builder.addTripTransfer(trips("C", "F-0", "C", "X-1", TripTransfer.Type.IN_SEAT, 0));
-        builder.addTripTransfer(trips("D", "X-1", "D", "Y-0", TripTransfer.Type.MINIMUM_TIME, 0));
-        if (changes) {
-            builder.addTripTransfer(trips("C", "F-0", "C", "X-0", TripTransfer.Type.MINIMUM_TIME, 0));
-        }
-        return builder.build();
-    }
-
-    private static void assertRidesTheLinkedTrip(List<Connection> connections) {
-        assertEquals(1, connections.size());
-        assertEquals(List.of("F-0", "X-1", "Y-0"), tripsOf(connections.getFirst()));
-        assertEquals(at(7, 55), connections.getFirst().getDepartureTime());
-        assertEquals(at(8, 35), connections.getFirst().getArrivalTime());
     }
 
     @Test

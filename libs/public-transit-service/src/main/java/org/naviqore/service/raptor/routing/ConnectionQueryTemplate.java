@@ -11,11 +11,7 @@ import org.naviqore.service.exception.ConnectionRoutingException;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Template for executing a connection query between a source and a target location, encapsulating common logic and
@@ -43,6 +39,45 @@ abstract class ConnectionQueryTemplate<S, T> {
 
     private final boolean allowSourceTransfers;
     private final boolean allowTargetTransfers;
+
+    /**
+     * Keeps the connections of several searches that no other one beats: a later search finds a connection again, or
+     * one that arrives no earlier (leaves no later, for an arrival query) with no fewer rides than one found before. Of
+     * two that are equal in both, the shorter one stays.
+     */
+    private static List<Connection> withoutBeaten(List<Connection> connections, boolean forward) {
+        List<Connection> kept = new ArrayList<>(connections.size());
+        for (int i = 0; i < connections.size(); i++) {
+            Connection connection = connections.get(i);
+            boolean beaten = false;
+            for (int j = 0; j < connections.size() && !beaten; j++) {
+                beaten = j != i && beats(connections.get(j), connection, forward, j < i);
+            }
+            if (!beaten) {
+                kept.add(connection);
+            }
+        }
+
+        return kept;
+    }
+
+    private static boolean beats(Connection connection, Connection other, boolean forward, boolean first) {
+        // the time at the target of the search, then the time at its source: positive if the connection is better
+        int byDeparture = connection.getDepartureTime().compareTo(other.getDepartureTime());
+        int byArrival = other.getArrivalTime().compareTo(connection.getArrivalTime());
+        int atTarget = forward ? byArrival : byDeparture;
+        int atSource = forward ? byDeparture : byArrival;
+        int rides = Long.compare(rides(other), rides(connection));
+        if (atTarget < 0 || rides < 0) {
+            return false;
+        }
+
+        return atTarget > 0 || rides > 0 || atSource > 0 || (atSource == 0 && first);
+    }
+
+    private static long rides(Connection connection) {
+        return connection.getLegs().stream().filter(leg -> leg.getLegType() == LegType.PUBLIC_TRANSIT).count();
+    }
 
     protected abstract Map<String, OffsetDateTime> prepareSourceStops(S source);
 
@@ -84,16 +119,16 @@ abstract class ConnectionQueryTemplate<S, T> {
     }
 
     /**
-     * Routes the connections in the direction of the search and assembles them, without those that take longer than
-     * the maximum travel duration.
+     * Routes the connections in the direction of the search and assembles them, without those that take longer than the
+     * maximum travel duration.
      * <p>
      * A query at a time finds the earliest arrival (the latest departure, for an arrival query) for each number of
      * rides, so a connection that takes too long hides a shorter one that leaves later (arrives earlier). A connection
      * within the limit arrives no earlier than the one that takes too long, so it leaves no earlier than that arrival
-     * less the limit (arrives no later than that departure plus the limit): the query is searched again from that
-     * time, as long as a search finds a connection that takes too long, {@value #MAXIMUM_SEARCHES} times at most and
-     * no later than a day after the time of the query (no earlier than a day before it). A time window needs no
-     * further search: its range query finds the latest departure for every arrival in it.
+     * less the limit (arrives no later than that departure plus the limit): the query is searched again from that time,
+     * as long as a search finds a connection that takes too long, {@value #MAXIMUM_SEARCHES} times at most and no later
+     * than a day after the time of the query (no earlier than a day before it). A time window needs no further search:
+     * its range query finds the latest departure for every arrival in it.
      */
     List<Connection> process() throws ConnectionRoutingException {
         Map<String, OffsetDateTime> sourceStops = prepareSourceStops(source);
@@ -163,45 +198,6 @@ abstract class ConnectionQueryTemplate<S, T> {
         }
 
         return search == 1 ? result : withoutBeaten(result, forward);
-    }
-
-    /**
-     * Keeps the connections of several searches that no other one beats: a later search finds a connection again, or
-     * one that arrives no earlier (leaves no later, for an arrival query) with no fewer rides than one found before.
-     * Of two that are equal in both, the shorter one stays.
-     */
-    private static List<Connection> withoutBeaten(List<Connection> connections, boolean forward) {
-        List<Connection> kept = new ArrayList<>(connections.size());
-        for (int i = 0; i < connections.size(); i++) {
-            Connection connection = connections.get(i);
-            boolean beaten = false;
-            for (int j = 0; j < connections.size() && !beaten; j++) {
-                beaten = j != i && beats(connections.get(j), connection, forward, j < i);
-            }
-            if (!beaten) {
-                kept.add(connection);
-            }
-        }
-
-        return kept;
-    }
-
-    private static boolean beats(Connection connection, Connection other, boolean forward, boolean first) {
-        // the time at the target of the search, then the time at its source: positive if the connection is better
-        int byDeparture = connection.getDepartureTime().compareTo(other.getDepartureTime());
-        int byArrival = other.getArrivalTime().compareTo(connection.getArrivalTime());
-        int atTarget = forward ? byArrival : byDeparture;
-        int atSource = forward ? byDeparture : byArrival;
-        int rides = Long.compare(rides(other), rides(connection));
-        if (atTarget < 0 || rides < 0) {
-            return false;
-        }
-
-        return atTarget > 0 || rides > 0 || atSource > 0 || (atSource == 0 && first);
-    }
-
-    private static long rides(Connection connection) {
-        return connection.getLegs().stream().filter(leg -> leg.getLegType() == LegType.PUBLIC_TRANSIT).count();
     }
 
     private List<Connection> sortConnectionsBasedOnTimeType(List<Connection> connections) {

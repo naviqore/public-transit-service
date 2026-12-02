@@ -4,12 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.naviqore.raptor.QueryConfig;
 
 import java.time.LocalDate;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -79,7 +74,8 @@ class StopTimeProviderTest {
 
     private Set<Integer> routes(String... routeIds) {
         return Arrays.stream(routeIds)
-                .flatMapToInt(routeId -> Arrays.stream(Objects.requireNonNull(router.getLookup().routes().get(routeId))))
+                .flatMapToInt(
+                        routeId -> Arrays.stream(Objects.requireNonNull(router.getLookup().routes().get(routeId))))
                 .boxed()
                 .collect(Collectors.toSet());
     }

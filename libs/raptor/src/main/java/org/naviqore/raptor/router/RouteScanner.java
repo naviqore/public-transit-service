@@ -425,8 +425,8 @@ class RouteScanner {
         }
         BoardingByRule otherByRule = other.byRule;
         boolean sameStop = trip.entryOffset == other.entryOffset;
-        return otherByRule != null && sameStop && byRule.changesLike(otherByRule) && !isBetter(
-                otherByRule.knownTime(), byRule.knownTime());
+        return otherByRule != null && sameStop && byRule.changesLike(otherByRule) && !isBetter(otherByRule.knownTime(),
+                byRule.knownTime());
     }
 
     /**
@@ -717,8 +717,8 @@ class RouteScanner {
      * (see {@link #coversChangesOf}), since the trip may change to trips the earlier ones may not: once a trip no trip
      * transfer names is boarded, only a trip that reaches the stop before it, as one of another day may, or that a trip
      * transfer lets change further or sooner than those. Else only the best boarding counts, of trips leaving at the
-     * same time the one before the other on its route, and the trips of a day are read until one reaches the stop
-     * after its trip leaves.
+     * same time the one before the other on its route, and the trips of a day are read until one reaches the stop after
+     * its trip leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -800,8 +800,9 @@ class RouteScanner {
                 int furthestTime = (forward ? day.routeLatest()[routeIdx] : day.routeEarliest()[routeIdx]) + timeOffset;
                 boolean afterBest = !readsEveryTrip && isBetter(bestEntryTime, dayTime);
                 boolean afterUnnamed = !tripsLeadFurther && !isBetter(dayTime, unnamedTime);
-                if (afterBest || afterUnnamed || isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE
-                        && !isBetter(dayTime, changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
+                if (afterBest || afterUnnamed || isBeyondTimeLimit(
+                        dayTime) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
+                        changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
                     continue;
                 }
                 firstTrip = findFirstPossibleTrip(stopTimes, entryTimeIdx, tripStopTimes, numberOfTrips,
@@ -846,8 +847,9 @@ class RouteScanner {
                 }
                 // of trips leaving at the same time, the one before the other on the route is no later at the stops
                 // after
-                boolean better = isBetter(target.entryTime(), bestEntryTime) || (!readsEveryTrip
-                        && target.entryTime() == bestEntryTime && isBefore(target, foundBoardings.getFirst().target()));
+                boolean better = isBetter(target.entryTime(),
+                        bestEntryTime) || (!readsEveryTrip && target.entryTime() == bestEntryTime && isBefore(target,
+                        foundBoardings.getFirst().target()));
                 if (readsEveryTrip ? isCovered(group, position, time, dayIndex, continues, inSeat) : !better) {
                     continue;
                 }
@@ -879,8 +881,7 @@ class RouteScanner {
      * which the trips keep at every stop.
      */
     private boolean isBefore(TransferTarget target, TransferTarget other) {
-        return target.dayIndex() == other.dayIndex()
-                && timeDirection * target.firstStopTimeIdx() < timeDirection * other.firstStopTimeIdx();
+        return target.dayIndex() == other.dayIndex() && timeDirection * target.firstStopTimeIdx() < timeDirection * other.firstStopTimeIdx();
     }
 
     /**
@@ -1698,8 +1699,7 @@ class RouteScanner {
          * any time: a trip that calls at the stop twice changes by other rules where the vehicle continues.
          */
         boolean changesLike(BoardingByRule other) {
-            return group == other.group && knownPosition == other.knownPosition && continues == other.continues
-                    && inSeat == other.inSeat;
+            return group == other.group && knownPosition == other.knownPosition && continues == other.continues && inSeat == other.inSeat;
         }
     }
 

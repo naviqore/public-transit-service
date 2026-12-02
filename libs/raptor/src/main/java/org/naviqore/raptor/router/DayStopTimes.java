@@ -11,8 +11,8 @@ package org.naviqore.raptor.router;
  * The trips of a route are numbered on the day from {@code 0} to {@link #numberOfTrips(int)}, in the order of the
  * route, which is the order of their times at every stop of the route.
  * <p>
- * Likewise only the routes that run on the day are among the routes of a stop: most routes of a timetable do not run
- * on a given day, so a round scans the routes at the stops it marked without reading those.
+ * Likewise only the routes that run on the day are among the routes of a stop: most routes of a timetable do not run on
+ * a given day, so a round scans the routes at the stops it marked without reading those.
  *
  * @param stopTimes      the arrival and departure of each running trip at each stop of its route.
  * @param routeStopTimes for each route, where the stop times of its first running trip start in {@code stopTimes}.
@@ -25,8 +25,8 @@ package org.naviqore.raptor.router;
  * @param routeLatest    for each route, its latest stop time on the day, or {@code NO_TRIP} if none of its trips runs.
  * @param earliest       the earliest stop time of the day, or {@code NO_TRIP} if no trip runs.
  * @param latest         the latest stop time of the day, or {@code NO_TRIP} if no trip runs.
- * @param stopRoutes     the routes at each stop that run on the day, one stop after the other, each stop's in the
- *                       order of its routes.
+ * @param stopRoutes     the routes at each stop that run on the day, one stop after the other, each stop's in the order
+ *                       of its routes.
  * @param stopRouteIdx   for each stop, where its running routes start in {@code stopRoutes}, and at the end their
  *                       number: those of stop {@code s} are {@code stopRouteIdx[s]} to {@code stopRouteIdx[s + 1]}.
  */
