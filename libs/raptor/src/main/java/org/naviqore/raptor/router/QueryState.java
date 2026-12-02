@@ -56,6 +56,9 @@ final class QueryState {
     // arrivals on a trip
     private final List<int[]> bestTimes = new ArrayList<>();
     private final List<int[]> bestTripTimes = new ArrayList<>();
+    // those of the current round, at hand: every stop a route passes and every walk reads them
+    private int[] roundBestTimes;
+    private int[] roundBestTripTimes;
     // with best times per round: per round, the stops whose best times changed since the next round took them over
     private final List<BitSet> changedStopsPerRound = new ArrayList<>();
     // the stops whose best arrival on a trip the current round improved, to walk on from
@@ -112,6 +115,8 @@ final class QueryState {
         markedStopsMaskNextRound.clear();
         tripArrivalImprovedMask.clear();
         ensureRoundExists();
+        roundBestTimes = bestTimes.get(round);
+        roundBestTripTimes = bestTripTimes.get(round);
     }
 
     /**
@@ -130,6 +135,8 @@ final class QueryState {
 
         round++;
         ensureRoundExists();
+        roundBestTimes = bestTimes.get(round);
+        roundBestTripTimes = bestTripTimes.get(round);
 
         if (bestTimesPerRound) {
             takeBetterOfRoundBefore();
@@ -362,7 +369,7 @@ final class QueryState {
      */
     void setTripLabel(int stopIdx, Label label) {
         bestTripLabelsPerRound.get(round)[stopIdx] = label;
-        bestTripTimes.get(round)[stopIdx] = label.targetTime();
+        roundBestTripTimes[stopIdx] = label.targetTime();
         tripArrivalImprovedMask.set(stopIdx);
         if (bestTimesPerRound) {
             changedStopsPerRound.get(round).set(stopIdx);
@@ -382,14 +389,14 @@ final class QueryState {
      * the comparison is correct with route target times, see {@link #getComparableTime(Label)}.
      */
     int getComparableBestTime(int stopIdx) {
-        return bestTimes.get(round)[stopIdx];
+        return roundBestTimes[stopIdx];
     }
 
     /**
      * Set the best time for a stop in the current round, comparable for boarding.
      */
     void setBestTime(int stopIdx, int time) {
-        bestTimes.get(round)[stopIdx] = time;
+        roundBestTimes[stopIdx] = time;
         if (bestTimesPerRound) {
             changedStopsPerRound.get(round).set(stopIdx);
         }
@@ -425,7 +432,7 @@ final class QueryState {
      * Get the best arrival on a trip at a stop in the current round.
      */
     int getBestTripTime(int stopIdx) {
-        return bestTripTimes.get(round)[stopIdx];
+        return roundBestTripTimes[stopIdx];
     }
 
     /**
