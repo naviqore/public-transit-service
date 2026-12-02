@@ -136,7 +136,8 @@ public final class TypeMapper {
                 .maximumTransfers(config.getMaximumTransfers())
                 // RAPTOR does not apply the maximum travel duration as expected by the query definition: it sets the
                 // cutoff time when RAPTOR stops progressing, but to work as intended this would require starting the
-                // journey immediately, which is not necessarily the case.
+                // journey immediately, which is not necessarily the case. Only a pass of a range query starts when its
+                // connections leave, so the routing sets it for those alone.
                 // Set this explicitly so the service's unbounded RAPTOR cutoff does not depend on QueryConfig default.
                 .maximumTravelDuration(Integer.MAX_VALUE)
                 .wheelchairAccessible(config.isWheelchairAccessible())

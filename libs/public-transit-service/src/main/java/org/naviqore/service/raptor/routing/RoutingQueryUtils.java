@@ -45,6 +45,21 @@ class RoutingQueryUtils {
     }
 
     /**
+     * Sets the maximum travel duration as the cut-off of a range query of the router, which ends each of its passes
+     * that long after the pass starts. A pass starts when its connections leave the origin, so a connection within the
+     * limit, first and last mile included, reaches every stop before its pass is cut off; the service still filters by
+     * the whole travel time. A query at a time is not cut off: its cut-off would count the wait for the first ride.
+     */
+    private static QueryConfig cutOffAtMaximumTravelDuration(QueryConfig config, ConnectionQueryConfig queryConfig) {
+        // the router takes no cut-off of no time at all, which the filter of the service is left with
+        if (queryConfig.getMaximumTravelDuration() <= 0) {
+            return config;
+        }
+
+        return config.toBuilder().maximumTravelDuration(queryConfig.getMaximumTravelDuration()).build();
+    }
+
+    /**
      * Routes connections in the direction of the search: from the source stops at their times to the target stops,
      * backward in time for an arrival query. Without a time window, a query of RAPTOR, whose travel times are optimized
      * if the service is configured to (see {@link TravelTimeOptimizer}); with one, a range query, which reports the
@@ -58,7 +73,8 @@ class RoutingQueryUtils {
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.connectionRangeQuery(sourceStops, targetStops, raptorTimeType,
-                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()), config);
+                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()),
+                    cutOffAtMaximumTravelDuration(config, queryConfig));
         }
 
         List<org.naviqore.raptor.Connection> connections = raptor.connectionQuery(sourceStops, targetStops,
@@ -82,7 +98,8 @@ class RoutingQueryUtils {
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.isolineRangeQuery(sourceStops, raptorTimeType,
-                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()), config);
+                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()),
+                    cutOffAtMaximumTravelDuration(config, queryConfig));
         }
 
         return raptor.isolineQuery(sourceStops, raptorTimeType, config);
