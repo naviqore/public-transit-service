@@ -180,9 +180,14 @@ class RoutingQueryUtils {
 
     /**
      * The first mile from a stop without departures to the first stop of a connection, before it leaves the stop at the
-     * given time.
+     * given time. A connection that leaves the stop itself or a child of it has none: the stop has departures after
+     * all, see {@link ConnectionGeoToGeo}.
      */
     Mile createFirstWalkTransfer(Stop sourceStop, String firstStopId, OffsetDateTime departureTime) {
+        if (isStopOrChild(sourceStop, firstStopId)) {
+            return Mile.NONE;
+        }
+
         org.naviqore.timetable.model.Stop firstStop = Objects.requireNonNull(schedule.getStops().get(firstStopId));
         WalkCalculator.Walk firstWalkTransfer = walkCalculator.calculateWalk(sourceStop.getCoordinate(),
                 firstStop.getCoordinate());
@@ -215,9 +220,15 @@ class RoutingQueryUtils {
     }
 
     /**
-     * The last mile from the last stop of a connection, reached at the given time, to a stop without arrivals.
+     * The last mile from the last stop of a connection, reached at the given time, to a stop without arrivals. A
+     * connection that reaches the stop itself or a child of it has none: the stop has arrivals after all, see
+     * {@link ConnectionGeoToGeo}.
      */
     Mile createLastWalkTransfer(Stop target, String lastStopId, OffsetDateTime arrivalTime) {
+        if (isStopOrChild(target, lastStopId)) {
+            return Mile.NONE;
+        }
+
         org.naviqore.timetable.model.Stop lastStop = Objects.requireNonNull(schedule.getStops().get(lastStopId));
         WalkCalculator.Walk lastWalkTransfer = walkCalculator.calculateWalk(target.getCoordinate(),
                 lastStop.getCoordinate());
@@ -230,6 +241,10 @@ class RoutingQueryUtils {
         }
 
         return new Mile(transfer, duration);
+    }
+
+    private boolean isStopOrChild(Stop stop, String stopId) {
+        return schedule.getStopWithChildren(stop.getId()).stream().anyMatch(child -> child.getId().equals(stopId));
     }
 
     // a walk is a leg of its own only if it is longer than the walk duration minimum, without the access or egress
