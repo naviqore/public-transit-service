@@ -110,8 +110,8 @@ public class RoutingController {
         }
     }
 
-    @Operation(summary = "Request a list of fastest connections to each reachable stop", description = "Request a list of fastest connections to each reachable stop from a specified stop or location at a given departure / arrival datetime.")
-    @ApiResponse(responseCode = "200", description = "A list of stop and fastest connection pairs for each reachable stop.")
+    @Operation(summary = "Request a connection to each reachable stop", description = "Requests a connection to each stop that is reachable from a stop or location, or for timeType ARRIVAL from each stop the location is reachable from. Without a time window, it is the earliest arrival at the stop (the latest departure from it); with one, the shortest travel time among the connections leaving (arriving) in the window.")
+    @ApiResponse(responseCode = "200", description = "A list of pairs of a reachable stop and the connection to it.")
     @ApiResponse(responseCode = "400", description = "Invalid input parameters (invalid-parameters, invalid-coordinates, invalid-datetime, unsupported-routing-feature, constraint-violation, type-mismatch, missing-request-parameter, malformed-request-body)", content = @Content(schema = @Schema))
     @ApiResponse(responseCode = "404", description = "Stop not found (stop-not-found)", content = @Content(schema = @Schema))
     @ApiResponse(responseCode = "500", description = "Internal server error (routing-error, internal-server-error)", content = @Content(schema = @Schema))

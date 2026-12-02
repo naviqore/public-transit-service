@@ -90,27 +90,29 @@ public interface ConnectionRoutingService {
                                     ConnectionQueryConfig config) throws ConnectionRoutingException;
 
     /**
-     * Retrieves the shortest possible connection to each stop from a given departure location and time  within a given
-     * time budget or a maximum number of transfers.
+     * Retrieves a connection to each stop that is reachable from a location, or for an arrival query from each stop
+     * that the location is reachable from: without a time window the earliest arrival (the latest departure), with one
+     * the shortest travel time, as described for the isolines above.
      *
-     * @param source   the location to start the journey from
+     * @param source   the location to start the journey from, or for an arrival query to end it at
      * @param time     the time of departure or arrival
      * @param timeType the type of time specified (departure or arrival)
      * @param config   additional configuration for the query
-     * @return a map of stops to the shortest possible connection to each stop from the departure location
+     * @return a map of the reachable stops to the connection to each (from each, for an arrival query)
      */
     Map<Stop, Connection> getIsolines(GeoCoordinate source, OffsetDateTime time, TimeType timeType,
                                       ConnectionQueryConfig config) throws ConnectionRoutingException;
 
     /**
-     * Retrieves the shortest possible connection to each stop from a given departure stop and time  within a given time
-     * budget or a maximum number of transfers.
+     * Retrieves a connection to each stop that is reachable from a stop, or for an arrival query from each stop that
+     * the stop is reachable from: without a time window the earliest arrival (the latest departure), with one the
+     * shortest travel time, as described for the isolines above.
      *
-     * @param source   the location to start the journey from
+     * @param source   the stop to start the journey from, or for an arrival query to end it at
      * @param time     the time of departure or arrival
      * @param timeType the type of time specified (departure or arrival)
      * @param config   additional configuration for the query
-     * @return a map of stops to the shortest possible connection to each stop from the departure location
+     * @return a map of the reachable stops to the connection to each (from each, for an arrival query)
      */
     Map<Stop, Connection> getIsolines(Stop source, OffsetDateTime time, TimeType timeType,
                                       ConnectionQueryConfig config) throws ConnectionRoutingException;
