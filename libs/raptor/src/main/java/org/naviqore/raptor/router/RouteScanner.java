@@ -79,12 +79,13 @@ class RouteScanner {
      * @param queryConfig       the query config.
      * @param timeType          the time type (arrival or departure).
      * @param referenceDateTime the reference date time for the query.
-     * @param maxDaysToScan     the maximum number of days to scan, without a time window.
-     * @param timeWindow        the time window of a range query in seconds, 0 for none.
+     * @param maxDaysToScan     the maximum number of days to scan, from the first source time.
+     * @param sourceTimeSpan    the time in seconds between the first source time and the last one, shifted by the time
+     *                          window of a range query.
      * @param severalPasses     whether the query runs several passes, which find the same trip transfers again.
      */
     RouteScanner(QueryState queryState, RaptorData raptorData, QueryConfig queryConfig, TimeType timeType,
-                 OffsetDateTime referenceDateTime, int maxDaysToScan, int timeWindow, boolean severalPasses) {
+                 OffsetDateTime referenceDateTime, int maxDaysToScan, int sourceTimeSpan, boolean severalPasses) {
         // constant data structures
         this.stops = raptorData.getStopContext().stops();
         this.stopRoutes = raptorData.getStopContext().stopRoutes();
@@ -107,10 +108,10 @@ class RouteScanner {
             throw new IllegalArgumentException("maxDaysToScan must be greater than 0.");
         }
 
-        // a time window shifts the source times by up to its length: the days it reaches are scanned too, later ones
-        // departing, earlier ones arriving
+        // the source times differ, and a time window shifts them by up to its length: the days they reach are scanned
+        // too, later ones departing, earlier ones arriving
         LocalDate referenceDate = referenceDateTime.toLocalDate();
-        OffsetDateTime windowEnd = referenceDateTime.plusSeconds((long) timeDirection * timeWindow);
+        OffsetDateTime windowEnd = referenceDateTime.plusSeconds((long) timeDirection * sourceTimeSpan);
         int windowDays = (int) Math.abs(ChronoUnit.DAYS.between(referenceDate, windowEnd.toLocalDate()));
         int actualDaysToScan;
         if (maxDaysToScan == 1) {

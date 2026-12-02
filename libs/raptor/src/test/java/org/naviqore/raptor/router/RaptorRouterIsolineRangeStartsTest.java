@@ -99,6 +99,33 @@ class RaptorRouterIsolineRangeStartsTest {
     }
 
     @Test
+    void aSourceStopWhoseWindowReachesTheNextDay_isScannedOnThatDay_besideAnEarlierSourceStop() {
+        // a router that scans the day of a query only: B starts at 23:58, and its trip leaves at 00:01 of the next day,
+        // in the five minutes after; A starts at 23:30, and its five minutes end on the day
+        RaptorRouterBuilder builder = RaptorRouter.builder(RaptorConfig.builder().daysToScan(1).build());
+        for (String stop : List.of("A", "B", "T", "Y")) {
+            builder.addStop(stop);
+        }
+        addTrip(builder, "R", "B", 1, "T", 10);
+        addTrip(builder, "Q", "A", 23 * 60 + 40, "Y", 23 * 60 + 50);
+        RaptorAlgorithm raptor = builder.build();
+        Duration window = Duration.ofMinutes(5);
+
+        for (Map<String, OffsetDateTime> sources : List.of(Map.of("B", at(23, 58)),
+                Map.of("A", at(23, 30), "B", at(23, 58)))) {
+            Connection toT = raptor.isolineRangeQuery(sources, TimeType.DEPARTURE, window, QueryConfig.defaults())
+                    .get("T");
+            assertNotNull(toT);
+            assertEquals(at(24, 10), toT.getArrivalTime());
+
+            List<Connection> connections = raptor.connectionRangeQuery(sources, Map.of("T", 0), TimeType.DEPARTURE,
+                    window, QueryConfig.defaults());
+            assertEquals(1, connections.size());
+            assertEquals(at(24, 1), connections.getFirst().getDepartureTime());
+        }
+    }
+
+    @Test
     void aSourceStopReachedOnATrip_isChangedAtAfterItsWindow() {
         // a bus leaves B at 08:08 and reaches A at 08:10, where a train leaves at 08:20: over ten minutes from 08:01
         // at A and 08:04 at B, the train leaves after the window of A, but the bus from B changes to it

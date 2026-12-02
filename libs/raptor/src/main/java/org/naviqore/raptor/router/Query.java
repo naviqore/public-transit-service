@@ -128,8 +128,12 @@ class Query {
         footpathRelaxer = new FootpathRelaxer(queryState, raptorData, config.getMinimumTransferDuration(),
                 config.getMaximumWalkDuration(), timeType, config.isAllowSourceTransfer(),
                 config.isAllowTargetTransfer(), targetStopIndices);
+        // the passes start between the first source time and the last one shifted by the time window
+        int sourceTimeSpan = Arrays.stream(sourceTimes).max().orElseThrow() - Arrays.stream(sourceTimes)
+                .min()
+                .orElseThrow() + timeWindow;
         routeScanner = new RouteScanner(queryState, raptorData, config, timeType, referenceDateTime,
-                raptorConfig.getDaysToScan(), timeWindow, isRangeQuery());
+                raptorConfig.getDaysToScan(), sourceTimeSpan, isRangeQuery());
     }
 
     private static boolean isOnATrip(QueryState.Label label) {
