@@ -715,9 +715,9 @@ class RouteScanner {
      * so a later trip counts only if the transfer allows it too. Where the trips may lead further one than another (see
      * {@link TripTransfers.Group#leadsFurtherByTrip}), the boarding of every trip counts that no earlier one covers
      * (see {@link #coversChangesOf}), since the trip may change to trips the earlier ones may not: once a trip no trip
-     * transfer names is boarded, only a trip that a trip transfer lets change further or sooner than those. Else only
-     * the best boarding counts, and the trips of a day are read until one reaches the stop no earlier than its trip
-     * leaves.
+     * transfer names is boarded, only a trip that reaches the stop before it, as one of another day may, or that a trip
+     * transfer lets change further or sooner than those. Else only the best boarding counts, and the trips of a day
+     * are read until one reaches the stop no earlier than its trip leaves.
      * <p>
      * A trip no rule of a group applies to changes as the stops allow: from the stop, or from its slot if the next
      * round boards after its arrival there (see {@link #changesByRule}), and every trip if the group is not
@@ -769,11 +769,19 @@ class RouteScanner {
         boolean readsEveryTrip = group.leadsFurtherByTrip(forward);
         boolean tripsLeadFurther = readsEveryTrip && group.hasTripsLeadingFurther(forward);
         int bestEntryTime = forward ? INFINITY : -INFINITY;
+        // when the first trip boarded that no trip transfer names reaches the stop (routing backward: the last, when
+        // it leaves): it covers the trips that reach the stop no earlier, but those leading further. The trips of
+        // another day are not in the order of their times, so they are told by that time, and where a vehicle
+        // continues, as the trip of its own service day, a trip covers those of its day only
+        int unnamedTime = forward ? INFINITY : -INFINITY;
         for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
             DayStopTimes day = days[dayIndex];
             int numberOfTrips = day.numberOfTrips(routeIdx);
             if (numberOfTrips == 0) {
                 continue;
+            }
+            if (group.inSeat) {
+                unnamedTime = forward ? INFINITY : -INFINITY;
             }
 
             int[] stopTimes = day.stopTimes();
@@ -790,24 +798,23 @@ class RouteScanner {
                 int dayTime = stopTimes[routeStopTimes + (forward ? 0 : numberOfTrips - 1) * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
                 int furthestTime = (forward ? day.routeLatest()[routeIdx] : day.routeEarliest()[routeIdx]) + timeOffset;
                 boolean afterBest = !readsEveryTrip && !isBetter(dayTime, bestEntryTime);
-                if (afterBest || isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE && !isBetter(dayTime,
-                        changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
+                boolean afterUnnamed = !tripsLeadFurther && !isBetter(dayTime, unnamedTime);
+                if (afterBest || afterUnnamed || isBeyondTimeLimit(dayTime) || (stopTransferTime != NOT_POSSIBLE
+                        && !isBetter(dayTime, changedByStops)) || isBetter(furthestTime, activeTrip.entryTime)) {
                     continue;
                 }
                 firstTrip = findFirstPossibleTrip(stopTimes, entryTimeIdx, tripStopTimes, numberOfTrips,
                         activeTrip.entryTime - timeOffset);
             }
 
-            // whether a trip no trip transfer names is boarded, which covers the trips after it but those leading
-            // further: the trips of its day only, since those of another day are not in the order of their times
-            boolean boardsUnnamed = false;
             for (int trip = firstTrip; trip >= 0 && trip < numberOfTrips; trip += timeDirection) {
                 // when the trip reaches the stop, and when it is boarded where the active trip was
                 int time = stopTimes[routeStopTimes + trip * tripStopTimes + 2 * stopOffset + (forward ? 0 : 1)] + timeOffset;
                 if ((!readsEveryTrip && !isBetter(time, bestEntryTime)) || isBeyondTimeLimit(time)) {
                     break;
                 }
-                if (boardsUnnamed && !tripsLeadFurther) {
+                boolean afterUnnamed = !isBetter(time, unnamedTime);
+                if (afterUnnamed && !tripsLeadFurther) {
                     break;
                 }
                 if (stopTransferTime != NOT_POSSIBLE && !isBetter(time, changedByStops)) {
@@ -819,7 +826,7 @@ class RouteScanner {
                 }
 
                 int position = day.tripPosition(routeIdx, trip);
-                if (boardsUnnamed && !group.leadsFurther(position, forward)) {
+                if (afterUnnamed && !group.leadsFurther(position, forward)) {
                     continue;
                 }
                 boolean active = dayIndex == activeTrip.dayIndex && trip == activeTripNumber;
@@ -848,7 +855,9 @@ class RouteScanner {
                 if (better) {
                     bestEntryTime = target.entryTime();
                 }
-                boardsUnnamed |= readsEveryTrip && !group.namesTrip(position, forward);
+                if (readsEveryTrip && isBetter(time, unnamedTime) && !group.namesTrip(position, forward)) {
+                    unnamedTime = time;
+                }
             }
         }
 
