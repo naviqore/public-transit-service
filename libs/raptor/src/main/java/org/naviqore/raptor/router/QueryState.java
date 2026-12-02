@@ -44,6 +44,7 @@ final class QueryState {
 
     private final Stop[] stops;
     private final TimeType timeType;
+    private final int minimumTransferDuration;
     private final int unreached;
     private final boolean bestTimesPerRound;
 
@@ -79,13 +80,15 @@ final class QueryState {
     private int round;
 
     /**
-     * @param stops             the stops of the router.
-     * @param timeType          the time type (arrival or departure).
-     * @param bestTimesPerRound whether to keep the best times per round, for a query of several passes.
+     * @param stops                   the stops of the router.
+     * @param timeType                the time type (arrival or departure).
+     * @param minimumTransferDuration the minimum transfer duration of the query, in seconds.
+     * @param bestTimesPerRound       whether to keep the best times per round, for a query of several passes.
      */
-    QueryState(Stop[] stops, TimeType timeType, boolean bestTimesPerRound) {
+    QueryState(Stop[] stops, TimeType timeType, int minimumTransferDuration, boolean bestTimesPerRound) {
         this.stops = stops;
         this.timeType = timeType;
+        this.minimumTransferDuration = minimumTransferDuration;
         this.unreached = timeType == TimeType.DEPARTURE ? INFINITY : -INFINITY;
         this.bestTimesPerRound = bestTimesPerRound;
 
@@ -394,9 +397,9 @@ final class QueryState {
 
     /**
      * Gets the time a label reaches its stop at, as compared for boarding a trip there. After an arrival on a trip, the
-     * next trip can be boarded once the same stop transfer time has passed; after an arrival on foot or at the start of
-     * the query, right away. So an arrival on a trip compares at its time, and any other at its time less (routing
-     * backward: plus) the same stop transfer time.
+     * next trip can be boarded once the same stop transfer time has passed, at least the minimum transfer duration of
+     * the query; after an arrival on foot or at the start of the query, right away. So an arrival on a trip compares at
+     * its time, and any other at its time less (routing backward: plus) the time a transfer at the stop takes.
      *
      * @param label the label.
      * @return the time to compare the label by.
@@ -414,8 +417,8 @@ final class QueryState {
             return time;
         }
 
-        int sameStopTransferTime = stops[stopIdx].sameStopTransferTime();
-        return timeType == TimeType.DEPARTURE ? time - sameStopTransferTime : time + sameStopTransferTime;
+        int transferTime = Math.max(stops[stopIdx].sameStopTransferTime(), minimumTransferDuration);
+        return timeType == TimeType.DEPARTURE ? time - transferTime : time + transferTime;
     }
 
     /**

@@ -105,7 +105,7 @@ class Query {
         transfers = raptorData.getStopContext().transfers(timeType);
         tripTransfers = raptorData.getTripTransfers();
         numStops = stops.length - tripTransfers.numberOfSlots();
-        queryState = new QueryState(stops, timeType, isRangeQuery());
+        queryState = new QueryState(stops, timeType, config.getMinimumTransferDuration(), isRangeQuery());
 
         // an arrival in a slot of trip transfers reaches the stop of the slot
         List<Integer> indices = new ArrayList<>();

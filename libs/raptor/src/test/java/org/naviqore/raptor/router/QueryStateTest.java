@@ -21,7 +21,7 @@ class QueryStateTest {
         for (int i = 0; i < stops.length; i++) {
             stops[i] = new Stop("stop" + i, 0, 0, 0, false, 0, 0, 0, 0);
         }
-        return new QueryState(stops, timeType, bestTimesPerRound);
+        return new QueryState(stops, timeType, 0, bestTimesPerRound);
     }
 
     private static QueryState.Label tripLabel(int stopIdx, int time) {

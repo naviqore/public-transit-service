@@ -105,8 +105,8 @@ runs fewer than 64 trips on the day, and found by binary search on one that runs
 A stop is reached on a trip, on foot or at the start, and these arrivals serve differently:
 
 - **Boarding** a trip is possible right after an arrival on foot or at the start, but only after the same stop
-  transfer time after an arrival on a trip. So arrivals are compared for boarding with an arrival on foot counting the
-  same stop transfer time earlier.
+  transfer time after an arrival on a trip, at least the minimum transfer duration of the query. So arrivals are
+  compared for boarding with an arrival on foot counting that time earlier.
 - **Walking** on is only possible after an arrival on a trip: a connection never walks twice in a row.
 - **Ending** at a stop, at a target stop or as an isoline, counts the arrival as it is. Of target stops reached
   equally well, a connection ends at one reached on a trip rather than walk on to another, such as from a platform to
@@ -294,7 +294,7 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 |---------------------------|---------------------------|------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `timeWindowDuration`      | the range queries         | `timeWindowDuration`   | Time window in seconds; 0 for none. The application refuses one longer than `naviqore.routing.time-window-duration-maximum`.                                   |
 | `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
-| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Time in seconds added to every walk between stops, e.g. to change platforms at ease.                                                                           |
+| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.            |
 | `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
 | `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it.                                                                               |
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
