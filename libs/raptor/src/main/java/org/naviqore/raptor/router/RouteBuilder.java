@@ -15,7 +15,8 @@ import java.util.*;
  *     <li>Each stop time of a trip has a departure time that is temporally after the previous stop time's arrival time.</li>
  *     <li>In the final route containers, all trips are sorted according to their departure time.</li>
  *     <li>No trip of a route container overtakes another: RAPTOR takes the first trip it can catch at a stop and stays
- *     on it, so a route whose trips overtake one another is held in several route containers.</li>
+ *     on it, so a route whose trips overtake one another is held in several route containers. Nor does one overtake
+ *     another that runs a day earlier, as a trip after midnight of one service day may a trip of the next.</li>
  *     <li>The trips of a route container let passengers board and alight at the same stops, so that RAPTOR, which
  *     takes the first trip it can catch, never takes one that passengers cannot board or leave there.</li>
  * </ul>
@@ -25,6 +26,7 @@ class RouteBuilder {
 
     static final byte BOARDING = 1;
     static final byte ALIGHTING = 2;
+    private static final int SECONDS_IN_DAY = 86400;
 
     private final String routeId;
     private final ZoneId zoneId;
@@ -63,17 +65,80 @@ class RouteBuilder {
      * first.
      */
     private static boolean overtakes(StopTime[] stopTimes, StopTime[] earlierStopTimes) {
+        return overtakes(stopTimes, 0, earlierStopTimes);
+    }
+
+    /**
+     * Checks if a trip overtakes an earlier trip when it runs a number of seconds later than its times say, see
+     * {@link #overtakes(StopTime[], StopTime[])}.
+     */
+    private static boolean overtakes(StopTime[] stopTimes, int shift, StopTime[] earlierStopTimes) {
         int lastPosition = stopTimes.length - 1;
         for (int position = 0; position <= lastPosition; position++) {
-            if (position < lastPosition && stopTimes[position].departure() < earlierStopTimes[position].departure()) {
+            StopTime stopTime = stopTimes[position];
+            StopTime earlierStopTime = earlierStopTimes[position];
+            if (position < lastPosition && stopTime.departure() + shift < earlierStopTime.departure()) {
                 return true;
             }
-            if (position > 0 && stopTimes[position].arrival() < earlierStopTimes[position].arrival()) {
+            if (position > 0 && stopTime.arrival() + shift < earlierStopTime.arrival()) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Checks if a trip that runs a number of seconds later than its times say is earlier than another trip at every
+     * stop, by the times RAPTOR routes with, see {@link #overtakes(StopTime[], StopTime[])}.
+     */
+    private static boolean isBeforeAtEveryStop(StopTime[] stopTimes, int shift, StopTime[] laterStopTimes) {
+        int lastPosition = stopTimes.length - 1;
+        for (int position = 0; position <= lastPosition; position++) {
+            StopTime stopTime = stopTimes[position];
+            StopTime laterStopTime = laterStopTimes[position];
+            if (position < lastPosition && stopTime.departure() + shift >= laterStopTime.departure()) {
+                return false;
+            }
+            if (position > 0 && stopTime.arrival() + shift >= laterStopTime.arrival()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Checks if a trip keeps its order with the trips of a route container when these run on a later service day, as a
+     * trip after midnight of one service day runs among the first trips of the next. RAPTOR looks for the first trip it
+     * can catch on every day it scans, and of trips of two days that leave a stop together it takes the one of the
+     * earlier day (routing backward, of trips arriving together the one of the later day). So a trip of a later day is
+     * either before the trip at every stop, or at none.
+     * <p>
+     * The trips of the container are in their order, on a later day too: those before the trip at every stop come
+     * first, and the first one that is not must be before it at none, as must then the trips after it.
+     *
+     * @param stopTimes    the stop times of the trip, which no trip of the container is after on the same day.
+     * @param earlierTrips the stop times of the trips of the container, in their order.
+     */
+    private static boolean keepsOrderOverDays(StopTime[] stopTimes, Collection<StopTime[]> earlierTrips) {
+        for (int shift = SECONDS_IN_DAY; ; shift += SECONDS_IN_DAY) {
+            boolean anyBefore = false;
+            for (StopTime[] earlierStopTimes : earlierTrips) {
+                if (!isBeforeAtEveryStop(earlierStopTimes, shift, stopTimes)) {
+                    if (overtakes(earlierStopTimes, shift, stopTimes)) {
+                        return false;
+                    }
+                    break;
+                }
+                anyBefore = true;
+            }
+
+            // no trip is before the trip after still more days
+            if (!anyBefore) {
+                return true;
+            }
+        }
     }
 
     /**
@@ -168,7 +233,8 @@ class RouteBuilder {
     /**
      * Builds the route containers of the route: one, or several if trips of the route overtake one another or let
      * passengers board and alight at other stops. Each trip joins the first container of its boarding and alighting
-     * whose last trip it does not overtake, so the trips of a container are in the same order at every stop.
+     * whose last trip it does not overtake, so the trips of a container are in the same order at every stop, and whose
+     * trips of a later day it keeps its order with, see {@link #keepsOrderOverDays}.
      */
     List<RouteContainer> build() {
         log.debug("Validating and building route {}", routeId);
@@ -190,7 +256,7 @@ class RouteBuilder {
             for (int i = 0; i < containerTrips.size(); i++) {
                 LinkedHashMap<String, StopTime[]> candidate = containerTrips.get(i);
                 if (Arrays.equals(access, containerAccess.get(i)) && !overtakes(entry.getValue(),
-                        candidate.lastEntry().getValue())) {
+                        candidate.lastEntry().getValue()) && keepsOrderOverDays(entry.getValue(), candidate.values())) {
                     sortedTrips = candidate;
                     break;
                 }

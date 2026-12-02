@@ -92,13 +92,16 @@ A trip boarded at a stop is ridden until a stop reached in the round before allo
 which then replaces it. The trip boarded must be better: a label that comes in time for the trip ridden may, once the
 transfer time is added, only come in time for a later one, or none.
 
-The trips are those running on the days a query scans: the days around its date that `daysToScan` gives, and for a
-range query also the days its window reaches, later ones departing and earlier ones arriving, so that a window of any
-length finds what consecutive shorter ones find together. The stop times of a day hold only the trips running on it,
-route by route, which the router caches per day. The trips of a route keep their order at every stop, since trips
-that overtake one another are held in separate routes, so the trip to take at a stop is the first one leaving at or
-after the label (routing backward, the last one arriving at or before it): read one after the other on a route that
-runs fewer than 64 trips on the day, and found by binary search on one that runs 64 or more.
+The trips are those running on the days a query scans: the days around its date that `daysToScan` gives, and also the
+days its later source times and, for a range query, its window reach, later ones departing and earlier ones arriving,
+so that a window of any length finds what consecutive shorter ones find together. The stop times of a day hold only
+the trips running on it, route by route, which the router caches per day. The trips of a route keep their order at
+every stop, since trips that overtake one another are held in separate routes, so the trip to take at a stop is the
+first one leaving at or after the label (routing backward, the last one arriving at or before it): read one after the
+other on a route that runs fewer than 64 trips on the day, and found by binary search on one that runs 64 or more. The
+order holds over service days too: a trip after midnight of one day runs among the first trips of the next, and is
+held in a separate route if one of them leaves with it or before it and arrives earlier. Of trips of two days leaving
+together, the one of the earlier day is taken.
 
 ### Arrivals on a trip and on foot
 

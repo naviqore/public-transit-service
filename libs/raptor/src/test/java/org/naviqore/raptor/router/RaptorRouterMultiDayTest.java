@@ -403,6 +403,78 @@ public class RaptorRouterMultiDayTest {
     }
 
     /**
+     * Trips of two service days that are not in the order of their times at every stop: a route from B to D runs every
+     * day after midnight, as a trip of the day before and as a trip of the day, and a route from D to T leaves D at
+     * 00:17 and reaches T at 00:25. D takes two minutes to change.
+     */
+    @Nested
+    class ServiceDaysOutOfOrder {
+
+        private static final String STOP_B = "B";
+        private static final String STOP_D = "D";
+        private static final String STOP_T = "T";
+
+        /**
+         * @param dayBefore when the trip of the day before leaves B and reaches D, in minutes after midnight.
+         * @param day       when the trip of the day does.
+         */
+        private static RaptorAlgorithm build(int[] dayBefore, int[] day) {
+            RaptorRouterBuilder builder = RaptorRouter.builder(RaptorConfig.builder().daysToScan(3).build());
+            builder.addStop(STOP_B).addStop(STOP_D).addStop(STOP_T);
+            builder.addRoute("X", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of(STOP_B, STOP_D));
+            builder.addTrip("day-before", "X").addTrip("day", "X");
+            List<String> stops = List.of(STOP_B, STOP_D);
+            for (int i = 0; i < stops.size(); i++) {
+                int late = (24 * 60 + dayBefore[i]) * 60;
+                builder.addStopTime("X", "day-before", i, stops.get(i), late, late);
+                builder.addStopTime("X", "day", i, stops.get(i), day[i] * 60, day[i] * 60);
+            }
+            builder.addRoute("Y", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of(STOP_D, STOP_T));
+            builder.addTrip("onward", "Y");
+            builder.addStopTime("Y", "onward", 0, STOP_D, 17 * 60, 17 * 60);
+            builder.addStopTime("Y", "onward", 1, STOP_T, 25 * 60, 25 * 60);
+            builder.addTransfer(STOP_D, STOP_D, 120);
+            return builder.build();
+        }
+
+        private static void assertRidesTheTripOfTheDay(RaptorAlgorithm raptor) {
+            List<Connection> connections = RaptorRouterTestHelpers.routeEarliestArrival(raptor, STOP_B, STOP_T,
+                    NEXT_DAY.plusMinutes(5));
+
+            assertEquals(1, connections.size());
+            assertEquals("day", connections.getFirst().getRouteLegs().getFirst().getTripId());
+            assertEquals(NEXT_DAY.plusMinutes(10).toInstant(), connections.getFirst().getDepartureTime().toInstant());
+            assertEquals(NEXT_DAY.plusMinutes(25).toInstant(), connections.getFirst().getArrivalTime().toInstant());
+        }
+
+        @Test
+        void findFasterOfTripsOfTwoServiceDaysDepartingTogether() {
+            // both leave B at 00:10; the trip of the day reaches D at 00:15, in time to change, the other at 00:20
+            assertRidesTheTripOfTheDay(build(new int[]{10, 20}, new int[]{10, 15}));
+        }
+
+        @Test
+        void findTripOfTheDayOvertakingTheTripOfTheDayBefore() {
+            // the trip of the day before leaves B at 00:08 and reaches D at 00:20, the trip of the day leaves at 00:10
+            // and reaches D at 00:15, in time to change
+            assertRidesTheTripOfTheDay(build(new int[]{8, 20}, new int[]{10, 15}));
+        }
+
+        @Test
+        void findLaterOfTripsOfTwoServiceDaysArrivingTogether() {
+            // both reach D at 00:15; the trip of the day before leaves B at 00:08, the trip of the day at 00:05
+            RaptorAlgorithm raptor = build(new int[]{8, 15}, new int[]{5, 15});
+
+            List<Connection> connections = RaptorRouterTestHelpers.routeLatestDeparture(raptor, STOP_B, STOP_D,
+                    NEXT_DAY.plusMinutes(15));
+
+            assertEquals(1, connections.size());
+            assertEquals("day-before", connections.getFirst().getRouteLegs().getFirst().getTripId());
+            assertEquals(NEXT_DAY.plusMinutes(8).toInstant(), connections.getFirst().getDepartureTime().toInstant());
+        }
+    }
+
+    /**
      * A range query scans the days its time window reaches: a route from A to B runs daily at 08:00 and takes 30
      * minutes, a fast one only on the third day after the reference day at 09:00 and takes 10 minutes, and a route from
      * A to C runs daily at 00:30 and 23:30 and takes 10 minutes.

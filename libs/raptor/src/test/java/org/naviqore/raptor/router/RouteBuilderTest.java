@@ -342,6 +342,45 @@ class RouteBuilderTest {
             }
 
             @Test
+            void shouldHoldTripOfTheDayBeforeAmongThoseOfADayInOneContainerIfInOrder() {
+                // trip 2 runs after midnight of its service day: a day earlier, between trip 1 and trip 3 at every stop
+                builder.addTrip(TRIP_3);
+                addStopTimes(TRIP_1, 100, 300, 500);
+                addStopTimes(TRIP_3, 400, 600, 800);
+                addStopTimes(TRIP_2, 86400 + 200, 86400 + 400, 86400 + 600);
+
+                assertEquals(List.of(List.of(TRIP_1, TRIP_3, TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldTripOvertakenADayLaterInSeparateContainer() {
+                // a day later, trip 1 departs after trip 2 runs after midnight, but arrives earlier at the last stop
+                addStopTimes(TRIP_1, 200, 300, 400);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 300, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1), List.of(TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldSlowerOfTripsDepartingTogetherOnTheDayBeforeInSeparateContainer() {
+                // a day later, trip 1 departs together with trip 2 of the day before and is faster: RAPTOR would take
+                // the trip of the earlier day
+                addStopTimes(TRIP_1, 100, 250, 450);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 300, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1), List.of(TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldFasterOfTripsDepartingTogetherOnTheDayBeforeInOneContainer() {
+                // a day later, trip 1 departs together with trip 2 of the day before and is slower, or as fast
+                addStopTimes(TRIP_1, 100, 300, 500);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 250, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1, TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
             void shouldSortFasterOfTripsDepartingTogetherFirst() {
                 // both trips depart at the same time, trip 2 is faster and does not count as overtaking
                 addStopTimes(TRIP_1, 100, 300, 500);
