@@ -524,11 +524,12 @@ class Query {
         if (config.getMaximumTravelDuration() == INFINITY) {
             cutoffTime = timeType == TimeType.DEPARTURE ? INFINITY : -INFINITY;
         } else if (timeType == TimeType.DEPARTURE) {
+            // a travel duration that reaches beyond the times the router counts in cuts nothing off
             int earliestDeparture = Arrays.stream(sourceTimes).min().orElseThrow() + passOffset;
-            cutoffTime = earliestDeparture + config.getMaximumTravelDuration();
+            cutoffTime = (int) Math.min((long) earliestDeparture + config.getMaximumTravelDuration(), INFINITY);
         } else {
             int latestArrival = Arrays.stream(sourceTimes).max().orElseThrow() - passOffset;
-            cutoffTime = latestArrival - config.getMaximumTravelDuration();
+            cutoffTime = (int) Math.max((long) latestArrival - config.getMaximumTravelDuration(), -INFINITY);
         }
 
         return cutoffTime;
