@@ -183,7 +183,9 @@ class RouteScanner {
      * Whether the vehicle of a known trip continues as another trip that a trip transfer links it to, as GTFS links
      * trips: as the trip of the same service day, or as that of the next service day if it leaves earlier in the day
      * than the vehicle arrives. The trip of another day is another vehicle, however soon it leaves, so the next rule
-     * applies to it, see {@link #rule}.
+     * applies to it, see {@link #rule}. Leaving earlier in the day is told by leaving less than 24 hours after the
+     * vehicle arrives, which differs only in the night of a change of time, for a trip leaving 23 to 25 hours after the
+     * arrival: GTFS has a linked trip leave close to the arrival.
      *
      * @param time      the time the known trip reaches (routing backward: leaves) its stop.
      * @param tripTime  the time the other trip leaves (routing backward: reaches) its stop.

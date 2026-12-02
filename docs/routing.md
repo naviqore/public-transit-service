@@ -148,10 +148,12 @@ to change or walk from, and the departing trip is boarded there only by staying 
 leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
 the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
 the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
-of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The vehicle
-continues from the last call of the arriving trip at the stop as the departing trip from its first call there, as trips
-are linked from the last stop of one to the first stop of the next; at the other calls of a route that calls at the stop
-twice, the next most specific rule applies too.
+of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The router
+tells that a trip leaves earlier in the day by its leaving less than 24 hours after the vehicle arrives, which differs
+only in the night of a change of time, for a trip leaving 23 to 25 hours after the arrival: GTFS has a linked trip leave
+close to the arrival. The vehicle continues from the last call of the arriving trip at the stop as the departing trip
+from its first call there, as trips are linked from the last stop of one to the first stop of the next; at the other
+calls of a route that calls at the stop twice, the next most specific rule applies too.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
