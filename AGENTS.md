@@ -34,6 +34,23 @@ comment why.
 - Records may hold arrays. Builder methods may return values callers ignore, and classes need not be records.
 - Comments explain why, not what, and stay short.
 
+## Configuration
+
+- The properties of the application are under `naviqore`, in kebab case, grouped by the component that applies them:
+  `gtfs`, `routing` and `home-page` by the application, `service` by the public transit service, `raptor` by its
+  router. A setting of `ServiceConfig` or `RaptorConfig` is named after its property, segment for segment, so a
+  qualifier such as `minimum` or `default` comes last: `walkDurationMinimum` for
+  `naviqore.service.walk.duration-minimum`.
+- `app/src/main/resources/application.properties` lists every property with a plain value, its default, the same as in
+  the libraries for the service and the router (`DEFAULT_*` in `ServiceConfig` and `RaptorConfig`); only
+  `naviqore.gtfs.static.uri` has none and is set to a sample feed for development. `NaviqorePropertiesTest` checks
+  this.
+- Each property is set by the environment variable named after it in upper case, with `.` and `-` replaced by `_`, as
+  Spring binds it: `naviqore.gtfs.static.uri` by `NAVIQORE_GTFS_STATIC_URI`, `logging.level.root` by
+  `LOGGING_LEVEL_ROOT`. An environment variable takes precedence over the file, so the file needs no placeholders.
+- A new or changed property is changed in `application.properties`, `NaviqoreProperties`, the libraries' defaults,
+  and the tables of `docs/routing.md` and `docs/upgrade.md`.
+
 ## Tests
 
 - JUnit 5. Unit tests run with Surefire; integration tests are named `*IT` and run with Failsafe.

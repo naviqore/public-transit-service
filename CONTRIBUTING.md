@@ -76,7 +76,7 @@ We use [release-please](https://github.com/googleapis/release-please) for automa
     - `feat!` or any commit with `BREAKING CHANGE`: major version
     - `fix`: patch version
 2. **release-please** creates a PR with version bump and changelog. After merging:
-3. **Maven** builds the project and publishes artifacts to GitHub Packages.
+3. **Maven** builds the libraries from the release tag and publishes them to Maven Central.
 4. **Docker** builds and pushes the image to GitHub Container Registry.
 5. **release-please** creates a PR to restore the **SNAPSHOT version** for continued development.
 

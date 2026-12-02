@@ -110,8 +110,8 @@ public class RoutingController {
         }
     }
 
-    @Operation(summary = "Request a list of fastest connections to each reachable stop", description = "Request a list of fastest connections to each reachable stop from a specified stop or location at a given departure / arrival datetime.")
-    @ApiResponse(responseCode = "200", description = "A list of stop and fastest connection pairs for each reachable stop.")
+    @Operation(summary = "Request a connection to each reachable stop", description = "Requests a connection to each stop that is reachable from a stop or location, or for timeType ARRIVAL from each stop the location is reachable from. Without a time window, it is the earliest arrival at the stop (the latest departure from it); with one, the shortest travel time among the connections leaving (arriving) in the window.")
+    @ApiResponse(responseCode = "200", description = "A list of pairs of a reachable stop and the connection to it.")
     @ApiResponse(responseCode = "400", description = "Invalid input parameters (invalid-parameters, invalid-coordinates, invalid-datetime, unsupported-routing-feature, constraint-violation, type-mismatch, missing-request-parameter, malformed-request-body)", content = @Content(schema = @Schema))
     @ApiResponse(responseCode = "404", description = "Stop not found (stop-not-found)", content = @Content(schema = @Schema))
     @ApiResponse(responseCode = "500", description = "Internal server error (routing-error, internal-server-error)", content = @Content(schema = @Schema))
@@ -201,7 +201,7 @@ public class RoutingController {
         private static final String TIME_WINDOW_DURATION = "Time window in seconds after dateTime, or before it for timeType ARRIVAL, in which the connections leave (arrive); 0 for none. A window longer than naviqore.routing.time-window-duration-maximum, a day by default, is refused with 400.";
         private static final String MAX_WALK_DURATION = "Longest walk in seconds, between stops and to and from a location. No limit if omitted.";
         private static final String MAX_TRANSFERS = "Most transfers, which is the number of rides less one. No limit if omitted.";
-        private static final String MAX_TRAVEL_DURATION = "Longest travel time in seconds, from leaving the origin to reaching the destination. No limit if omitted.";
+        private static final String MAX_TRAVEL_DURATION = "Longest travel time in seconds, from leaving the origin to reaching the destination. No limit if omitted. Without a time window, connections are searched on for two hours after dateTime (before it, for timeType ARRIVAL) if one takes too long: for every connection within the limit that leaves (arrives) in those two hours, that connection or one that beats it is reported, so none is reported only if none leaves in them. Isolines without a time window keep the earliest arrival at a stop (the latest departure from it) only if it is within the limit, also where a later connection is. To learn whether a stop is reached within the limit by any connection of a period, request isolines with that period as timeWindowDuration.";
         private static final String MIN_TRANSFER_DURATION = "Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer.";
         private static final String WHEELCHAIR_ACCESSIBLE = "Only trips accessible by wheelchair. Refused with 400 if the schedule does not tell, see supportsWheelchairAccessible of GET /routing.";
         private static final String BIKE_ALLOWED = "Only trips that allow bikes. Refused with 400 if the schedule does not tell, see supportsBikeAllowed of GET /routing.";

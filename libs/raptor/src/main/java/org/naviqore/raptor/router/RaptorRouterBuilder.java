@@ -379,7 +379,10 @@ public class RaptorRouterBuilder {
 
         // allocate arrays in needed size
         Route[] routeArr = new Route[routeContainers.size()];
-        RouteStop[] routeStopArr = new RouteStop[routeContainerStopSize];
+        int[] firstRouteStopArr = new int[routeContainers.size() + 1];
+        int[] routeStopArr = new int[routeContainerStopSize];
+        boolean[] boardingArr = new boolean[routeContainerStopSize];
+        boolean[] alightingArr = new boolean[routeContainerStopSize];
         int[] stopTimeArr = new int[2 + (stopTimeSize * 2) + (routeContainers.size() * 2)];
 
         // iterate over routes and populate arrays
@@ -396,8 +399,9 @@ public class RaptorRouterBuilder {
             // add route entry to route array
             final int numberOfStops = routeContainer.stopSequence().size();
             final int numberOfTrips = routeContainer.trips().size();
-            routeArr[routeIdx] = new Route(routeContainer.id(), routeContainer.zoneId(), routeStopCnt, numberOfStops,
-                    stopTimeCnt, numberOfTrips, routeContainer.trips().keySet().toArray(new String[0]));
+            routeArr[routeIdx] = new Route(routeContainer.id(), routeContainer.zoneId(), stopTimeCnt, numberOfTrips,
+                    routeContainer.trips().keySet().toArray(new String[0]));
+            firstRouteStopArr[routeIdx] = routeStopCnt;
 
             // will be route day min/max values
             stopTimeArr[stopTimeCnt++] = RaptorTripMaskProvider.RouteTripMask.NO_TRIP;
@@ -406,9 +410,10 @@ public class RaptorRouterBuilder {
             // add stops to route stop array
             Map<Integer, String> stopSequence = routeContainer.stopSequence();
             for (int position = 0; position < numberOfStops; position++) {
-                int stopIdx = Objects.requireNonNull(lookup.stops().get(stopSequence.get(position)));
-                routeStopArr[routeStopCnt++] = new RouteStop(stopIdx, routeIdx, routeContainer.boarding(position),
-                        routeContainer.alighting(position));
+                routeStopArr[routeStopCnt] = Objects.requireNonNull(lookup.stops().get(stopSequence.get(position)));
+                boardingArr[routeStopCnt] = routeContainer.boarding(position);
+                alightingArr[routeStopCnt] = routeContainer.alighting(position);
+                routeStopCnt++;
             }
 
             // add times to stop time array
@@ -420,7 +425,9 @@ public class RaptorRouterBuilder {
             }
         }
 
-        return new RouteTraversal(stopTimeArr, routeArr, routeStopArr);
+        firstRouteStopArr[routeContainers.size()] = routeStopCnt;
+
+        return new RouteTraversal(stopTimeArr, routeArr, firstRouteStopArr, routeStopArr, boardingArr, alightingArr);
     }
 
     private RouteBuilder getRouteBuilder(String routeId) {

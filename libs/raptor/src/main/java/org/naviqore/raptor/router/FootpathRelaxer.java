@@ -140,6 +140,8 @@ class FootpathRelaxer {
         int[] walks = sourceStopIdx != sourceIdx && sourceTime * timeDirection >= queryState.getBestTripTime(
                 sourceStopIdx) * timeDirection ? tripTransfers.walksToOwnSlots(sourceIdx) : null;
 
+        // read once: the walks of a search without a limit of the first trip are relaxed as if there were none
+        boolean firstTripLimited = queryState.isFirstTripLimited();
         int numberOfWalks = walks == null ? sourceStop.numberOfTransfers(timeType) : walks.length;
         for (int w = 0; w < numberOfWalks; w++) {
             int walk = walks == null ? w : walks[w];
@@ -170,6 +172,9 @@ class FootpathRelaxer {
 
             // if label is not improved, continue
             if (comparableTargetTime * timeDirection >= queryState.getComparableBestTime(targetIdx) * timeDirection) {
+                if (firstTripLimited) {
+                    keepUnderFirstTripLimit(previousLabel, i, targetIdx, targetTime, comparableTargetTime, round);
+                }
                 continue;
             }
 
@@ -178,6 +183,38 @@ class FootpathRelaxer {
             // add real target time to label
             QueryState.Label label = new QueryState.Label(sourceTime, targetTime, QueryState.LabelType.TRANSFER, i,
                     NO_INDEX, targetIdx, previousLabel);
+            if (firstTripLimited && round == 0) {
+                queryState.addStartLabel(label);
+            }
+            queryState.setLabel(round, targetIdx, label);
+            queryState.mark(targetIdx);
+        }
+    }
+
+    /**
+     * Keeps a walk that is no improvement at its stop where the first trip of a journey is limited: at the start as a
+     * start of a journey with a limit of its own, and after a trip as a label to board after if it is the best arrival
+     * that starts no journey, see {@link QueryState}.
+     */
+    private void keepUnderFirstTripLimit(QueryState.Label previousLabel, int transferIdx, int targetIdx, int targetTime,
+                                         int comparableTargetTime, int round) {
+        if (round == 0) {
+            if (queryState.isRepeatedStartWalk(transferIdx)) {
+                return;
+            }
+            if (!queryState.keepsStartLabel(targetIdx, targetTime)) {
+                queryState.setRepeatedStartWalk(transferIdx);
+                return;
+            }
+        } else if (!queryState.isBestAfterStarts(targetIdx, comparableTargetTime)) {
+            return;
+        }
+
+        QueryState.Label label = new QueryState.Label(previousLabel.targetTime(), targetTime,
+                QueryState.LabelType.TRANSFER, transferIdx, NO_INDEX, targetIdx, previousLabel);
+        if (round == 0) {
+            queryState.addStartLabel(label);
+        } else {
             queryState.setLabel(round, targetIdx, label);
             queryState.mark(targetIdx);
         }

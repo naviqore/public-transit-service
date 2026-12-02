@@ -2,6 +2,7 @@ package org.naviqore.service.raptor;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.naviqore.gtfs.schedule.model.GtfsSchedule;
 import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
@@ -26,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The walks at either end of a connection, from or to a location or a stop without departures or arrivals: each takes
  * the access or egress time at its stop, and is a leg of its own only if it takes longer than the walk duration
- * minimum, which counts no access or egress time.
+ * minimum, which counts no access or egress time. The other end of such a connection, a stop with departures or
+ * arrivals, takes neither a walk nor the access or egress time.
  */
 class FirstAndLastMileTest {
 
@@ -120,5 +122,65 @@ class FirstAndLastMileTest {
             assertThat(legs).extracting(FirstAndLastMileTest::arrivalTime)
                     .containsExactly(tripDeparture, tripArrival, tripArrival.plusSeconds(walk));
         });
+    }
+
+    @ParameterizedTest
+    @EnumSource(TimeType.class)
+    void stopWithArrivals_isReachedWithoutEgressTimeFromAStopWithoutDepartures(
+            TimeType timeType) throws IOException, InterruptedException, StopNotFoundException, ConnectionRoutingException {
+        PublicTransitService service = service(0);
+        OffsetDateTime tripDeparture = MONDAY.atTime(8, 0).atZone(ZONE_ID).toOffsetDateTime();
+        OffsetDateTime tripArrival = MONDAY.atTime(8, 30).atZone(ZONE_ID).toOffsetDateTime();
+        OffsetDateTime time = timeType == TimeType.DEPARTURE ? tripDeparture.minusMinutes(10) : tripArrival;
+
+        // the stops around X take its place, and so those around B take the place of B, where the trip arrives
+        List<Connection> connections = service.getConnections(service.getStopById("X"), service.getStopById("B"), time,
+                timeType, ConnectionQueryConfig.defaults());
+
+        int walk = WALK + ServiceConfig.DEFAULT_TRANSFER_DURATION_ACCESS_EGRESS;
+        assertThat(connections).hasSize(1);
+        Connection connection = connections.getFirst();
+        assertThat(connection.getLegs()).extracting(Leg::getLegType)
+                .containsExactly(LegType.WALK, LegType.PUBLIC_TRANSIT);
+        assertThat(connection.getDepartureTime()).isEqualTo(tripDeparture.minusSeconds(walk));
+        assertThat(connection.getArrivalTime()).isEqualTo(tripArrival);
+    }
+
+    @ParameterizedTest
+    @EnumSource(TimeType.class)
+    void stopWithDepartures_isLeftWithoutAccessTimeToAStopWithoutArrivals(
+            TimeType timeType) throws IOException, InterruptedException, StopNotFoundException, ConnectionRoutingException {
+        PublicTransitService service = service(0);
+        int walk = WALK + ServiceConfig.DEFAULT_TRANSFER_DURATION_ACCESS_EGRESS;
+        OffsetDateTime tripDeparture = MONDAY.atTime(8, 0).atZone(ZONE_ID).toOffsetDateTime();
+        OffsetDateTime tripArrival = MONDAY.atTime(8, 30).atZone(ZONE_ID).toOffsetDateTime();
+        OffsetDateTime time = timeType == TimeType.DEPARTURE ? tripDeparture : tripArrival.plusSeconds(walk);
+
+        // the stops around Y take its place, and so those around A take the place of A, where the trip leaves
+        List<Connection> connections = service.getConnections(service.getStopById("A"), service.getStopById("Y"), time,
+                timeType, ConnectionQueryConfig.defaults());
+
+        assertThat(connections).hasSize(1);
+        Connection connection = connections.getFirst();
+        assertThat(connection.getLegs()).extracting(Leg::getLegType)
+                .containsExactly(LegType.PUBLIC_TRANSIT, LegType.WALK);
+        assertThat(connection.getDepartureTime()).isEqualTo(tripDeparture);
+        assertThat(connection.getArrivalTime()).isEqualTo(tripArrival.plusSeconds(walk));
+    }
+
+    @Test
+    void stopWithArrivals_isReachedWhenTheIsolineReachesIt() throws IOException, InterruptedException, StopNotFoundException, ConnectionRoutingException {
+        PublicTransitService service = service(0);
+        OffsetDateTime departure = MONDAY.atTime(7, 50).atZone(ZONE_ID).toOffsetDateTime();
+        ConnectionQueryConfig config = ConnectionQueryConfig.defaults();
+        Stop source = service.getStopById("X");
+        Stop target = service.getStopById("B");
+
+        List<Connection> connections = service.getConnections(source, target, departure, TimeType.DEPARTURE, config);
+        Connection isoline = service.getIsolines(source, departure, TimeType.DEPARTURE, config).get(target);
+
+        assertThat(connections).hasSize(1);
+        assertThat(isoline).isNotNull();
+        assertThat(connections.getFirst().getArrivalTime()).isEqualTo(isoline.getArrivalTime());
     }
 }

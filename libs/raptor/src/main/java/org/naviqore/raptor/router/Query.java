@@ -105,7 +105,7 @@ class Query {
         transfers = raptorData.getStopContext().transfers(timeType);
         tripTransfers = raptorData.getTripTransfers();
         numStops = stops.length - tripTransfers.numberOfSlots();
-        queryState = new QueryState(stops, timeType, isRangeQuery());
+        queryState = new QueryState(stops, timeType, config.getMinimumTransferDuration(), isRangeQuery());
 
         // an arrival in a slot of trip transfers reaches the stop of the slot
         List<Integer> indices = new ArrayList<>();
@@ -128,9 +128,12 @@ class Query {
         footpathRelaxer = new FootpathRelaxer(queryState, raptorData, config.getMinimumTransferDuration(),
                 config.getMaximumWalkDuration(), timeType, config.isAllowSourceTransfer(),
                 config.isAllowTargetTransfer(), targetStopIndices);
+        // the passes start between the first source time and the last one shifted by the time window
+        int sourceTimeSpan = Arrays.stream(sourceTimes).max().orElseThrow() - Arrays.stream(sourceTimes)
+                .min()
+                .orElseThrow() + timeWindow;
         routeScanner = new RouteScanner(queryState, raptorData, config, timeType, referenceDateTime,
-                raptorConfig.getDaysToScan(), timeWindow, isRangeQuery());
-        routeScanner.setSourceLabels(sourceStopIndices, sourceLabels);
+                raptorConfig.getDaysToScan(), sourceTimeSpan, isRangeQuery());
     }
 
     private static boolean isOnATrip(QueryState.Label label) {
@@ -233,7 +236,7 @@ class Query {
         log.debug("Running a pass with offset {}", passOffset);
         offset = passOffset;
         cutoffTime = determineCutoffTime(passOffset);
-        queryState.startPass();
+        queryState.startPass(firstTripLimit != NO_LIMIT);
         routeScanner.startPass();
         initializeSourceStops(passOffset);
         routeScanner.setFirstTripLimit(firstTripLimit);
@@ -374,8 +377,8 @@ class Query {
     /**
      * Sets the initial labels of the source stops at their times shifted by an offset into a time window, and marks
      * them. A source stop that a pass before reached earlier for boarding, on foot from another source stop, keeps that
-     * label, but still walks on and boards its first trip from its own label, see {@link FootpathRelaxer#relaxInitial}
-     * and {@link RouteScanner#setSourceLabels}.
+     * label, but still walks on from its own label (see {@link FootpathRelaxer#relaxInitial}) and, under a limit of the
+     * first trip, boards its first trip from it (see {@link QueryState#addStartLabel}).
      *
      * @param passOffset the offset into the window, 0 for a query without one.
      */
@@ -387,6 +390,7 @@ class Query {
             QueryState.Label label = new QueryState.Label(0, targetTime, QueryState.LabelType.INITIAL,
                     QueryState.NO_INDEX, QueryState.NO_INDEX, stopIdx, null);
             sourceLabels[i] = label;
+            queryState.addStartLabel(label);
             int comparableTime = queryState.getComparableTime(label);
             if (timeDirection * comparableTime < timeDirection * queryState.getComparableBestTime(stopIdx)) {
                 queryState.setLabel(0, stopIdx, label);
@@ -520,11 +524,12 @@ class Query {
         if (config.getMaximumTravelDuration() == INFINITY) {
             cutoffTime = timeType == TimeType.DEPARTURE ? INFINITY : -INFINITY;
         } else if (timeType == TimeType.DEPARTURE) {
+            // a travel duration that reaches beyond the times the router counts in cuts nothing off
             int earliestDeparture = Arrays.stream(sourceTimes).min().orElseThrow() + passOffset;
-            cutoffTime = earliestDeparture + config.getMaximumTravelDuration();
+            cutoffTime = (int) Math.min((long) earliestDeparture + config.getMaximumTravelDuration(), INFINITY);
         } else {
             int latestArrival = Arrays.stream(sourceTimes).max().orElseThrow() - passOffset;
-            cutoffTime = latestArrival - config.getMaximumTravelDuration();
+            cutoffTime = (int) Math.max((long) latestArrival - config.getMaximumTravelDuration(), -INFINITY);
         }
 
         return cutoffTime;

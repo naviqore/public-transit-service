@@ -29,7 +29,7 @@ This project is structured as a Maven multi-module project under `org.naviqore`:
 
 ### Build Locally
 
-Follow the steps below to build and run the project locally:
+Follow the steps below to build and run the project locally. The build needs JDK 25; Maven comes with the wrapper:
 
 1. Clone the repository:
    ```bash

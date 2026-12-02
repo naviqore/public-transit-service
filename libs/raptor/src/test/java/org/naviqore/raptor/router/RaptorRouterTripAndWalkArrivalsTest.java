@@ -12,8 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A stop is reached on a trip, on foot or at the start of the query, and the router keeps these arrivals apart: a trip
- * can be boarded after any of them, a walk may only continue an arrival on a trip, and a stop is reached at its
- * earliest arrival of all.
+ * can be boarded after any of them, after an arrival on a trip once the transfer at the stop has passed, a walk may
+ * only continue an arrival on a trip, and a stop is reached at its earliest arrival of all.
  */
 class RaptorRouterTripAndWalkArrivalsTest {
 
@@ -146,6 +146,50 @@ class RaptorRouterTripAndWalkArrivalsTest {
         assertEquals(1, connections.size());
         assertArrival(connections.getFirst(), at(8, 12), 1, 0);
         assertTrue(connections.getFirst().getLegs().stream().noneMatch(leg -> leg.getType() == Leg.Type.WALK_TRANSFER));
+    }
+
+    @Test
+    void aLaterWalkBoardsBeforeATripArrival_underALongerMinimumTransferDuration() {
+        // X is reached on a trip at 08:00 and on foot from W at 08:05, after a walk of five minutes and the ten minutes
+        // the query asks for a transfer, which is longer than the two minutes of X. A trip is boarded right after the
+        // walk, but only at 08:10 after the trip: the walk alone is in time for the trip leaving X at 08:07
+        RaptorRouterBuilder builder = builder("A", "W", "X", "Z");
+        addTrip(builder, "R", List.of("A", "X"), 7 * 60 + 40, 8 * 60);
+        addTrip(builder, "Q", List.of("A", "W"), 7 * 60 + 35, 7 * 60 + 50);
+        addTrip(builder, "T1", List.of("X", "Z"), 8 * 60 + 7, 8 * 60 + 20);
+        addTrip(builder, "T2", List.of("X", "Z"), 8 * 60 + 30, 8 * 60 + 43);
+        builder.addTransfer("W", "X", 300);
+        builder.addTransfer("X", "X", 120);
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.builder().minimumTransferDuration(600).build();
+
+        List<Connection> connections = raptor.connectionQuery(Map.of("A", at(7, 30)), Map.of("Z", 0),
+                TimeType.DEPARTURE, config);
+        assertEquals(1, connections.size());
+        assertEquals(at(7, 35), connections.getFirst().getDepartureTime());
+        assertArrival(connections.getFirst(), at(8, 20), 2, 1);
+    }
+
+    @Test
+    void aLaterWalkBoardsBeforeATripArrival_routingBackward() {
+        // the mirror image: X is left on a trip at 08:00 and on foot by 07:55, the ten minutes and a walk of five
+        // before the trip leaving W at 08:10. The trip from X is reached by 07:50 only, the walk by 07:55: the trip
+        // reaching X at 07:53 is in time for the walk alone
+        RaptorRouterBuilder builder = builder("Z", "X", "W", "A");
+        addTrip(builder, "R", List.of("X", "A"), 8 * 60, 8 * 60 + 20);
+        addTrip(builder, "Q", List.of("W", "A"), 8 * 60 + 10, 8 * 60 + 25);
+        addTrip(builder, "T1", List.of("Z", "X"), 7 * 60 + 40, 7 * 60 + 53);
+        addTrip(builder, "T2", List.of("Z", "X"), 7 * 60 + 17, 7 * 60 + 30);
+        builder.addTransfer("X", "W", 300);
+        builder.addTransfer("X", "X", 120);
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.builder().minimumTransferDuration(600).build();
+
+        List<Connection> connections = raptor.connectionQuery(Map.of("A", at(8, 30)), Map.of("Z", 0), TimeType.ARRIVAL,
+                config);
+        assertEquals(1, connections.size());
+        assertEquals(at(7, 40), connections.getFirst().getDepartureTime());
+        assertArrival(connections.getFirst(), at(8, 25), 2, 1);
     }
 
 }

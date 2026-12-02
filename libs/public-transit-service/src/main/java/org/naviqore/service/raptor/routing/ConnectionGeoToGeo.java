@@ -9,11 +9,17 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * A connection query between two coordinates.
+ * <p>
+ * It also answers a query from or to a stop that the router does not know, since no trip calls there: the stops within
+ * walking distance of the stop take its place, as for a location. The router does not tell which stop of a query it
+ * does not know, so both ends are searched as locations, but a stop that it does know is still left and reached as a
+ * stop: without a walk and without the access or egress time, see {@link #withoutWalkToItself}.
  */
 class ConnectionGeoToGeo extends ConnectionQueryTemplate<GeoCoordinate, GeoCoordinate> {
 
@@ -63,14 +69,32 @@ class ConnectionGeoToGeo extends ConnectionQueryTemplate<GeoCoordinate, GeoCoord
         targetStop = target;
     }
 
+    /**
+     * Takes the walk and the access or egress time from a stop and its children among the stops within walking distance
+     * of the stop, as a query from or to the stop does. No stop is added, a child out of walking distance neither: the
+     * router rejects a query with a stop at both of its ends, so the ends stay the stops they are for a location.
+     *
+     * @param stops      the stops within walking distance of the stop, each with its time or its walk duration.
+     * @param stopItself the stop and its children, each with the time or the walk duration of the stop itself.
+     */
+    private static <V> Map<String, V> withoutWalkToItself(Map<String, V> stops, Map<String, V> stopItself) {
+        Map<String, V> result = new HashMap<>(stops);
+        stopItself.forEach(result::replace);
+
+        return result;
+    }
+
     @Override
     protected Map<String, OffsetDateTime> prepareSourceStops(GeoCoordinate source) {
-        return utils.getStopsWithWalkTimeFromLocation(source, time, timeType, queryConfig);
+        Map<String, OffsetDateTime> stops = utils.getStopsWithWalkTimeFromLocation(source, time, timeType, queryConfig);
+        return sourceStop == null ? stops : withoutWalkToItself(stops,
+                utils.getAllChildStopsFromStop(sourceStop, time));
     }
 
     @Override
     protected Map<String, Integer> prepareTargetStops(GeoCoordinate target) {
-        return utils.getStopsWithWalkTimeFromLocation(target, queryConfig);
+        Map<String, Integer> stops = utils.getStopsWithWalkTimeFromLocation(target, queryConfig);
+        return targetStop == null ? stops : withoutWalkToItself(stops, utils.getAllChildStopsFromStop(targetStop));
     }
 
     @Override

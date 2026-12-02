@@ -86,6 +86,37 @@ class RaptorRouterIsolineRangeTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(TimeType.class)
+    void maximumTravelDuration_keepsTheShortestTravelTimesWithinIt(TimeType timeType, RaptorRouterTestBuilder builder) {
+        RaptorAlgorithm raptor = buildIrregularSchedule(builder);
+        Map<String, OffsetDateTime> source = Map.of(SOURCE, windowEdge(timeType));
+        Map<String, Connection> unlimited = raptor.isolineRangeQuery(source, timeType, WINDOW, QueryConfig.defaults());
+
+        // a pass is cut off the limit after it starts, which is when its connections leave (arrive, routing backward)
+        int cut = 0;
+        int kept = 0;
+        for (int minutes : new int[]{5, 10, 15, 20, 30, 45}) {
+            int limit = minutes * 60;
+            QueryConfig config = QueryConfig.builder().maximumTravelDuration(limit).build();
+            Map<String, List<OffsetDateTime>> expected = new HashMap<>();
+            unlimited.forEach((stop, connection) -> {
+                if (travelTime(connection) <= limit) {
+                    expected.put(stop, List.of(connection.getDepartureTime(), connection.getArrivalTime()));
+                }
+            });
+
+            Map<String, List<OffsetDateTime>> limited = new HashMap<>();
+            raptor.isolineRangeQuery(source, timeType, WINDOW, config)
+                    .forEach((stop, connection) -> limited.put(stop,
+                            List.of(connection.getDepartureTime(), connection.getArrivalTime())));
+            assertEquals(expected, limited, "within " + minutes + " minutes");
+            cut += unlimited.size() - limited.size();
+            kept += limited.size();
+        }
+        assertTrue(cut > 0 && kept > 0, "the limits cut some stops off and keep some");
+    }
+
     @Test
     void equallyShortTravelTimes_leaveEarliest(RaptorRouterTestBuilder builder) {
         // every trip of route 1 takes as long from A to G

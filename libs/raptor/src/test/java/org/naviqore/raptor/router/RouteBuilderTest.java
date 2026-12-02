@@ -3,6 +3,8 @@ package org.naviqore.raptor.router;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -342,12 +344,99 @@ class RouteBuilderTest {
             }
 
             @Test
+            void shouldHoldTripOfTheDayBeforeAmongThoseOfADayInOneContainerIfInOrder() {
+                // trip 2 runs after midnight of its service day: a day earlier, between trip 1 and trip 3 at every stop
+                builder.addTrip(TRIP_3);
+                addStopTimes(TRIP_1, 100, 300, 500);
+                addStopTimes(TRIP_3, 400, 600, 800);
+                addStopTimes(TRIP_2, 86400 + 200, 86400 + 400, 86400 + 600);
+
+                assertEquals(List.of(List.of(TRIP_1, TRIP_3, TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldTripOvertakenADayLaterInSeparateContainer() {
+                // a day later, trip 1 departs after trip 2 runs after midnight, but arrives earlier at the last stop
+                addStopTimes(TRIP_1, 200, 300, 400);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 300, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1), List.of(TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldSlowerOfTripsDepartingTogetherOnTheDayBeforeInSeparateContainer() {
+                // a day later, trip 1 departs together with trip 2 of the day before and is faster: RAPTOR would take
+                // the trip of the earlier day
+                addStopTimes(TRIP_1, 100, 250, 450);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 300, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1), List.of(TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
+            void shouldHoldFasterOfTripsDepartingTogetherOnTheDayBeforeInOneContainer() {
+                // a day later, trip 1 departs together with trip 2 of the day before and is slower, or as fast
+                addStopTimes(TRIP_1, 100, 300, 500);
+                addStopTimes(TRIP_2, 86400 + 100, 86400 + 250, 86400 + 500);
+
+                assertEquals(List.of(List.of(TRIP_1, TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            @Test
             void shouldSortFasterOfTripsDepartingTogetherFirst() {
                 // both trips depart at the same time, trip 2 is faster and does not count as overtaking
                 addStopTimes(TRIP_1, 100, 300, 500);
                 addStopTimes(TRIP_2, 100, 250, 450);
 
                 assertEquals(List.of(List.of(TRIP_2, TRIP_1)), buildTripIdsPerContainer());
+            }
+
+            @ParameterizedTest
+            @ValueSource(ints = {82800, 90000})
+            void shouldHoldTripOvertakenAnHourFromADayLaterInOneContainerWithoutChangesOfTime(int seconds) {
+                // 23 or 25 hours later, trip 1 would depart after trip 2 and arrive earlier at the last stop, but no
+                // two service days of the zone are that far apart
+                addStopTimes(TRIP_1, 200, 300, 400);
+                addStopTimes(TRIP_2, seconds + 100, seconds + 300, seconds + 500);
+
+                assertEquals(List.of(List.of(TRIP_1, TRIP_2)), buildTripIdsPerContainer());
+            }
+
+            /**
+             * A route in a zone with daylight saving time: the service day of a change of time begins 23 or 25 hours
+             * after the day before, as the times of a service day count from twelve hours before its noon.
+             */
+            @Nested
+            class ChangesOfTime {
+
+                @BeforeEach
+                void setUp() {
+                    builder = new RouteBuilder(ROUTE_1, ZoneId.of("Europe/Zurich"), STOP_IDS_1);
+                    builder.addTrip(TRIP_1);
+                    builder.addTrip(TRIP_2);
+                }
+
+                @ParameterizedTest
+                @ValueSource(ints = {82800, 90000})
+                void shouldHoldTripOvertakenAnHourFromADayLaterInSeparateContainer(int seconds) {
+                    // 23 or 25 hours later, trip 1 departs after trip 2, but arrives earlier at the last stop
+                    addStopTimes(TRIP_1, 200, 300, 400);
+                    addStopTimes(TRIP_2, seconds + 100, seconds + 300, seconds + 500);
+
+                    assertEquals(List.of(List.of(TRIP_1), List.of(TRIP_2)), buildTripIdsPerContainer());
+                }
+
+                @Test
+                void shouldHoldTripOfTheDayBeforeAmongThoseOfADayInOneContainerIfInOrder() {
+                    // trip 2 runs after midnight of its service day: 23, 24 and 25 hours earlier, between trip 1 and
+                    // trip 3 at every stop
+                    builder.addTrip(TRIP_3);
+                    addStopTimes(TRIP_1, 100, 300, 500);
+                    addStopTimes(TRIP_3, 7600, 7800, 8000);
+                    addStopTimes(TRIP_2, 86400 + 3800, 86400 + 4000, 86400 + 4200);
+
+                    assertEquals(List.of(List.of(TRIP_1, TRIP_3, TRIP_2)), buildTripIdsPerContainer());
+                }
             }
         }
     }

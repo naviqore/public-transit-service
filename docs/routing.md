@@ -92,21 +92,28 @@ A trip boarded at a stop is ridden until a stop reached in the round before allo
 which then replaces it. The trip boarded must be better: a label that comes in time for the trip ridden may, once the
 transfer time is added, only come in time for a later one, or none.
 
-The trips are those running on the days a query scans: the days around its date that `daysToScan` gives, and for a
-range query also the days its window reaches, later ones departing and earlier ones arriving, so that a window of any
-length finds what consecutive shorter ones find together. The stop times of a day hold only the trips running on it,
-route by route, which the router caches per day. The trips of a route keep their order at every stop, since trips
-that overtake one another are held in separate routes, so the trip to take at a stop is the first one leaving at or
-after the label (routing backward, the last one arriving at or before it): read one after the other on a route that
-runs fewer than 64 trips on the day, and found by binary search on one that runs 64 or more.
+The trips are those running on the days a query scans: the days around its date that `daysToScan` gives, and also the
+days its later source times and, for a range query, its window reach, later ones departing and earlier ones arriving,
+so that a window of any length finds what consecutive shorter ones find together. The stop times of a day hold only
+the trips running on it, route by route, which the router caches per day, and for each stop the routes at it that run
+on the day: most routes of a timetable do not run on a given day, so a round scans the routes at the stops it marked
+without reading those. The trips of a route keep their order at every stop, since trips that overtake one another are
+held in separate routes, so the trip to take at a stop is the first one leaving at or after the label (routing
+backward, the last one arriving at or before it): read one after the other on a route that runs fewer than 64 trips on
+the day, and found by binary search on one that runs 64 or more. The order holds over service days too: a trip after
+midnight of one day runs among the first trips of the next, and is held in a separate route if one of them leaves with
+it or before it and arrives earlier. Service days are not always whole days apart: GTFS counts the times of a service
+day from twelve hours before its noon, so the day daylight saving time starts begins an hour less than a day after the
+day before, and the day it ends an hour more. The order holds for each distance that the changes of time in the rules of
+the zone of the route give. Of trips of two days leaving together, the one of the earlier day is taken.
 
 ### Arrivals on a trip and on foot
 
 A stop is reached on a trip, on foot or at the start, and these arrivals serve differently:
 
 - **Boarding** a trip is possible right after an arrival on foot or at the start, but only after the same stop
-  transfer time after an arrival on a trip. So arrivals are compared for boarding with an arrival on foot counting the
-  same stop transfer time earlier.
+  transfer time after an arrival on a trip, at least the minimum transfer duration of the query. So arrivals are
+  compared for boarding with an arrival on foot counting that time earlier.
 - **Walking** on is only possible after an arrival on a trip: a connection never walks twice in a row.
 - **Ending** at a stop, at a target stop or as an isoline, counts the arrival as it is. Of target stops reached
   equally well, a connection ends at one reached on a trip rather than walk on to another, such as from a platform to
@@ -139,7 +146,14 @@ minimum, but is a ride of its own, so a transfer. It needs no pickup or drop-off
 rider neither alights nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there
 to change or walk from, and the departing trip is boarded there only by staying on board. Where the departing trip
 leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
-the ride of the departing trip from its stop.
+the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
+the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
+of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The router
+tells that a trip leaves earlier in the day by its leaving less than 24 hours after the vehicle arrives, which differs
+only in the night of a change of time, for a trip leaving 23 to 25 hours after the arrival: GTFS has a linked trip leave
+close to the arrival. The vehicle continues from the last call of the arriving trip at the stop as the departing trip
+from its first call there, as trips are linked from the last stop of one to the first stop of the next; at the other
+calls of a route that calls at the stop twice, the next most specific rule applies too.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
@@ -154,13 +168,19 @@ the trips of such rules apart:
   one call may be caught at a later one, and boards them in the next round, between two stops after the walk the rule
   gives. As one trip may refuse a transfer that a later one allows, it also looks at the later trips of the route that
   could be boarded where the trip was, on every day it scans; after a trip boarded by a rule, at those that rule allows
-  too. A trip no rule applies to changes as the stop allows. The trip a rule lets the rider board depends on the
-  timetable and the options of the query alone, so a range query finds it once and keeps it for its passes.
+  too. Of the trips found so, the one boarded earliest counts, unless the trips may lead further one than another: where
+  rules name trips of the route, and rules from the route changed to name trips in turn, a later trip may change to a
+  trip that changes on where the earlier one does not. Then the trip found for every trip a rule names is boarded, and
+  the earliest of those found for the trips no rule names, which change alike, so that leaving earlier finds what
+  leaving later finds. A later trip boarded so between two stops walks, or stays on board, as its own rule tells. A trip
+  no rule applies to changes as the stop allows. The trip a rule lets the rider board depends on the timetable and the
+  options of the query alone, so a range query finds it once and keeps it for its passes.
 - **Which boardings are kept.** A trip boarded at a stop may change to every later trip of its route, a trip boarded
   by a rule only to those the rule allows. So an earlier trip is only as good as a later one if it may change to every
-  trip the later one may: if it was boarded at a stop, or by the same rule from the same trip at the same stop. Else
-  the scan of the route rides both on, whether boarded by rule or at a stop, and finds the changes of each. A query of
-  one pass boards no trip by rule where the labels at the stop already board it or an earlier one.
+  trip the later one may: if it was boarded at a stop, or by the same rule from the same trip at the same stop, of the
+  same day where the rules let the rider stay on board, as a vehicle continues as the trips of one day alone. Else the
+  scan of the route rides both on, whether boarded by rule or at a stop, and finds the changes of each. A query of one
+  pass boards no trip by rule where the labels at the stop already board it or an earlier one.
 - **When a search ends.** A boarding by rule runs the next round, also if the arrival it follows improved no stop. A
   pass makes each boarding by rule once: the same trip, boarded at the same stop by the same rule from the same trip
   at the same time. Made again in a later round, it would only ride the same trip with more transfers. So a search
@@ -192,9 +212,16 @@ only at the stops where they changed since it last did, so a pass costs what it 
   shortest so far.
 
 A source stop that a walk from another source stop reaches earlier, in its pass or in one before, keeps its own start
-next to the walk: it walks on from its start, since a walk does not continue a walk, and for isolines its first ride may
-leave until its own window ends, later than the walk's. Only source stops are concerned, and only where the source
-times differ by more than the walks between them.
+next to the walk: it walks on from its start, since a walk does not continue a walk.
+
+For isolines, a journey starts at a source stop or after a walk from one, and each such start has a window of its own:
+its first ride leaves until that window ends. So an earlier start at a stop does not stand for a later one there, whose
+window ends later, nor for an arrival on a trip or after one, which has no window and may board a trip leaving after
+it. A stop a journey starts at therefore keeps every start of a pass, those at the same time as one, and boards its
+first ride after the earliest that is in time for a trip; besides them it keeps the best arrival that starts no
+journey, per round as the best times. On a route with transfer rules, it rides the trip of every start, since a later
+trip may change where the earliest may not. The isolines from several source stops so reach what the isolines from
+each of them reach. This costs only at the stops a journey starts at.
 
 A query without a window is a range query of one pass: its best times need not be kept per round, since its rounds
 only improve on the ones before them.
@@ -207,13 +234,38 @@ The service answers connection and isoline queries between stops and locations, 
   access and egress time; for a stop, the stop and its children. The walks become the walk legs of the connections,
   except a walk that takes no longer than `walkDurationMinimum`, without the access or egress time. A walk leg takes
   the access or egress time at its stop, so it meets its ride, as a walk between stops takes it at both ends.
+- **A stop that no trip calls at** is unknown to the router. A query from or to it is searched as one between two
+  locations, so the stops within the radius take its place. A stop at the other end still takes no walk and no access
+  or egress time, nor do its children within the radius.
 - **Times of a connection.** A connection leaves the origin and reaches the destination at the times its time window
   and its maximum travel duration apply to: at a location, its first ride's departure less the walk and the access
   time, and its last ride's arrival plus the egress time and the walk, also where the walk is no leg of its own.
 - **Direction.** An arrival query swaps the origin and the destination, so that the router searches backward from the
   destination.
 - **Maximum travel duration** of whole connections, first and last mile included. The service filters the connections
-  by it rather than pass it to the router, which measures it from the time at the source stops, waiting included.
+  by it. The router measures it from the time at the source stops, waiting included, so the service passes it to the
+  router only for a range query: each pass of one starts when its connections leave, and the router ends the pass that
+  long after, so the query reaches no further than a connection within the limit does.
+    - **Connections without a time window.** The query finds the earliest arrival for each number of rides, so a
+      connection that takes too long hides a shorter one that leaves later. One within the limit arrives no earlier
+      than the one that takes too long, so it leaves no earlier than that arrival less the limit: the service searches
+      again from that time, as long as a search finds a connection that takes too long, up to two hours after the time
+      of the query. Where few connections run, each search skips the time in which none within the limit can leave.
+      Where one connection after the other takes a little too long, the searches get on slowly: after twenty of them,
+      the service searches the rest of the two hours as time windows. So for every connection within the limit that
+      leaves in the two hours after the time of the query, the query reports that connection or one that beats it, which
+      arrives no later with no more rides and may leave after the two hours. It reports none only if none leaves in
+      them; whether one leaves later, a time window tells, which searches as far as it reaches. The two hours count from
+      the time of the query, in the whole seconds the router searches in, and only for the searches that follow the
+      first: the first one reports a connection within the limit whenever it leaves.
+    - **Connections over a time window** need no further search: the range query finds the latest departure for every
+      arrival in the window.
+    - **Isolines without a time window** are filtered only: an isoline reports the earliest arrival at each stop, and
+      leaves out a stop whose earliest arrival takes too long, also where a connection that leaves later reaches it
+      within the limit. An isoline over a time window reports the shortest travel time among the connections leaving
+      in the window, so it finds that connection: it is the query that tells whether a stop is reached within the
+      limit by any connection of a period. Connections over the same window do not, since they leave out a
+      connection that one leaving after the window beats.
 
 The time window chooses the query of the router:
 
@@ -273,19 +325,19 @@ option has the same name in each, with `maximum` and `minimum` spelled out in Ja
 whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeatures` is `supportsMaxWalkDuration` of
 `GET /routing`.
 
-| Service                   | Router                    | REST                   | Meaning                                                                                                                                                        |
-|---------------------------|---------------------------|------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `timeWindowDuration`      | the range queries         | `timeWindowDuration`   | Time window in seconds; 0 for none. The application refuses one longer than `naviqore.routing.time-window-duration-maximum`.                                   |
-| `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
-| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Time in seconds added to every walk between stops, e.g. to change platforms at ease.                                                                           |
-| `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
-| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it.                                                                               |
-| `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
-| `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                    |
-| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                     |
-| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time, which counts waiting before the first ride; the service does not set it. |
-| –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                  |
-| –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                 |
+| Service                   | Router                    | REST                   | Meaning                                                                                                                                                       |
+|---------------------------|---------------------------|------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `timeWindowDuration`      | the range queries         | `timeWindowDuration`   | Time window in seconds; 0 for none. The application refuses one longer than `naviqore.routing.time-window-duration-maximum`.                                  |
+| `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                            |
+| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.           |
+| `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                       |
+| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; how the service applies it depends on the query and its time window, see [the service](#the-service).   |
+| `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                          |
+| `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                   |
+| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                    |
+| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only. |
+| –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                 |
+| –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                |
 
 ### Router and service
 

@@ -104,9 +104,15 @@ public class RaptorRouterRangeTest {
      */
     static List<Connection> routeOverWindow(RaptorAlgorithm raptor, String fromStopId, String toStopId,
                                             OffsetDateTime time, TimeType timeType, Duration timeWindow) {
+        return routeOverWindow(raptor, fromStopId, toStopId, time, timeType, timeWindow, QueryConfig.defaults());
+    }
+
+    private static List<Connection> routeOverWindow(RaptorAlgorithm raptor, String fromStopId, String toStopId,
+                                                    OffsetDateTime time, TimeType timeType, Duration timeWindow,
+                                                    QueryConfig config) {
         return timeType == TimeType.DEPARTURE ? raptor.connectionRangeQuery(Map.of(fromStopId, time),
-                Map.of(toStopId, 0), timeType, timeWindow, QueryConfig.defaults()) : raptor.connectionRangeQuery(
-                Map.of(toStopId, time), Map.of(fromStopId, 0), timeType, timeWindow, QueryConfig.defaults());
+                Map.of(toStopId, 0), timeType, timeWindow, config) : raptor.connectionRangeQuery(Map.of(toStopId, time),
+                Map.of(fromStopId, 0), timeType, timeWindow, config);
     }
 
     /**
@@ -563,6 +569,57 @@ public class RaptorRouterRangeTest {
             assertEquals(paretoSet(found), new HashSet<>(rangeQuery), "connections to " + target);
             assertEquals(rangeQuery.size(), new HashSet<>(rangeQuery).size(), "each connection once, to " + target);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(TimeType.class)
+    void maximumTravelDuration_cutsEveryPassOffAfterItsOwnStart(TimeType timeType, RaptorRouterTestBuilder builder) {
+        RaptorAlgorithm raptor = buildIrregularSchedule(builder);
+        OffsetDateTime windowEdge = timeType == TimeType.DEPARTURE ? EIGHT_AM : NINE_AM;
+
+        // a pass starts when its connections leave (arrive, routing backward), so the range query reports the
+        // connections of one without the limit that take no longer
+        int cut = 0;
+        int kept = 0;
+        for (String target : List.of("B", "D", "G", "I", "L", "N", "O", "Q", "R", "S")) {
+            List<Connection> unlimited = routeOverWindow(raptor, STOP_A, target, windowEdge, timeType, HOUR);
+            for (int minutes : new int[]{5, 10, 15, 20, 30, 45}) {
+                QueryConfig config = QueryConfig.builder().maximumTravelDuration(minutes * 60).build();
+                Set<Criteria> expected = new HashSet<>();
+                for (Connection connection : unlimited) {
+                    if (connection.getDurationInSeconds() <= minutes * 60) {
+                        expected.add(Criteria.of(connection));
+                    }
+                }
+
+                List<Criteria> limited = routeOverWindow(raptor, STOP_A, target, windowEdge, timeType, HOUR,
+                        config).stream().map(Criteria::of).toList();
+                assertEquals(expected, new HashSet<>(limited), "to " + target + " within " + minutes + " minutes");
+                assertEquals(limited.size(), new HashSet<>(limited).size(), "each connection once, to " + target);
+                cut += unlimited.size() - limited.size();
+                kept += limited.size();
+            }
+        }
+        assertTrue(cut > 0 && kept > 0, "the limits cut some connections off and keep some");
+    }
+
+    @ParameterizedTest
+    @EnumSource(TimeType.class)
+    void maximumTravelDurationBeyondTheTimesOfTheRouter_cutsNothingOff(TimeType timeType,
+                                                                       RaptorRouterTestBuilder builder) {
+        RaptorAlgorithm raptor = buildIrregularSchedule(builder);
+        OffsetDateTime windowEdge = timeType == TimeType.DEPARTURE ? EIGHT_AM : NINE_AM;
+        QueryConfig config = QueryConfig.builder().maximumTravelDuration(Integer.MAX_VALUE - 1).build();
+
+        List<Criteria> unlimited = routeOverWindow(raptor, STOP_A, "G", windowEdge, timeType, HOUR).stream()
+                .map(Criteria::of)
+                .toList();
+        List<Criteria> limited = routeOverWindow(raptor, STOP_A, "G", windowEdge, timeType, HOUR, config).stream()
+                .map(Criteria::of)
+                .toList();
+
+        assertFalse(unlimited.isEmpty());
+        assertEquals(unlimited, limited);
     }
 
     @Test

@@ -20,7 +20,10 @@ class LabelPostprocessor {
     private final Stop[] stops;
     private final int[] stopTimes;
     private final Route[] routes;
-    private final RouteStop[] routeStops;
+    private final int[] firstRouteStops;
+    private final int[] routeStops;
+    private final boolean[] boardingAllowed;
+    private final boolean[] alightingAllowed;
     private final TripTransfers tripTransfers;
 
     private final TimeType timeType;
@@ -50,7 +53,10 @@ class LabelPostprocessor {
         this.stops = raptorData.getStopContext().stops();
         this.stopTimes = raptorData.getRouteTraversal().stopTimes();
         this.routes = raptorData.getRouteTraversal().routes();
+        this.firstRouteStops = raptorData.getRouteTraversal().firstRouteStops();
         this.routeStops = raptorData.getRouteTraversal().routeStops();
+        this.boardingAllowed = raptorData.getRouteTraversal().boardingAllowed();
+        this.alightingAllowed = raptorData.getRouteTraversal().alightingAllowed();
         this.tripTransfers = raptorData.getTripTransfers();
         this.timeType = timeType;
         this.timeDirection = timeType == TimeType.DEPARTURE ? 1 : -1;
@@ -511,20 +517,21 @@ class LabelPostprocessor {
         int alightingTime = isDeparture ? routeLabel.targetTime() : routeLabel.sourceTime();
 
         // most stops are not on the route at all, which is cheap to rule out
-        Route route = routes[routeLabel.routeOrTransferIdx()];
-        if (findStopOffset(route, stopIdx, 0, 1) == -1) {
+        int routeIdx = routeLabel.routeOrTransferIdx();
+        if (findStopOffset(routeIdx, stopIdx, 0, 1) == -1) {
             return null;
         }
 
-        int numberOfStops = route.numberOfStops();
-        int firstRouteStopIdx = route.firstRouteStopIdx();
+        Route route = routes[routeIdx];
+        int firstRouteStopIdx = firstRouteStops[routeIdx];
+        int numberOfStops = firstRouteStops[routeIdx + 1] - firstRouteStopIdx;
         // raw local times of the trip: the arrival at its first stop, followed by the departure, and so on
         int firstTripStopTimeIdx = route.firstStopTimeIdx() + 2 * routeLabel.tripOffset() * numberOfStops + 2;
 
         // find the stops the leg boards and alights at on the trip: the label's times are the trip's raw local times
         // shifted to the trip's day and UTC offset, which also tells apart the rounds of a trip passing a stop twice
         for (int boarding = 0; boarding < numberOfStops; boarding++) {
-            if (routeStops[firstRouteStopIdx + boarding].stopIndex() != boardingStopIdx) {
+            if (routeStops[firstRouteStopIdx + boarding] != boardingStopIdx) {
                 continue;
             }
             int timeOffset = boardingTime - stopTimes[firstTripStopTimeIdx + 2 * boarding + 1];
@@ -532,7 +539,7 @@ class LabelPostprocessor {
                 continue;
             }
             for (int alighting = boarding + 1; alighting < numberOfStops; alighting++) {
-                boolean isAlightingStop = routeStops[firstRouteStopIdx + alighting].stopIndex() == alightingStopIdx;
+                boolean isAlightingStop = routeStops[firstRouteStopIdx + alighting] == alightingStopIdx;
                 if (!isAlightingStop || stopTimes[firstTripStopTimeIdx + 2 * alighting] + timeOffset != alightingTime) {
                     continue;
                 }
@@ -540,9 +547,9 @@ class LabelPostprocessor {
                 // the stop replaces the alighting stop after boarding, or the boarding stop before alighting
                 int stopOffset;
                 if (fromTarget == isDeparture) {
-                    stopOffset = findStopOffset(route, stopIdx, boarding + 1, 1);
+                    stopOffset = findStopOffset(routeIdx, stopIdx, boarding + 1, 1);
                 } else {
-                    stopOffset = findStopOffset(route, stopIdx, alighting - 1, -1);
+                    stopOffset = findStopOffset(routeIdx, stopIdx, alighting - 1, -1);
                 }
                 if (stopOffset == -1) {
                     return null;
@@ -550,8 +557,8 @@ class LabelPostprocessor {
 
                 // the trip has to set down passengers at a stop that replaces the alighting stop, and to pick them up
                 // at one that replaces the boarding stop
-                RouteStop routeStop = routeStops[firstRouteStopIdx + stopOffset];
-                if (fromTarget == isDeparture ? !routeStop.alighting() : !routeStop.boarding()) {
+                int routeStopIdx = firstRouteStopIdx + stopOffset;
+                if (fromTarget == isDeparture ? !alightingAllowed[routeStopIdx] : !boardingAllowed[routeStopIdx]) {
                     return null;
                 }
 
@@ -595,15 +602,17 @@ class LabelPostprocessor {
     /**
      * Find the next offset of a stop on a route, searching from an offset in the given direction.
      *
-     * @param route   the route.
-     * @param stopIdx the index of the stop.
-     * @param from    the offset on the route to start searching from.
-     * @param step    1 to search forward, -1 to search backward.
+     * @param routeIdx the index of the route.
+     * @param stopIdx  the index of the stop.
+     * @param from     the offset on the route to start searching from.
+     * @param step     1 to search forward, -1 to search backward.
      * @return the offset of the stop on the route, or -1 if the route does not pass the stop in that direction.
      */
-    private int findStopOffset(Route route, int stopIdx, int from, int step) {
-        for (int i = from; i >= 0 && i < route.numberOfStops(); i += step) {
-            if (routeStops[route.firstRouteStopIdx() + i].stopIndex() == stopIdx) {
+    private int findStopOffset(int routeIdx, int stopIdx, int from, int step) {
+        int firstRouteStopIdx = firstRouteStops[routeIdx];
+        int numberOfStops = firstRouteStops[routeIdx + 1] - firstRouteStopIdx;
+        for (int i = from; i >= 0 && i < numberOfStops; i += step) {
+            if (routeStops[firstRouteStopIdx + i] == stopIdx) {
                 return i;
             }
         }

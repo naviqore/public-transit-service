@@ -45,6 +45,21 @@ class RoutingQueryUtils {
     }
 
     /**
+     * Sets the maximum travel duration as the cut-off of a range query of the router, which ends each of its passes
+     * that long after the pass starts. A pass starts when its connections leave the origin, so a connection within the
+     * limit, first and last mile included, reaches every stop before its pass is cut off; the service still filters by
+     * the whole travel time. A query at a time is not cut off: its cut-off would count the wait for the first ride.
+     */
+    private static QueryConfig cutOffAtMaximumTravelDuration(QueryConfig config, ConnectionQueryConfig queryConfig) {
+        // the router takes no cut-off of no time at all, which the filter of the service is left with
+        if (queryConfig.getMaximumTravelDuration() <= 0) {
+            return config;
+        }
+
+        return config.toBuilder().maximumTravelDuration(queryConfig.getMaximumTravelDuration()).build();
+    }
+
+    /**
      * Routes connections in the direction of the search: from the source stops at their times to the target stops,
      * backward in time for an arrival query. Without a time window, a query of RAPTOR, whose travel times are optimized
      * if the service is configured to (see {@link TravelTimeOptimizer}); with one, a range query, which reports the
@@ -58,7 +73,8 @@ class RoutingQueryUtils {
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.connectionRangeQuery(sourceStops, targetStops, raptorTimeType,
-                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()), config);
+                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()),
+                    cutOffAtMaximumTravelDuration(config, queryConfig));
         }
 
         List<org.naviqore.raptor.Connection> connections = raptor.connectionQuery(sourceStops, targetStops,
@@ -82,7 +98,8 @@ class RoutingQueryUtils {
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.isolineRangeQuery(sourceStops, raptorTimeType,
-                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()), config);
+                    Duration.ofSeconds(queryConfig.getTimeWindowDuration()),
+                    cutOffAtMaximumTravelDuration(config, queryConfig));
         }
 
         return raptor.isolineQuery(sourceStops, raptorTimeType, config);
@@ -163,9 +180,14 @@ class RoutingQueryUtils {
 
     /**
      * The first mile from a stop without departures to the first stop of a connection, before it leaves the stop at the
-     * given time.
+     * given time. A connection that leaves the stop itself or a child of it has none: the stop has departures after
+     * all, see {@link ConnectionGeoToGeo}.
      */
     Mile createFirstWalkTransfer(Stop sourceStop, String firstStopId, OffsetDateTime departureTime) {
+        if (isStopOrChild(sourceStop, firstStopId)) {
+            return Mile.NONE;
+        }
+
         org.naviqore.timetable.model.Stop firstStop = Objects.requireNonNull(schedule.getStops().get(firstStopId));
         WalkCalculator.Walk firstWalkTransfer = walkCalculator.calculateWalk(sourceStop.getCoordinate(),
                 firstStop.getCoordinate());
@@ -198,9 +220,15 @@ class RoutingQueryUtils {
     }
 
     /**
-     * The last mile from the last stop of a connection, reached at the given time, to a stop without arrivals.
+     * The last mile from the last stop of a connection, reached at the given time, to a stop without arrivals. A
+     * connection that reaches the stop itself or a child of it has none: the stop has arrivals after all, see
+     * {@link ConnectionGeoToGeo}.
      */
     Mile createLastWalkTransfer(Stop target, String lastStopId, OffsetDateTime arrivalTime) {
+        if (isStopOrChild(target, lastStopId)) {
+            return Mile.NONE;
+        }
+
         org.naviqore.timetable.model.Stop lastStop = Objects.requireNonNull(schedule.getStops().get(lastStopId));
         WalkCalculator.Walk lastWalkTransfer = walkCalculator.calculateWalk(target.getCoordinate(),
                 lastStop.getCoordinate());
@@ -213,6 +241,10 @@ class RoutingQueryUtils {
         }
 
         return new Mile(transfer, duration);
+    }
+
+    private boolean isStopOrChild(Stop stop, String stopId) {
+        return schedule.getStopWithChildren(stop.getId()).stream().anyMatch(child -> child.getId().equals(stopId));
     }
 
     // a walk is a leg of its own only if it is longer than the walk duration minimum, without the access or egress

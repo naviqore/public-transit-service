@@ -85,7 +85,8 @@ class StopTimeProvider {
      */
     private DayStopTimes createStopTimesForDate(LocalDate date, QueryConfig queryConfig) {
         RaptorTripMaskProvider.DayTripMask mask = tripMaskProvider.getDayTripMask(date, queryConfig);
-        Route[] routes = data.getRouteTraversal().routes();
+        RouteTraversal routeTraversal = data.getRouteTraversal();
+        Route[] routes = routeTraversal.routes();
 
         int[] runningTrips = new int[routes.length];
         forEachRouteTripMask(mask, (routeIdx, tripMask, firstTripOfRoute) -> {
@@ -102,15 +103,15 @@ class StopTimeProvider {
         for (int routeIdx = 0; routeIdx < routes.length; routeIdx++) {
             routeTrips[routeIdx + 1] = routeTrips[routeIdx] + runningTrips[routeIdx];
             routeStopTimes[routeIdx] = numberOfStopTimes;
-            numberOfStopTimes += runningTrips[routeIdx] * 2 * routes[routeIdx].numberOfStops();
+            numberOfStopTimes += runningTrips[routeIdx] * 2 * routeTraversal.numberOfStops(routeIdx);
         }
 
         int[] stopTimes = new int[numberOfStopTimes];
         int[] tripPositions = new int[routeTrips[routes.length]];
         forEachRouteTripMask(mask, (routeIdx, tripMask, firstTripOfRoute) -> {
             Route route = routes[routeIdx];
-            int[] timetableStopTimes = data.getRouteTraversal().stopTimes();
-            int tripStopTimes = 2 * route.numberOfStops();
+            int[] timetableStopTimes = routeTraversal.stopTimes();
+            int tripStopTimes = 2 * routeTraversal.numberOfStops(routeIdx);
             int utcOffset = DateTimeConverter.getLocalToUtcOffset(date, route.zoneId());
             int trip = routeTrips[routeIdx];
             int stopTimeIdx = routeStopTimes[routeIdx];
@@ -139,7 +140,8 @@ class StopTimeProvider {
                 routeLatest[routeIdx] = RaptorTripMaskProvider.RouteTripMask.NO_TRIP;
                 continue;
             }
-            int routeStopTimesEnd = routeStopTimes[routeIdx] + runningTrips[routeIdx] * 2 * routes[routeIdx].numberOfStops();
+            int tripStopTimes = 2 * routeTraversal.numberOfStops(routeIdx);
+            int routeStopTimesEnd = routeStopTimes[routeIdx] + runningTrips[routeIdx] * tripStopTimes;
             routeEarliest[routeIdx] = stopTimes[routeStopTimes[routeIdx]];
             routeLatest[routeIdx] = stopTimes[routeStopTimesEnd - 1];
             if (earliest == RaptorTripMaskProvider.RouteTripMask.NO_TRIP || routeEarliest[routeIdx] < earliest) {
@@ -150,8 +152,39 @@ class StopTimeProvider {
             }
         }
 
+        int[] stopRouteIdx = new int[data.getStopContext().stops().length + 1];
+        int[] stopRoutes = getRunningStopRoutes(runningTrips, stopRouteIdx);
+
         return new DayStopTimes(stopTimes, routeStopTimes, routeTrips, tripPositions, routeEarliest, routeLatest,
-                earliest, latest);
+                earliest, latest, stopRoutes, stopRouteIdx);
+    }
+
+    /**
+     * Gets the routes at each stop that run on a day, see {@link DayStopTimes}.
+     *
+     * @param runningTrips the number of trips of each route that run on the day.
+     * @param stopRouteIdx set to where the running routes of each stop start, and at the end to their number.
+     * @return the running routes, one stop after the other.
+     */
+    private int[] getRunningStopRoutes(int[] runningTrips, int[] stopRouteIdx) {
+        Stop[] stops = data.getStopContext().stops();
+        int[] stopRoutes = data.getStopContext().stopRoutes();
+
+        // a slot of the trip transfers has the routes of its stop, so there may be more than the stop routes
+        int[] runningStopRoutes = new int[Arrays.stream(stops).mapToInt(Stop::numberOfRoutes).sum()];
+        int numberOfRunning = 0;
+        for (int stopIdx = 0; stopIdx < stops.length; stopIdx++) {
+            stopRouteIdx[stopIdx] = numberOfRunning;
+            int endIdx = stops[stopIdx].stopRouteIdx() + stops[stopIdx].numberOfRoutes();
+            for (int i = stops[stopIdx].stopRouteIdx(); i < endIdx; i++) {
+                if (runningTrips[stopRoutes[i]] > 0) {
+                    runningStopRoutes[numberOfRunning++] = stopRoutes[i];
+                }
+            }
+        }
+        stopRouteIdx[stops.length] = numberOfRunning;
+
+        return Arrays.copyOf(runningStopRoutes, numberOfRunning);
     }
 
     /**
