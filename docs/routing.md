@@ -234,12 +234,23 @@ The service answers connection and isoline queries between stops and locations, 
 - **Direction.** An arrival query swaps the origin and the destination, so that the router searches backward from the
   destination.
 - **Maximum travel duration** of whole connections, first and last mile included. The service filters the connections
-  by it rather than pass it to the router, which measures it from the time at the source stops, waiting included. A
-  query without a time window finds the earliest arrival for each number of rides, so a connection that takes too long
-  hides a shorter one that leaves later. One within the limit arrives no earlier than the one that takes too long, so
-  it leaves no earlier than that arrival less the limit: the service searches again from that time, as long as a
-  search finds a connection that takes too long, ten times at most and no later than a day after the time of the
-  query. A time window needs no further search, and isolines are filtered only.
+  by it. The router measures it from the time at the source stops, waiting included, so the service passes it to the
+  router only for a range query: each pass of one starts when its connections leave, and the router ends the pass that
+  long after, so the query reaches no further than a connection within the limit does.
+    - **Connections without a time window.** The query finds the earliest arrival for each number of rides, so a
+      connection that takes too long hides a shorter one that leaves later. One within the limit arrives no earlier
+      than the one that takes too long, so it leaves no earlier than that arrival less the limit: the service searches
+      again from that time, as long as a search finds a connection that takes too long, up to two hours after the time
+      of the query. Where few connections run, each search skips the time in which none within the limit can leave.
+      Where one connection after the other takes a little too long, the searches get on slowly: after ten of them,
+      the service searches the rest of the two hours as time windows. A connection that leaves later than two hours
+      after the time of the query is found with a time window, which searches as far as it reaches.
+    - **Connections over a time window** need no further search: the range query finds the latest departure for every
+      arrival in the window.
+    - **Isolines without a time window** are filtered only: an isoline reports the earliest arrival at each stop, and
+      leaves out a stop whose earliest arrival takes too long, also where a connection that leaves later reaches it
+      within the limit. An isoline over a time window reports the shortest travel time among the connections leaving
+      in the window, so it finds that connection.
 
 The time window chooses the query of the router:
 
@@ -305,11 +316,11 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 | `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
 | `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.            |
 | `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
-| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it and searches on for a shorter connection that leaves later.                    |
+| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it, and searches on for two hours for a shorter connection that leaves later.     |
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                    |
 | `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                     |
-| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time, which counts waiting before the first ride; the service does not set it. |
+| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only.  |
 | –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                  |
 | –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                 |
 

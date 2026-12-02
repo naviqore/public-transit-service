@@ -24,10 +24,12 @@ import java.util.*;
 @Slf4j
 abstract class ConnectionQueryTemplate<S, T> {
 
-    // how often a query at a time is searched at most for connections within the maximum travel duration, and how far
-    // from its time: a query without the limit finds no connection of a later day than the next either
+    // how far from its time a query at a time is searched on for connections within the maximum travel duration: over
+    // the cycles of a regular timetable, at a price that a query pays unasked, since a limit that no connection meets
+    // takes all of it. A time window searches as far as the query asks for.
+    private static final long MAXIMUM_SEARCH_SHIFT = Duration.ofHours(2).toSeconds();
+    // how many times it is searched at a time before the rest is searched as time windows, see process()
     private static final int MAXIMUM_SEARCHES = 10;
-    private static final long MAXIMUM_SEARCH_SHIFT = Duration.ofDays(1).toSeconds();
 
     protected final OffsetDateTime time;
     protected final TimeType timeType;
@@ -79,6 +81,59 @@ abstract class ConnectionQueryTemplate<S, T> {
         return connection.getLegs().stream().filter(leg -> leg.getLegType() == LegType.PUBLIC_TRANSIT).count();
     }
 
+    /**
+     * Sorts connections of the router by their times at the target of the search, the best first: the earliest arrival,
+     * or for an arrival query the latest departure.
+     */
+    private static List<org.naviqore.raptor.Connection> inOrderOfTimeAtTarget(
+            List<org.naviqore.raptor.Connection> connections, boolean forward) {
+        Comparator<org.naviqore.raptor.Connection> byArrival = Comparator.comparing(
+                org.naviqore.raptor.Connection::getArrivalTime);
+        Comparator<org.naviqore.raptor.Connection> byDeparture = Comparator.comparing(
+                org.naviqore.raptor.Connection::getDepartureTime);
+        return connections.stream().sorted(forward ? byArrival : byDeparture.reversed()).toList();
+    }
+
+    /**
+     * Whether a connection of the router is beaten by one of the given connections, whatever its first and last mile:
+     * by one with no more rides that reaches the destination before it reaches its last stop (leaves the origin after
+     * it leaves its first stop, for an arrival query).
+     */
+    private static boolean isBeatenAtItsStop(org.naviqore.raptor.Connection raptorConnection,
+                                             List<Connection> connections, boolean forward) {
+        int rides = raptorConnection.getRouteLegs().size();
+        for (Connection connection : connections) {
+            boolean sooner = forward ? connection.getArrivalTime()
+                    .isBefore(raptorConnection.getArrivalTime()) : connection.getDepartureTime()
+                    .isAfter(raptorConnection.getDepartureTime());
+            if (sooner && rides(connection) <= rides) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a search for connections within the limit is settled: it has reached the time at which a connection with
+     * the fewest rides arrives (leaves, for an arrival query). A connection leaving after that time arrives after it,
+     * and has no fewer rides, so that connection beats it.
+     *
+     * @param searchedTo the last time at which the connections searched so far leave (arrive).
+     */
+    private static boolean isSettled(List<Connection> connections, long fewestRides, OffsetDateTime searchedTo,
+                                     boolean forward) {
+        for (Connection connection : connections) {
+            boolean reached = forward ? !connection.getArrivalTime()
+                    .isAfter(searchedTo) : !connection.getDepartureTime().isBefore(searchedTo);
+            if (reached && rides(connection) <= fewestRides) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     protected abstract Map<String, OffsetDateTime> prepareSourceStops(S source);
 
     protected abstract Map<String, Integer> prepareTargetStops(T target);
@@ -126,9 +181,11 @@ abstract class ConnectionQueryTemplate<S, T> {
      * rides, so a connection that takes too long hides a shorter one that leaves later (arrives earlier). A connection
      * within the limit arrives no earlier than the one that takes too long, so it leaves no earlier than that arrival
      * less the limit (arrives no later than that departure plus the limit): the query is searched again from that time,
-     * as long as a search finds a connection that takes too long, {@value #MAXIMUM_SEARCHES} times at most and no later
-     * than a day after the time of the query (no earlier than a day before it). A time window needs no further search:
-     * its range query finds the latest departure for every arrival in it.
+     * as long as a search finds a connection that takes too long, up to two hours after the time of the query (before
+     * it). Where few connections run, each search skips the time in which none within the limit can leave. Where the
+     * searches get on slowly, since one connection after the other takes a little too long, the rest of the two hours
+     * is searched as time windows after {@value #MAXIMUM_SEARCHES} of them, see {@link #searchOverTimeWindows}. A query
+     * with a time window needs no further search: its range query finds the latest departure for every arrival in it.
      */
     List<Connection> process() throws ConnectionRoutingException {
         Map<String, OffsetDateTime> sourceStops = prepareSourceStops(source);
@@ -141,14 +198,16 @@ abstract class ConnectionQueryTemplate<S, T> {
 
         boolean forward = timeType == TimeType.DEPARTURE;
         List<Connection> result = new ArrayList<>();
-        OffsetDateTime searchTime = time;
+        // how far from the time of the query the current search is, in seconds
+        long searchShift = 0;
         int search = 1;
+        boolean searchedOn = false;
         while (true) {
             // query connection from raptor
             List<org.naviqore.raptor.Connection> connections;
             try {
-                connections = utils.routeConnections(sourceStops, targetStops, timeType, queryConfig,
-                        allowSourceTransfers, allowTargetTransfers);
+                connections = utils.routeConnections(shift(sourceStops, searchShift), targetStops, timeType,
+                        queryConfig, allowSourceTransfers, allowTargetTransfers);
             } catch (RaptorAlgorithm.InvalidStopException e) {
                 log.debug("{}: {}", e.getClass().getSimpleName(), e.getMessage());
                 return handleInvalidStopException(e, source, target);
@@ -157,47 +216,139 @@ abstract class ConnectionQueryTemplate<S, T> {
             }
 
             // assemble connection results
-            OffsetDateTime nextSearchTime = null;
+            OffsetDateTime withinLimitFrom = null;
+            long fewestRides = Long.MAX_VALUE;
             for (org.naviqore.raptor.Connection raptorConnection : connections) {
-
-                Connection serviceConnection = switch (timeType) {
-                    case ARRIVAL -> postprocessArrivalConnection(source, raptorConnection, target);
-                    case DEPARTURE -> postprocessDepartureConnection(source, raptorConnection, target);
-                };
-
+                Connection serviceConnection = postprocess(raptorConnection);
+                long rides = rides(serviceConnection);
                 if (utils.isBelowMaximumTravelTime(serviceConnection, queryConfig)) {
-                    result.add(serviceConnection);
+                    // a later search may find a connection that leaves after the time it searches to
+                    if (!searchedOn || leavesWithinSearchShift(serviceConnection)) {
+                        result.add(serviceConnection);
+                    }
+                    fewestRides = Math.min(fewestRides, rides);
                     continue;
                 }
 
                 int limit = queryConfig.getMaximumTravelDuration();
                 OffsetDateTime withinLimit = forward ? serviceConnection.getArrivalTime()
                         .minusSeconds(limit) : serviceConnection.getDepartureTime().plusSeconds(limit);
-                if (nextSearchTime == null || (forward ? withinLimit.isBefore(nextSearchTime) : withinLimit.isAfter(
-                        nextSearchTime))) {
-                    nextSearchTime = withinLimit;
+                boolean sooner = withinLimitFrom == null || (forward ? withinLimit.isBefore(
+                        withinLimitFrom) : withinLimit.isAfter(withinLimitFrom));
+                if (sooner) {
+                    withinLimitFrom = withinLimit;
                 }
+                // a walk takes as long whenever it leaves, so with one that takes too long, no connection within the
+                // limit has fewer rides than one: the walk may hide a ride that arrives later
+                fewestRides = Math.min(fewestRides, Math.max(rides, 1));
             }
 
-            if (nextSearchTime == null || queryConfig.getTimeWindowDuration() > 0 || search == MAXIMUM_SEARCHES) {
+            if (withinLimitFrom == null || queryConfig.getTimeWindowDuration() > 0) {
                 break;
             }
             // in whole seconds, as the router searches, and no further than a connection within the limit may leave
-            long seconds = (forward ? Duration.between(searchTime, nextSearchTime) : Duration.between(nextSearchTime,
-                    searchTime)).toSeconds();
-            long shift = forward ? seconds : -seconds;
-            long shiftFromQuery = Duration.between(time, searchTime).toSeconds() + shift;
-            if (seconds <= 0 || Math.abs(shiftFromQuery) > MAXIMUM_SEARCH_SHIFT) {
+            Duration untilWithinLimit = forward ? Duration.between(time, withinLimitFrom) : Duration.between(
+                    withinLimitFrom, time);
+            long nextSearchShift = untilWithinLimit.toSeconds();
+            if (nextSearchShift <= searchShift || nextSearchShift > MAXIMUM_SEARCH_SHIFT) {
                 break;
             }
-            Map<String, OffsetDateTime> shiftedSourceStops = HashMap.newHashMap(sourceStops.size());
-            sourceStops.forEach((stopId, stopTime) -> shiftedSourceStops.put(stopId, stopTime.plusSeconds(shift)));
-            sourceStops = shiftedSourceStops;
-            searchTime = searchTime.plusSeconds(shift);
+            searchedOn = true;
+            if (search == MAXIMUM_SEARCHES) {
+                searchOverTimeWindows(sourceStops, targetStops, nextSearchShift, result, fewestRides);
+                break;
+            }
+            searchShift = nextSearchShift;
             search++;
         }
 
-        return search == 1 ? result : withoutBeaten(result, forward);
+        // a search finds a connection of the search before it again, or one that a connection of another search beats
+        return searchedOn ? withoutBeaten(result, forward) : result;
+    }
+
+    /**
+     * Searches a query at a time on for connections within the maximum travel duration, to two hours after the time of
+     * the query (before it, for an arrival query): as time windows, whose range query finds the latest departure for
+     * every arrival in a window, so that no connection hides a shorter one. The router cuts every pass of a range query
+     * off at the limit, so the search reaches no further than a connection within the limit does, however many
+     * connections take a little too long.
+     * <p>
+     * The windows follow one another, each twice as long as the one before, and the search ends once it is settled, see
+     * {@link #isSettled}. Of the connections of a window, the query at a time wants the best for each number of rides,
+     * so in the order of their times at the target of the search, a connection is only assembled if none found before
+     * beats it already at the stop it ends at.
+     *
+     * @param searchShift how far from the time of the query to search on from, in seconds: no connection within the
+     *                    limit leaves before (arrives after).
+     * @param found       the connections within the limit found so far, to which those of the windows are added.
+     * @param fewestRides the fewest rides a connection within the limit can have: those of the connection with the
+     *                    fewest that the last search found, or one if that is a walk that takes too long.
+     */
+    private void searchOverTimeWindows(Map<String, OffsetDateTime> sourceStops, Map<String, Integer> targetStops,
+                                       long searchShift, List<Connection> found,
+                                       long fewestRides) throws ConnectionRoutingException {
+        boolean forward = timeType == TimeType.DEPARTURE;
+        // as long as the limit at first, and a second at least, so that the search gets on
+        long timeWindow = Math.max(1, queryConfig.getMaximumTravelDuration());
+        while (searchShift <= MAXIMUM_SEARCH_SHIFT) {
+            timeWindow = Math.min(timeWindow, MAXIMUM_SEARCH_SHIFT - searchShift + 1);
+            ConnectionQueryConfig windowConfig = queryConfig.toBuilder().timeWindowDuration((int) timeWindow).build();
+            List<org.naviqore.raptor.Connection> connections;
+            try {
+                connections = utils.routeConnections(shift(sourceStops, searchShift), targetStops, timeType,
+                        windowConfig, allowSourceTransfers, allowTargetTransfers);
+            } catch (IllegalArgumentException e) {
+                throw new ConnectionRoutingException(e);
+            }
+
+            for (org.naviqore.raptor.Connection raptorConnection : inOrderOfTimeAtTarget(connections, forward)) {
+                if (isBeatenAtItsStop(raptorConnection, found, forward)) {
+                    continue;
+                }
+                Connection serviceConnection = postprocess(raptorConnection);
+                if (utils.isBelowMaximumTravelTime(serviceConnection, queryConfig)) {
+                    found.add(serviceConnection);
+                }
+            }
+
+            searchShift += timeWindow;
+            OffsetDateTime searchedTo = time.plusSeconds(forward ? searchShift - 1 : 1 - searchShift);
+            if (isSettled(found, fewestRides, searchedTo, forward)) {
+                return;
+            }
+            timeWindow *= 2;
+        }
+    }
+
+    /**
+     * Shifts the times at the source stops from the time of the query in the direction of the search.
+     */
+    private Map<String, OffsetDateTime> shift(Map<String, OffsetDateTime> sourceStops, long searchShift) {
+        if (searchShift == 0) {
+            return sourceStops;
+        }
+
+        long seconds = timeType == TimeType.DEPARTURE ? searchShift : -searchShift;
+        Map<String, OffsetDateTime> shifted = HashMap.newHashMap(sourceStops.size());
+        sourceStops.forEach((stopId, stopTime) -> shifted.put(stopId, stopTime.plusSeconds(seconds)));
+        return shifted;
+    }
+
+    /**
+     * Whether a connection leaves the origin (reaches the destination, for an arrival query) no further from the time
+     * of the query than the query is searched on.
+     */
+    private boolean leavesWithinSearchShift(Connection connection) {
+        return timeType == TimeType.DEPARTURE ? !connection.getDepartureTime()
+                .isAfter(time.plusSeconds(MAXIMUM_SEARCH_SHIFT)) : !connection.getArrivalTime()
+                .isBefore(time.minusSeconds(MAXIMUM_SEARCH_SHIFT));
+    }
+
+    private Connection postprocess(org.naviqore.raptor.Connection raptorConnection) {
+        return switch (timeType) {
+            case ARRIVAL -> postprocessArrivalConnection(source, raptorConnection, target);
+            case DEPARTURE -> postprocessDepartureConnection(source, raptorConnection, target);
+        };
     }
 
     private List<Connection> sortConnectionsBasedOnTimeType(List<Connection> connections) {

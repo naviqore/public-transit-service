@@ -26,6 +26,10 @@ public class ConnectionQueryConfig {
     @Builder.Default
     int maximumTransfers = Integer.MAX_VALUE;
 
+    /**
+     * The longest travel time of a connection in seconds, from leaving the origin to reaching the destination. See
+     * {@link org.naviqore.service.ConnectionRoutingService} for what a query finds within it.
+     */
     @Builder.Default
     int maximumTravelDuration = Integer.MAX_VALUE;
 

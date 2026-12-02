@@ -18,6 +18,11 @@ import java.util.Map;
  *     <li>Isolines: without a time window, the earliest arrival (latest departure) at each stop; with a time window,
  *     the shortest travel time to each stop among the connections leaving (arriving) in the window.</li>
  * </ul>
+ * A maximum travel duration counts from leaving the origin to reaching the destination. Without a time window, a
+ * connection query also finds a connection within it that leaves up to two hours later than one that takes too long
+ * (arrives up to two hours earlier), while an isoline keeps the earliest arrival at a stop (the latest departure from
+ * it) only if it is within the limit. With a time window, both find the connections within the limit in the window.
+ * <p>
  * See {@code docs/routing.md} for the definitions and how they are routed.
  */
 public interface ConnectionRoutingService {
