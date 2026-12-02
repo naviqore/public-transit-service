@@ -124,6 +124,10 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
 - **Minimum transfer duration.** Where it is longer than the same stop transfer time of a stop, a trip is still boarded
   right after a walk to the stop; in 4.x an earlier arrival on a trip there hid the walk.
 - **Walks** between stops take the time the feed gives for their direction, also when the router searches backward.
+- **Offset of `dateTime`.** The same instant gives the same answer in whatever offset it is written: the days scanned
+  are around the date it falls on in the time zone of the timetable. In 4.x, an arrival query written in UTC shortly
+  after local midnight found the trips of the evening before, and one late on the day before daylight saving time starts
+  missed the first trips of the next service day, which run before midnight.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
 - **Nearest stops** come nearest first, so that `limit` takes the nearest stops, not any within the radius. A
   `maxDistance` below 1 is refused with 400, where 0 failed with 500.

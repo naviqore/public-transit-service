@@ -5,10 +5,8 @@ import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.QueryConfig;
 import org.naviqore.raptor.TimeType;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -80,7 +78,7 @@ class RouteScanner {
      * @param raptorData        the current raptor data structures.
      * @param queryConfig       the query config.
      * @param timeType          the time type (arrival or departure).
-     * @param referenceDateTime the reference date time for the query.
+     * @param referenceDateTime the reference date time for the query, whose date the days to scan are around.
      * @param maxDaysToScan     the maximum number of days to scan, from the first source time.
      * @param sourceTimeSpan    the time in seconds between the first source time and the last one, shifted by the time
      *                          window of a range query.
@@ -124,29 +122,24 @@ class RouteScanner {
             actualDaysToScan = 1;
             startDayOffset = 0;
 
-        } else if (forward) {
-            // multi-day scan: the previous day is maybe needed in departure trips
-            LocalDate previousDay = referenceDate.minusDays(1);
-            DayStopTimes previousDayStopTimes = raptorData.getStopTimeProvider()
-                    .getStopTimesForDate(previousDay, queryConfig);
-
-            int departureTimeInPreviousDaySeconds = (int) Duration.between(previousDay.atStartOfDay(ZoneOffset.UTC),
-                    referenceDateTime).toSeconds();
-
-            // if latest stop time of previous day is after / equal the departure time, we need to include the
-            // previous day to scanning
-            if (previousDayStopTimes.latest() >= departureTimeInPreviousDaySeconds) {
+        } else {
+            // multi-day scan: the day before the reference day (after it, arriving) is scanned too if one of its trips
+            // runs at the reference time or after it (before it, arriving): a trip after midnight of the day before, or
+            // a trip of the day after before midnight, as GTFS counts the times of the day daylight saving time starts
+            // from 23:00 of the day before
+            LocalDate adjacentDay = forward ? referenceDate.minusDays(1) : referenceDate.plusDays(1);
+            DayStopTimes adjacentStopTimes = raptorData.getStopTimeProvider()
+                    .getStopTimesForDate(adjacentDay, queryConfig);
+            int furthestTime = forward ? adjacentStopTimes.latest() : adjacentStopTimes.earliest();
+            int referenceTime = DateTimeConverter.toUtcSeconds(referenceDateTime, adjacentDay);
+            boolean reachesReferenceTime = forward ? furthestTime >= referenceTime : furthestTime <= referenceTime;
+            if (furthestTime != RaptorTripMaskProvider.RouteTripMask.NO_TRIP && reachesReferenceTime) {
                 startDayOffset = -1;
                 actualDaysToScan = maxDaysToScan;
             } else {
                 startDayOffset = 0;
                 actualDaysToScan = maxDaysToScan - 1;
             }
-
-        } else {
-            // multi-day scan: there is no need to scan the next day for arrival trips
-            actualDaysToScan = maxDaysToScan - 1;
-            startDayOffset = 0;
         }
 
         days = new DayStopTimes[actualDaysToScan + windowDays];

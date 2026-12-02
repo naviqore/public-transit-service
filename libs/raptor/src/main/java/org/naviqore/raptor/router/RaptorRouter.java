@@ -12,6 +12,7 @@ import org.naviqore.raptor.TimeType;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -39,6 +40,12 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
 
     private final InputValidator validator;
 
+    /**
+     * The time zone of all routes, null if they have several: the date of a query's time in this zone is the service
+     * day the days to scan are around.
+     */
+    private final @Nullable ZoneId zoneId;
+
     RaptorRouter(Lookup lookup, StopContext stopContext, RouteTraversal routeTraversal, TripTransfers tripTransfers,
                  RaptorConfig config) {
         this.lookup = lookup;
@@ -50,6 +57,8 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
         this.stopTimeProvider = new StopTimeProvider(this, config.getMaskProvider(), config.getStopTimeCacheSize(),
                 config.getStopTimeCacheStrategy());
         validator = new InputValidator(lookup.stops());
+        ZoneId[] zoneIds = Arrays.stream(routeTraversal.routes()).map(Route::zoneId).distinct().toArray(ZoneId[]::new);
+        zoneId = zoneIds.length == 1 ? zoneIds[0] : null;
     }
 
     public static RaptorRouterBuilder builder(RaptorConfig config) {
@@ -99,7 +108,8 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
                 timeType == TimeType.DEPARTURE ? "departing from" : "arriving at", sourceStops.keySet(),
                 sourceStops.values().stream().toList(), timeWindow);
 
-        OffsetDateTime referenceDateTime = DateTimeConverter.getReference(sourceStops, timeType);
+        OffsetDateTime queryDateTime = DateTimeConverter.getReference(sourceStops, timeType);
+        OffsetDateTime referenceDateTime = toTimetableZone(queryDateTime);
         LocalDate referenceDate = referenceDateTime.toLocalDate();
         Map<Integer, Integer> validatedSourceStopIdx = validator.validateStopsAndGetIndices(
                 DateTimeConverter.mapToUtcSeconds(sourceStops, referenceDate));
@@ -109,8 +119,8 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
         QueryState.@Nullable Label[] labels = new Query(this, sourceStopIndices, new int[]{}, refStopTimes, new int[]{},
                 config, timeType, timeWindow, referenceDateTime, this.config).routeIsolines();
 
-        return new LabelPostprocessor(this, timeType, referenceDateTime, sourceStopIndices, refStopTimes,
-                timeWindow).reconstructIsolines(labels);
+        return new LabelPostprocessor(this, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
+                refStopTimes, timeWindow).reconstructIsolines(labels);
     }
 
     /**
@@ -139,7 +149,8 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
                 timeType == TimeType.DEPARTURE ? "departing from" : "arriving at", sourceStops.keySet(),
                 sourceStops.values().stream().toList(), targetStops.keySet(), timeWindow);
 
-        OffsetDateTime referenceDateTime = DateTimeConverter.getReference(sourceStops, timeType);
+        OffsetDateTime queryDateTime = DateTimeConverter.getReference(sourceStops, timeType);
+        OffsetDateTime referenceDateTime = toTimetableZone(queryDateTime);
         LocalDate referenceDate = referenceDateTime.toLocalDate();
         Map<String, Integer> sourceStopsSecondsOfDay = DateTimeConverter.mapToUtcSeconds(sourceStops, referenceDate);
         Map<Integer, Integer> validatedSourceStops = validator.validateStopsAndGetIndices(sourceStopsSecondsOfDay);
@@ -154,8 +165,17 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
         List<QueryState.Label> targetLabels = new Query(this, sourceStopIndices, targetStopIndices, sourceTimes,
                 walkDurationsToTarget, config, timeType, timeWindow, referenceDateTime, this.config).routeConnections();
 
-        return new LabelPostprocessor(this, timeType, referenceDateTime, sourceStopIndices, sourceTimes,
-                timeWindow).reconstructConnections(targetLabels);
+        return new LabelPostprocessor(this, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
+                sourceTimes, timeWindow).reconstructConnections(targetLabels);
+    }
+
+    /**
+     * Writes the time of a query in the time zone of the timetable, so that the days to scan are around the service day
+     * it falls on, whatever offset the query writes it in. If the routes have several time zones, the time stays in the
+     * query's offset.
+     */
+    private OffsetDateTime toTimetableZone(OffsetDateTime dateTime) {
+        return zoneId == null ? dateTime : dateTime.atZoneSameInstant(zoneId).toOffsetDateTime();
     }
 
     /**

@@ -7,16 +7,15 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.naviqore.raptor.Connection;
 import org.naviqore.raptor.QueryConfig;
 import org.naviqore.raptor.RaptorAlgorithm;
 import org.naviqore.raptor.TimeType;
 
-import java.time.Duration;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
+import java.time.*;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -693,6 +692,190 @@ public class RaptorRouterMultiDayTest {
                     mask.tripMask().put("fast", new RouteTripMask(new boolean[1]));
                 }
                 return mask;
+            }
+        }
+    }
+
+    /**
+     * A time gives the same answer in whatever offset it is written: shortly after midnight in Zurich, it is still on
+     * the day before in UTC, and shortly before midnight, it is already on the next day in an offset east of Zurich. A
+     * route from A to B leaves A at 00:31 and at 23:31 and takes 20 minutes, in the summer of 2026, when Zurich is two
+     * hours ahead of UTC.
+     */
+    @Nested
+    class QueryTimeInAnyOffset {
+
+        private static final String STOP_B = "B";
+        private static final ZoneId ZURICH = RaptorRouterTestBuilder.DEFAULT_ZONE_ID;
+        private static final LocalDate DAY = LocalDate.of(2026, 8, 18);
+        private static final int[] NIGHT_AND_EVENING = {31, 23 * 60 + 31};
+        private static final int RIDE = 20;
+
+        /**
+         * Builds the route running every day.
+         *
+         * @param departures when the trips of the route leave A, in minutes after midnight.
+         */
+        private static RaptorAlgorithm build(int daysToScan, int... departures) {
+            return build(daysToScan, LocalDate.MIN, LocalDate.MAX, departures);
+        }
+
+        /**
+         * @param first      the first day the route runs.
+         * @param last       the last day the route runs.
+         * @param departures when the trips of the route leave A, in minutes after midnight.
+         */
+        private static RaptorAlgorithm build(int daysToScan, LocalDate first, LocalDate last, int... departures) {
+            RaptorConfig config = RaptorConfig.builder()
+                    .daysToScan(daysToScan)
+                    .maskProvider(new ValidityMasker(first, last))
+                    .build();
+            RaptorRouterBuilder builder = RaptorRouter.builder(config);
+            builder.addStop(STOP_A).addStop(STOP_B);
+            builder.addRoute("R", ZURICH, List.of(STOP_A, STOP_B));
+            for (int departure : departures) {
+                String tripId = "R-" + departure;
+                builder.addTrip(tripId, "R");
+                builder.addStopTime("R", tripId, 0, STOP_A, departure * 60, departure * 60);
+                builder.addStopTime("R", tripId, 1, STOP_B, (departure + RIDE) * 60, (departure + RIDE) * 60);
+            }
+            return builder.build();
+        }
+
+        /**
+         * A time written in the offset of Zurich, in UTC and in an offset east of Zurich.
+         */
+        private static List<OffsetDateTime> inEveryOffset(LocalDateTime time) {
+            OffsetDateTime inZurich = time.atZone(ZURICH).toOffsetDateTime();
+            return List.of(inZurich, inZurich.withOffsetSameInstant(ZoneOffset.UTC),
+                    inZurich.withOffsetSameInstant(ZoneOffset.ofHours(3)));
+        }
+
+        /**
+         * The departures from A, in Zurich, of the connections from A to B that a query finds, or of the connection to
+         * the other stop of an isoline.
+         *
+         * @param window the time window in minutes, 0 for a query without one.
+         */
+        private static List<LocalDateTime> departures(RaptorAlgorithm raptor, boolean isolines, TimeType timeType,
+                                                      OffsetDateTime time, int window) {
+            boolean departing = timeType == TimeType.DEPARTURE;
+            Map<String, OffsetDateTime> sourceStops = Map.of(departing ? STOP_A : STOP_B, time);
+            Map<String, Integer> targetStops = Map.of(departing ? STOP_B : STOP_A, 0);
+            Duration timeWindow = Duration.ofMinutes(window);
+            QueryConfig config = QueryConfig.defaults();
+
+            Collection<Connection> connections;
+            if (isolines && window == 0) {
+                connections = raptor.isolineQuery(sourceStops, timeType, config).values();
+            } else if (isolines) {
+                connections = raptor.isolineRangeQuery(sourceStops, timeType, timeWindow, config).values();
+            } else if (window == 0) {
+                connections = raptor.connectionQuery(sourceStops, targetStops, timeType, config);
+            } else {
+                connections = raptor.connectionRangeQuery(sourceStops, targetStops, timeType, timeWindow, config);
+            }
+
+            return connections.stream()
+                    .map(connection -> connection.getDepartureTime().atZoneSameInstant(ZURICH).toLocalDateTime())
+                    .toList();
+        }
+
+        /**
+         * Asserts that a query at a time finds the trip leaving A at a departure, in every offset the time is written
+         * in.
+         */
+        private static void assertDepartsInEveryOffset(RaptorAlgorithm raptor, boolean isolines, TimeType timeType,
+                                                       LocalDateTime time, int window, LocalDateTime departure) {
+            for (OffsetDateTime written : inEveryOffset(time)) {
+                assertEquals(List.of(departure), departures(raptor, isolines, timeType, written, window),
+                        written.toString());
+            }
+        }
+
+        @ParameterizedTest(name = "{0}, a window of {1} minutes, {2} days to scan")
+        @CsvSource({"DEPARTURE, 0, 1", "DEPARTURE, 0, 3", "DEPARTURE, 30, 1", "DEPARTURE, 30, 3", "ARRIVAL, 0, 1",
+                "ARRIVAL, 0, 3", "ARRIVAL, 30, 1", "ARRIVAL, 30, 3"})
+        void connectionsShortlyAfterMidnight(TimeType timeType, int window, int daysToScan) {
+            // leaving A from 00:20 or arriving at B by 00:52: the trip of the day leaving at 00:31
+            LocalDateTime time = DAY.atTime(0, timeType == TimeType.DEPARTURE ? 20 : 52);
+            assertDepartsInEveryOffset(build(daysToScan, NIGHT_AND_EVENING), false, timeType, time, window,
+                    DAY.atTime(0, 31));
+        }
+
+        @ParameterizedTest(name = "{0}, a window of {1} minutes, {2} days to scan")
+        @CsvSource({"DEPARTURE, 0, 1", "DEPARTURE, 0, 3", "DEPARTURE, 30, 1", "DEPARTURE, 30, 3", "ARRIVAL, 0, 1",
+                "ARRIVAL, 0, 3", "ARRIVAL, 30, 1", "ARRIVAL, 30, 3"})
+        void isolinesShortlyAfterMidnight(TimeType timeType, int window, int daysToScan) {
+            // from A at 00:20 or to B by 00:52: the trip of the day leaving at 00:31
+            LocalDateTime time = DAY.atTime(0, timeType == TimeType.DEPARTURE ? 20 : 52);
+            assertDepartsInEveryOffset(build(daysToScan, NIGHT_AND_EVENING), true, timeType, time, window,
+                    DAY.atTime(0, 31));
+        }
+
+        @ParameterizedTest
+        @EnumSource(TimeType.class)
+        void tripBeforeMidnightOfTheDayDaylightSavingTimeStarts(TimeType timeType) {
+            // GTFS counts the times of a service day from twelve hours before its noon, so Sunday 29 March 2026, when
+            // daylight saving time starts, begins at 23:00 on Saturday: its trip leaving A at 00:10 leaves at 23:10 on
+            // Saturday and reaches B at 23:30, which a query leaving from 23:05 or arriving by 23:32 finds
+            LocalDate saturday = LocalDate.of(2026, 3, 28);
+            LocalDateTime time = saturday.atTime(23, timeType == TimeType.DEPARTURE ? 5 : 32);
+            assertDepartsInEveryOffset(build(3, 10), false, timeType, time, 0, saturday.atTime(23, 10));
+        }
+
+        /**
+         * A route that runs on a few days only: the first and the last of them are as far as its trips go, also where
+         * the next day (the day before, arriving) has no trips; and the day after the date of a query departing (before
+         * it, arriving) is as far as it scans, whatever offset its time is written in.
+         */
+        @ParameterizedTest(name = "running from {0} to {1}, {2} at {3}")
+        @CsvSource({"2026-08-17, 2026-08-18, DEPARTURE, 2026-08-17T00:20, 2026-08-17T00:31",
+                "2026-08-17, 2026-08-18, ARRIVAL, 2026-08-17T00:52, 2026-08-17T00:31",
+                "2026-08-17, 2026-08-18, DEPARTURE, 2026-08-18T23:20, 2026-08-18T23:31",
+                "2026-08-17, 2026-08-18, ARRIVAL, 2026-08-19T00:52, 2026-08-18T23:31",
+                "2026-08-19, 2026-08-19, DEPARTURE, 2026-08-18T00:20, 2026-08-19T00:31",
+                "2026-08-16, 2026-08-16, ARRIVAL, 2026-08-17T23:52, 2026-08-16T23:31"})
+        void tripsOfAFewDays(LocalDate first, LocalDate last, TimeType timeType, LocalDateTime time,
+                             LocalDateTime departure) {
+            assertDepartsInEveryOffset(build(3, first, last, NIGHT_AND_EVENING), false, timeType, time, 0, departure);
+        }
+
+        /**
+         * Runs every trip on the days from a first to a last.
+         */
+        private static class ValidityMasker implements RaptorTripMaskProvider {
+
+            private final LocalDate first;
+            private final LocalDate last;
+            private Map<String, String[]> tripIds = Map.of();
+
+            ValidityMasker(LocalDate first, LocalDate last) {
+                this.first = first;
+                this.last = last;
+            }
+
+            @Override
+            public void setTripIds(Map<String, String[]> routeTripIds) {
+                tripIds = routeTripIds;
+            }
+
+            @Override
+            public String getServiceIdForDate(LocalDate date) {
+                return date.toString();
+            }
+
+            @Override
+            public DayTripMask getDayTripMask(LocalDate date, QueryConfig queryConfig) {
+                boolean runs = !date.isBefore(first) && !date.isAfter(last);
+                Map<String, RouteTripMask> tripMasks = new HashMap<>();
+                tripIds.forEach((routeId, trips) -> {
+                    boolean[] tripMask = new boolean[trips.length];
+                    Arrays.fill(tripMask, runs);
+                    tripMasks.put(routeId, new RouteTripMask(tripMask));
+                });
+
+                return new DayTripMask(getServiceIdForDate(date), date, tripMasks);
             }
         }
     }

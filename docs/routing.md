@@ -94,7 +94,12 @@ transfer time is added, only come in time for a later one, or none.
 
 The trips are those running on the days a query scans: the days around its date that `daysToScan` gives, and also the
 days its later source times and, for a range query, its window reach, later ones departing and earlier ones arriving,
-so that a window of any length finds what consecutive shorter ones find together. The stop times of a day hold only
+so that a window of any length finds what consecutive shorter ones find together. The date of a query is the one its
+time falls on in the time zone of the timetable, whatever offset the query writes the time in, so that the same instant
+gives the same answer; if the routes have several time zones, it is the date in the query's offset. Of the days around
+it, the day before (routing backward, the day after) is scanned only if one of its trips runs at the time of the query
+or later (earlier): a trip of the day before after midnight, or a trip of the day after before midnight, as GTFS counts
+the times of the day daylight saving time starts from 23:00 of the day before. The stop times of a day hold only
 the trips running on it, route by route, which the router caches per day, and for each stop the routes at it that run
 on the day: most routes of a timetable do not run on a given day, so a round scans the routes at the stops it marked
 without reading those. The trips of a route keep their order at every stop, since trips that overtake one another are
