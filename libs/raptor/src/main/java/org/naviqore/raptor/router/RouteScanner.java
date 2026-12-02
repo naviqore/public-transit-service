@@ -35,8 +35,10 @@ class RouteScanner {
 
     private final Stop[] stops;
     private final int[] stopRoutes;
-    private final Route[] routes;
-    private final RouteStop[] routeStops;
+    private final int[] firstRouteStops;
+    private final int[] routeStops;
+    private final boolean[] boardingAllowed;
+    private final boolean[] alightingAllowed;
     private final TripTransfers tripTransfers;
     private final QueryState queryState;
 
@@ -89,8 +91,10 @@ class RouteScanner {
         // constant data structures
         this.stops = raptorData.getStopContext().stops();
         this.stopRoutes = raptorData.getStopContext().stopRoutes();
-        this.routes = raptorData.getRouteTraversal().routes();
+        this.firstRouteStops = raptorData.getRouteTraversal().firstRouteStops();
         this.routeStops = raptorData.getRouteTraversal().routeStops();
+        this.boardingAllowed = raptorData.getRouteTraversal().boardingAllowed();
+        this.alightingAllowed = raptorData.getRouteTraversal().alightingAllowed();
         this.tripTransfers = raptorData.getTripTransfers();
 
         // note: will also change outside of scanner, due to footpath relaxation
@@ -99,7 +103,8 @@ class RouteScanner {
         // constant configuration of scanner
         this.minTransferDuration = queryConfig.getMinimumTransferDuration();
         this.maxWalkDuration = queryConfig.getMaximumWalkDuration();
-        this.routesToScanMask = new BitSet(routes.length);
+        int numberOfRoutes = raptorData.getRouteTraversal().routes().length;
+        this.routesToScanMask = new BitSet(numberOfRoutes);
         this.timeType = timeType;
         this.forward = timeType == TimeType.DEPARTURE;
         this.timeDirection = forward ? 1 : -1;
@@ -151,7 +156,7 @@ class RouteScanner {
             days[i] = raptorData.getStopTimeProvider().getStopTimesForDate(date, queryConfig);
         }
 
-        furthestTripTimes = new int[routes.length];
+        furthestTripTimes = new int[numberOfRoutes];
         Arrays.fill(furthestTripTimes, NOT_READ);
         timeLimit = forward ? INFINITY : -INFINITY;
         knownTargets = severalPasses ? new KnownTargets[tripTransfers.numberOfGroups()] : null;
@@ -275,7 +280,6 @@ class RouteScanner {
      * @param round           the current round.
      */
     private void scanRoute(int currentRouteIdx, int round) {
-        Route currentRoute = routes[currentRouteIdx];
         // without a trip on the days to scan, the route has no furthest trip time
         int furthestTripTime = getFurthestTripTimeOfRoute(currentRouteIdx);
         if (furthestTripTime == (forward ? -INFINITY : INFINITY)) {
@@ -285,8 +289,8 @@ class RouteScanner {
         int lastRound = round - 1;
         ActiveTrip activeTrip = null;
 
-        int firstRouteStopIdx = currentRoute.firstRouteStopIdx();
-        int numberOfStops = currentRoute.numberOfStops();
+        int firstRouteStopIdx = firstRouteStops[currentRouteIdx];
+        int numberOfStops = firstRouteStops[currentRouteIdx + 1] - firstRouteStopIdx;
 
         int startOffset = forward ? 0 : numberOfStops - 1;
         int endOffset = forward ? numberOfStops : -1;
@@ -298,12 +302,11 @@ class RouteScanner {
 
         for (int stopOffset = startOffset; stopOffset != endOffset; stopOffset += timeDirection) {
             int routeStopIdx = firstRouteStopIdx + stopOffset;
-            RouteStop routeStop = routeStops[routeStopIdx];
-            int stopIdx = routeStop.stopIndex();
+            int stopIdx = routeStops[routeStopIdx];
 
             if (withTransfers && hasTransfersAt(routeStopIdx, stopOffset, pending)) {
-                activeTrip = scanStopWithTransfers(activeTrip, routeStop, routeStopIdx, stopOffset, currentRouteIdx,
-                        numberOfStops, round, pending);
+                activeTrip = scanStopWithTransfers(activeTrip, routeStopIdx, stopOffset, currentRouteIdx, numberOfStops,
+                        round, pending);
                 continue;
             }
 
@@ -315,7 +318,7 @@ class RouteScanner {
                 if (!canEnterAtStop(bestStopTime, stopIdx, stopOffset, furthestTripTime, numberOfStops)) {
                     continue;
                 }
-            } else if (canArrive(routeStop)) {
+            } else if (canArrive(routeStopIdx)) {
                 // in this case we are on a trip and need to check if time has improved
                 int stopTimeIndex = activeTrip.firstStopTimeIdx + 2 * stopOffset;
                 // the stopTimeIndex points to the arrival time of the stop and stopTimeIndex + 1 to the departure time
@@ -333,7 +336,7 @@ class RouteScanner {
                 continue;
             }
 
-            if (!canBoard(routeStop)) {
+            if (!canBoard(routeStopIdx)) {
                 continue;
             }
 
@@ -509,15 +512,14 @@ class RouteScanner {
      *
      * @return the trip to ride on from the stop.
      */
-    private @Nullable ActiveTrip scanStopWithTransfers(@Nullable ActiveTrip activeTrip, RouteStop routeStop,
-                                                       int routeStopIdx, int stopOffset, int routeIdx,
-                                                       int numberOfStops, int round,
+    private @Nullable ActiveTrip scanStopWithTransfers(@Nullable ActiveTrip activeTrip, int routeStopIdx,
+                                                       int stopOffset, int routeIdx, int numberOfStops, int round,
                                                        @Nullable List<PendingBoarding> pending) {
-        int stopIdx = routeStop.stopIndex();
+        int stopIdx = routeStops[routeStopIdx];
         if (activeTrip != null) {
             // a trip that sets down no one at the stop (picks up no one, routing backward) reaches it only to stay on
             // board, see addPendingBoarding: it records no arrival to change from
-            boolean arrives = canArrive(routeStop);
+            boolean arrives = canArrive(routeStopIdx);
             int arrivalIdx = tripTransfers.arrivalIndex(timeType, routeStopIdx, stopIdx);
             TripTransfers.Group @Nullable [] groups = tripTransfers.groups(timeType, routeStopIdx);
             int activeTime = getArrivalTime(activeTrip, stopOffset);
@@ -543,7 +545,7 @@ class RouteScanner {
         if (endOfRoute) {
             return activeTrip;
         }
-        if (!canBoard(routeStop)) {
+        if (!canBoard(routeStopIdx)) {
             // only a trip the rider stays on board of is boarded where it picks up no one (sets down no one)
             return boardPending(activeTrip, pending, stopOffset);
         }
@@ -750,13 +752,13 @@ class RouteScanner {
                                     boolean boardsAfterArrival) {
         // where the trip sets down no one (picks up no one, routing backward), or the call of the other route picks up
         // no one (sets down no one), the rider can only stay on board, which no change by the stops is
-        RouteStop routeStop = routeStops[routes[routeIdx].firstRouteStopIdx() + stopOffset];
-        boolean inSeat = !canArrive(routeStop) || !(forward ? group.toBoarding : group.fromAlighting)[call];
+        boolean arrives = canArrive(firstRouteStops[routeIdx] + stopOffset);
+        boolean inSeat = !arrives || !(forward ? group.toBoarding : group.fromAlighting)[call];
         boolean continues = continuesAt(group, stopOffset, targetOffset);
         if (inSeat && !(group.inSeat && continues)) {
             return;
         }
-        int tripStopTimes = 2 * routes[routeIdx].numberOfStops();
+        int tripStopTimes = 2 * (firstRouteStops[routeIdx + 1] - firstRouteStops[routeIdx]);
         int activeTripNumber = (activeTrip.firstStopTimeIdx - days[activeTrip.dayIndex].routeStopTimes()[routeIdx]) / tripStopTimes;
         boolean limited = firstTripLimit != NO_LIMIT && isStartOfJourney(activeTrip.previousLabel);
         int limitTime = limited ? activeTrip.previousLabel.targetTime() + timeDirection * firstTripLimit : 0;
@@ -1165,7 +1167,7 @@ class RouteScanner {
                                                             int time, int knownDayIndex, boolean continues,
                                                             boolean inSeat) {
         int routeIdx = forward ? group.toRouteIdx : group.fromRouteIdx;
-        int tripStopTimes = 2 * routes[routeIdx].numberOfStops();
+        int tripStopTimes = 2 * (firstRouteStops[routeIdx + 1] - firstRouteStops[routeIdx]);
 
         TransferTarget best = null;
         for (int dayIndex = 0; dayIndex < days.length; dayIndex++) {
@@ -1271,16 +1273,16 @@ class RouteScanner {
      * Whether a trip of the route reaches the stop for the search: sets down passengers there, or routing backward,
      * picks them up there, since the search then rides it from the stop on.
      */
-    private boolean canArrive(RouteStop routeStop) {
-        return forward ? routeStop.alighting() : routeStop.boarding();
+    private boolean canArrive(int routeStopIdx) {
+        return forward ? alightingAllowed[routeStopIdx] : boardingAllowed[routeStopIdx];
     }
 
     /**
      * Whether a trip of the route can be taken at the stop for the search: picks up passengers there, or routing
      * backward, sets them down there, since the search then rides it to the stop.
      */
-    private boolean canBoard(RouteStop routeStop) {
-        return forward ? routeStop.boarding() : routeStop.alighting();
+    private boolean canBoard(int routeStopIdx) {
+        return forward ? boardingAllowed[routeStopIdx] : alightingAllowed[routeStopIdx];
     }
 
     /**
@@ -1611,11 +1613,11 @@ class RouteScanner {
         int firstOffset = forward ? 0 : 1;
         for (int stopRouteIdx = stop.stopRouteIdx(); stopRouteIdx < stopRouteEndIdx; stopRouteIdx++) {
             int routeIdx = stopRoutes[stopRouteIdx];
-            Route route = routes[routeIdx];
-            for (int stopOffset = firstOffset; stopOffset < firstOffset + route.numberOfStops() - 1; stopOffset++) {
-                RouteStop routeStop = routeStops[route.firstRouteStopIdx() + stopOffset];
-                if (routeStop.stopIndex() == stopIdx && canBoard(routeStop)) {
-                    addStopTimesInRange(tripTimes, routeIdx, route.numberOfStops(), stopOffset, minValue, maxValue);
+            int numberOfStops = firstRouteStops[routeIdx + 1] - firstRouteStops[routeIdx];
+            for (int stopOffset = firstOffset; stopOffset < firstOffset + numberOfStops - 1; stopOffset++) {
+                int routeStopIdx = firstRouteStops[routeIdx] + stopOffset;
+                if (routeStops[routeStopIdx] == stopIdx && canBoard(routeStopIdx)) {
+                    addStopTimesInRange(tripTimes, routeIdx, numberOfStops, stopOffset, minValue, maxValue);
                 }
             }
         }

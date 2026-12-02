@@ -656,8 +656,8 @@ final class TripTransfers {
         /**
          * Whether a call of a route can be boarded at for a change, or for the route a group starts from, left.
          */
-        private static boolean isRegular(RouteStop routeStop, boolean to) {
-            return to ? routeStop.boarding() : routeStop.alighting();
+        private boolean isRegular(int routeStopIdx, boolean to) {
+            return (to ? routeTraversal.boardingAllowed() : routeTraversal.alightingAllowed())[routeStopIdx];
         }
 
         void add(TripTransfer transfer) {
@@ -741,20 +741,21 @@ final class TripTransfers {
          * @param to whether the route is the one the group ends at.
          */
         private int[] findOffsets(Group group, boolean to) {
-            Route route = routeTraversal.routes()[to ? group.toRouteIdx : group.fromRouteIdx];
+            int routeIdx = to ? group.toRouteIdx : group.fromRouteIdx;
             int stopIdx = to ? group.toStopIdx : group.fromStopIdx;
-            int numberOfStops = route.numberOfStops();
+            int numberOfStops = routeTraversal.numberOfStops(routeIdx);
             return IntStream.range(to ? 0 : 1, to ? numberOfStops - 1 : numberOfStops).filter(offset -> {
-                RouteStop routeStop = routeTraversal.routeStops()[route.firstRouteStopIdx() + offset];
-                return routeStop.stopIndex() == stopIdx && (group.inSeat || isRegular(routeStop, to));
+                int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                return routeTraversal.routeStops()[routeStopIdx] == stopIdx && (group.inSeat || isRegular(routeStopIdx,
+                        to));
             }).toArray();
         }
 
         private boolean[] findRegularCalls(Group group, int[] offsets, boolean to) {
-            Route route = routeTraversal.routes()[to ? group.toRouteIdx : group.fromRouteIdx];
+            int firstRouteStopIdx = routeTraversal.firstRouteStops()[to ? group.toRouteIdx : group.fromRouteIdx];
             boolean[] regular = new boolean[offsets.length];
             for (int i = 0; i < offsets.length; i++) {
-                regular[i] = isRegular(routeTraversal.routeStops()[route.firstRouteStopIdx() + offsets[i]], to);
+                regular[i] = isRegular(firstRouteStopIdx + offsets[i], to);
             }
             return regular;
         }
@@ -850,12 +851,11 @@ final class TripTransfers {
                     int stopIdx = origin.get(0);
                     int routeIdx = origin.get(1);
                     List<Group> originGroupList = Objects.requireNonNull(originGroups.get(origin));
-                    Route route = routeTraversal.routes()[routeIdx];
 
                     // the route stops of the origin start its groups
-                    for (int offset = 0; offset < route.numberOfStops(); offset++) {
-                        int routeStopIdx = route.firstRouteStopIdx() + offset;
-                        if (routeTraversal.routeStops()[routeStopIdx].stopIndex() == stopIdx) {
+                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                        if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
                             routeStopGroups[d][routeStopIdx] = originGroupList.toArray(NO_GROUPS);
                         }
                     }
@@ -896,9 +896,9 @@ final class TripTransfers {
                     }
 
                     // the arrivals at the route stops of the origin go to the slot
-                    for (int offset = 0; offset < route.numberOfStops(); offset++) {
-                        int routeStopIdx = route.firstRouteStopIdx() + offset;
-                        if (routeTraversal.routeStops()[routeStopIdx].stopIndex() == stopIdx) {
+                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                        if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
                             arrivalSlots[d][routeStopIdx] = arrivalSlot;
                         }
                     }
@@ -915,13 +915,11 @@ final class TripTransfers {
 
             boolean[][] routesWithTransfers = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
             BitSet[] routeStopsWithTransfers = {new BitSet(numberOfRouteStops), new BitSet(numberOfRouteStops)};
-            Route[] routes = routeTraversal.routes();
             for (int d = FORWARD; d <= BACKWARD; d++) {
                 for (int routeIdx = 0; routeIdx < numberOfRoutes; routeIdx++) {
-                    Route route = routes[routeIdx];
-                    for (int offset = 0; offset < route.numberOfStops(); offset++) {
-                        int routeStopIdx = route.firstRouteStopIdx() + offset;
-                        int stopIdx = routeTraversal.routeStops()[routeStopIdx].stopIndex();
+                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                        int stopIdx = routeTraversal.routeStops()[routeStopIdx];
                         if (routeStopGroups[d][routeStopIdx] != null || stopSlots[d][stopIdx] != null) {
                             routesWithTransfers[d][routeIdx] = true;
                             routeStopsWithTransfers[d].set(routeStopIdx);
