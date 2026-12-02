@@ -835,8 +835,7 @@ class RouteScanner {
                 if (changesByStops && !hasRules) {
                     continue;
                 }
-                if (!group.mayChange(position, forward) || !(active || isBoardedLikeActiveTrip(activeTrip, position,
-                        entryTime, dayIndex))) {
+                if (!group.mayChange(position, forward)) {
                     continue;
                 }
                 TransferTarget target = inSeat ? findTripTransferTarget(group, targetOffset, position, time, dayIndex,
@@ -850,6 +849,11 @@ class RouteScanner {
                 boolean better = isBetter(target.entryTime(), bestEntryTime) || (!readsEveryTrip
                         && target.entryTime() == bestEntryTime && isBefore(target, foundBoardings.getFirst().target()));
                 if (readsEveryTrip ? isCovered(group, position, time, dayIndex, continues, inSeat) : !better) {
+                    continue;
+                }
+                // whether a later trip can be boarded where the active trip was is asked of the few that count: it
+                // looks up the rule the active trip was boarded by
+                if (!active && !isBoardedLikeActiveTrip(activeTrip, position, entryTime, dayIndex)) {
                     continue;
                 }
                 if (!readsEveryTrip) {
