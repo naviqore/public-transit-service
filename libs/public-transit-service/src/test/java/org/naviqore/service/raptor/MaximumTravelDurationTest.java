@@ -23,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The maximum travel duration of a query at a time: a connection that takes longer does not hide one within the limit
  * that leaves later (arrives earlier, for an arrival query), which the service searches on for, up to two hours after
- * the time of the query (before it). An isoline at a time keeps the earliest arrival at a stop only if it is within the
+ * the time of the query (before it). For every connection within the limit that leaves in those two hours, the query
+ * reports it or one that beats it. An isoline at a time keeps the earliest arrival at a stop only if it is within the
  * limit; over a time window, it finds the shorter connection.
  */
 class MaximumTravelDurationTest {
@@ -59,7 +60,7 @@ class MaximumTravelDurationTest {
         builder.addAgency("agency", "Agency", "", ZONE_ID);
         builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), MONDAY.minusDays(14), MONDAY.plusDays(21));
         // too far apart to walk
-        List<String> stops = List.of("A", "B", "C", "D", "E", "F", "G", "H", "I");
+        List<String> stops = List.of("A", "B", "C", "D", "E", "F", "G", "H", "I", "L", "M", "N", "O", "P", "Q");
         for (int i = 0; i < stops.size(); i++) {
             builder.addStop(stops.get(i), stops.get(i), 47.0 + i / 10.0, 8.0);
         }
@@ -79,10 +80,27 @@ class MaximumTravelDurationTest {
             addTrip(builder, "slow-" + time, "F", time.toString(), "G", time.plusMinutes(12).toString());
         }
         addTrip(builder, "late", "F", "09:00", "G", "09:08");
-        // from H to I in 10 minutes at 08:00 and at 11:30, and in 25 minutes at 09:40
+        // from H to I in 10 minutes at 08:00 and at 12:30, and in 25 minutes every hour in between
         addTrip(builder, "before", "H", "08:00", "I", "08:10");
-        addTrip(builder, "between", "H", "09:40", "I", "10:05");
-        addTrip(builder, "after", "H", "11:30", "I", "11:40");
+        for (int hour = 8; hour <= 11; hour++) {
+            addTrip(builder, "hourly-" + hour, "H", LocalTime.of(hour, 40).toString(), "I",
+                    LocalTime.of(hour + 1, 5).toString());
+        }
+        addTrip(builder, "after", "H", "12:30", "I", "12:40");
+        // from L to M in 45 minutes at 11:30, and in 13 minutes at 12:05
+        addTrip(builder, "long", "L", "11:30", "M", "12:15");
+        addTrip(builder, "short", "L", "12:05", "M", "12:18");
+        // from N to O in 65 minutes at 08:00, in 55 at 09:45 and in 30 at 10:05, and then in 65 minutes at 10:55
+        addTrip(builder, "first", "N", "08:00", "O", "09:05");
+        addTrip(builder, "second", "N", "09:45", "O", "10:40");
+        addTrip(builder, "third", "N", "10:05", "O", "10:35");
+        addTrip(builder, "last", "N", "10:55", "O", "12:00");
+        // from P to Q in 12 minutes every two minutes from 07:10, in 10 minutes at 09:05 and in 2 minutes at 09:12
+        for (LocalTime time = LocalTime.of(7, 10); time.isBefore(LocalTime.of(9, 20)); time = time.plusMinutes(2)) {
+            addTrip(builder, "many-" + time, "P", time.toString(), "Q", time.plusMinutes(12).toString());
+        }
+        addTrip(builder, "in-time", "P", "09:05", "Q", "09:15");
+        addTrip(builder, "beyond", "P", "09:12", "Q", "09:14");
         // from J to K in 2 minutes at 08:00, or on foot in about 4 minutes
         builder.addStop("J", "J", 48.5, 8.0);
         builder.addStop("K", "K", 48.503, 8.0);
@@ -209,38 +227,67 @@ class MaximumTravelDurationTest {
     }
 
     @Test
-    void aConnectionWithinTheLimit_isFoundUpToTwoHoursAfterTheTimeOfTheQuery() throws ConnectionRoutingException, StopNotFoundException {
-        // the trip of 09:40 takes too long; the one of 11:30 leaves two hours after 09:30, and more than two after
-        // 09:29
-        List<Connection> connections = connections("H", "I", at(9, 30), TimeType.DEPARTURE, within(15));
+    void theSearchGoesOn_upToTwoHoursAfterTheTimeOfTheQuery() throws ConnectionRoutingException, StopNotFoundException {
+        // the trip of 45 minutes arrives at 12:15, so one within 15 minutes leaves from 12:00 on: two hours after
+        // 10:00, from where the search finds the trip of 12:05, and more than two after 09:59
+        List<Connection> connections = connections("L", "M", at(10, 0), TimeType.DEPARTURE, within(15));
 
-        assertThat(connections).hasSize(1);
-        assertThat(connections.getFirst().getDepartureTime()).isEqualTo(at(11, 30));
-        assertThat(connections("H", "I", at(9, 29), TimeType.DEPARTURE, within(15))).isEmpty();
+        assertThat(connections).extracting(Connection::getDepartureTime).containsExactly(at(12, 5));
+        assertThat(connections("L", "M", at(9, 59), TimeType.DEPARTURE, within(15))).isEmpty();
     }
 
     @Test
-    void aConnectionWithinTheLimit_isFoundUpToTwoHoursBeforeTheTimeOfTheQuery_routingBackward() throws ConnectionRoutingException, StopNotFoundException {
-        // the trip of 09:40 takes too long; the one of 08:00 arrives two hours before 10:10, and more than two before
-        // 10:11
-        List<Connection> connections = connections("H", "I", at(10, 10), TimeType.ARRIVAL, within(15));
+    void noConnectionWithinTheLimitInTheTwoHours_isNone_whileATimeWindowFindsALaterOne() throws ConnectionRoutingException, StopNotFoundException {
+        // from 09:30, the trips of the next two hours take 25 minutes; the trip of 10 minutes leaves at 12:30
+        ConnectionQueryConfig overFourHours = within(15).toBuilder().timeWindowDuration(4 * 60 * 60).build();
 
-        assertThat(connections).hasSize(1);
-        assertThat(connections.getFirst().getArrivalTime()).isEqualTo(at(8, 10));
-        assertThat(connections("H", "I", at(10, 11), TimeType.ARRIVAL, within(15))).isEmpty();
+        assertThat(connections("H", "I", at(9, 30), TimeType.DEPARTURE, within(15))).isEmpty();
+        assertThat(connections("H", "I", at(9, 30), TimeType.DEPARTURE, overFourHours)).extracting(
+                Connection::getDepartureTime).containsExactly(at(12, 30));
     }
 
     @Test
-    void aTimeWindow_searchesFurtherThanAQueryAtATime() throws ConnectionRoutingException, StopNotFoundException {
-        // from 09:29, the trip of 11:30 is beyond the two hours of a query at a time, and in a window of three hours
-        ConnectionQueryConfig config = ConnectionQueryConfig.builder()
-                .timeWindowDuration(3 * 60 * 60)
-                .maximumTravelDuration(15 * 60)
-                .build();
+    void noConnectionWithinTheLimitInTheTwoHours_isNone_whileATimeWindowFindsAnEarlierOne_routingBackward() throws ConnectionRoutingException, StopNotFoundException {
+        // by 11:10, the trips of the two hours before take 25 minutes; the trip of 10 minutes arrives at 08:10
+        ConnectionQueryConfig overFourHours = within(15).toBuilder().timeWindowDuration(4 * 60 * 60).build();
 
-        List<Connection> connections = connections("H", "I", at(9, 29), TimeType.DEPARTURE, config);
+        assertThat(connections("H", "I", at(11, 10), TimeType.ARRIVAL, within(15))).isEmpty();
+        assertThat(connections("H", "I", at(11, 10), TimeType.ARRIVAL, overFourHours)).extracting(
+                Connection::getArrivalTime).containsExactly(at(8, 10));
+    }
+
+    @Test
+    void aConnectionLeavingAfterTheTwoHours_isReportedWhereItBeatsOneLeavingInThem() throws ConnectionRoutingException, StopNotFoundException {
+        // from 08:00 within an hour: the trip of 09:45 leaves in the two hours, and the trip of 10:05 after them
+        // arrives before it, so that a search finds it instead
+        List<Connection> connections = connections("N", "O", at(8, 0), TimeType.DEPARTURE, within(60));
+
         assertThat(connections).hasSize(1);
-        assertThat(connections.getFirst().getDepartureTime()).isEqualTo(at(11, 30));
+        assertThat(connections.getFirst().getDepartureTime()).isEqualTo(at(10, 5));
+        assertThat(connections.getFirst().getArrivalTime()).isEqualTo(at(10, 35));
+    }
+
+    @Test
+    void aConnectionArrivingBeforeTheTwoHours_isReportedWhereItBeatsOneArrivingInThem_routingBackward() throws ConnectionRoutingException, StopNotFoundException {
+        // by 12:38 within an hour: the trip arriving at 10:40 arrives in the two hours, and the trip arriving at 10:35
+        // before them leaves after it
+        List<Connection> connections = connections("N", "O", at(12, 38), TimeType.ARRIVAL, within(60));
+
+        assertThat(connections).hasSize(1);
+        assertThat(connections.getFirst().getDepartureTime()).isEqualTo(at(10, 5));
+        assertThat(connections.getFirst().getArrivalTime()).isEqualTo(at(10, 35));
+    }
+
+    @Test
+    void aConnectionLeavingAfterTheTwoHours_isReportedAfterTheTimeWindowsToo() throws ConnectionRoutingException, StopNotFoundException {
+        // from 07:10 within 10 minutes, the trips of 12 minutes take more searches than are made at a time, so the rest
+        // of the two hours is searched as time windows: they leave out the trip of 09:05, which the trip of 09:12
+        // beats, and that one leaves two minutes after them
+        List<Connection> connections = connections("P", "Q", at(7, 10), TimeType.DEPARTURE, within(10));
+
+        assertThat(connections).hasSize(1);
+        assertThat(connections.getFirst().getDepartureTime()).isEqualTo(at(9, 12));
+        assertThat(connections.getFirst().getArrivalTime()).isEqualTo(at(9, 14));
     }
 
     @Test

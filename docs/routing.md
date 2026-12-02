@@ -243,14 +243,20 @@ The service answers connection and isoline queries between stops and locations, 
       again from that time, as long as a search finds a connection that takes too long, up to two hours after the time
       of the query. Where few connections run, each search skips the time in which none within the limit can leave.
       Where one connection after the other takes a little too long, the searches get on slowly: after ten of them,
-      the service searches the rest of the two hours as time windows. A connection that leaves later than two hours
-      after the time of the query is found with a time window, which searches as far as it reaches.
+      the service searches the rest of the two hours as time windows. So for every connection within the limit that
+      leaves in the two hours after the time of the query, the query reports that connection or one that beats it,
+      which arrives no later with no more rides and may leave after the two hours. It reports none only if none
+      leaves in them; whether one leaves later, a time window tells, which searches as far as it reaches. The two
+      hours count from the time of the query, in the whole seconds the router searches in, and only for the searches
+      that follow the first: the first one reports a connection within the limit whenever it leaves.
     - **Connections over a time window** need no further search: the range query finds the latest departure for every
       arrival in the window.
     - **Isolines without a time window** are filtered only: an isoline reports the earliest arrival at each stop, and
       leaves out a stop whose earliest arrival takes too long, also where a connection that leaves later reaches it
       within the limit. An isoline over a time window reports the shortest travel time among the connections leaving
-      in the window, so it finds that connection.
+      in the window, so it finds that connection: it is the query that tells whether a stop is reached within the
+      limit by any connection of a period. Connections over the same window do not, since they leave out a
+      connection that one leaving after the window beats.
 
 The time window chooses the query of the router:
 
@@ -316,7 +322,7 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 | `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
 | `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.            |
 | `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
-| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it, and searches on for two hours for a shorter connection that leaves later.     |
+| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; how the service applies it depends on the query and its time window, see [the service](#the-service).   |
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                    |
 | `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                     |

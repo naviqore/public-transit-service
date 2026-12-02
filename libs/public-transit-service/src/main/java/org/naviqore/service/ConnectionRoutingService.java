@@ -19,9 +19,12 @@ import java.util.Map;
  *     the shortest travel time to each stop among the connections leaving (arriving) in the window.</li>
  * </ul>
  * A maximum travel duration counts from leaving the origin to reaching the destination. Without a time window, a
- * connection query also finds a connection within it that leaves up to two hours later than one that takes too long
- * (arrives up to two hours earlier), while an isoline keeps the earliest arrival at a stop (the latest departure from
- * it) only if it is within the limit. With a time window, both find the connections within the limit in the window.
+ * connection query is searched on for two hours after its time (before it, for an arrival query) if a connection
+ * takes too long: for every connection within the limit that leaves (arrives) in those two hours, it reports that
+ * connection or one that beats it, so none only if none leaves in them. An isoline without a time window keeps the
+ * earliest arrival at a stop (the latest departure from it) only if it is within the limit, also where a later
+ * connection is. With a time window, the limit applies to the connections and isolines as defined above, and an
+ * isoline tells whether a stop is reached within the limit by any connection leaving (arriving) in the window.
  * <p>
  * See {@code docs/routing.md} for the definitions and how they are routed.
  */
