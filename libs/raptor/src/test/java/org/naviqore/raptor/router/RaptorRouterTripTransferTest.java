@@ -310,8 +310,8 @@ class RaptorRouterTripTransferTest {
      * counted from the reference day, or every day. Walking from P to B takes a minute. The vehicle of Q continues as R
      * at B, and that of R as Y at D, and else a rule of the routes Q and R of the type and duration given applies.
      */
-    private static RaptorAlgorithm vehicleContinuingTwice(Map<String, Set<Integer>> serviceDays,
-                                                         TripTransfer.Type type, int duration) {
+    private static RaptorAlgorithm vehicleContinuingTwice(Map<String, Set<Integer>> serviceDays, TripTransfer.Type type,
+                                                          int duration) {
         RaptorConfig raptorConfig = RaptorConfig.builder()
                 .daysToScan(3)
                 .maskProvider(new ServiceDaysMasker(serviceDays))
