@@ -185,6 +185,30 @@ class MaximumTravelDurationTest {
     }
 
     @Test
+    void aFractionOfASecondInTheTimeOfTheQuery_doesNotEndTheSearch() throws ConnectionRoutingException, StopNotFoundException {
+        // the trip of 06:00 takes a second too long, so the search goes on a second after it leaves: counted from the
+        // whole second of the time of the query, which the router searches from
+        ConnectionQueryConfig config = ConnectionQueryConfig.builder().maximumTravelDuration(16 * 60 - 1).build();
+        for (int nanos : new int[]{0, 500_000_000, 999_999_999}) {
+            List<Connection> connections = connections("A", "B", at(5, 59).plusNanos(nanos), TimeType.DEPARTURE,
+                    config);
+
+            assertThat(connections).extracting(Connection::getDepartureTime).containsExactly(at(6, 6));
+        }
+    }
+
+    @Test
+    void aFractionOfASecondInTheTimeOfTheQuery_doesNotEndTheSearch_routingBackward() throws ConnectionRoutingException, StopNotFoundException {
+        // the trip of 06:24 takes a second too long, so the search goes on a second before it arrives
+        ConnectionQueryConfig config = ConnectionQueryConfig.builder().maximumTravelDuration(16 * 60 - 1).build();
+        for (int nanos : new int[]{0, 500_000_000, 999_999_999}) {
+            List<Connection> connections = connections("A", "B", at(6, 41).plusNanos(nanos), TimeType.ARRIVAL, config);
+
+            assertThat(connections).extracting(Connection::getDepartureTime).containsExactly(at(6, 23));
+        }
+    }
+
+    @Test
     void aConnectionWithinTheLimit_isFoundUpToTwoHoursAfterTheTimeOfTheQuery() throws ConnectionRoutingException, StopNotFoundException {
         // the trip of 09:40 takes too long; the one of 11:30 leaves two hours after 09:30, and more than two after
         // 09:29

@@ -11,6 +11,7 @@ import org.naviqore.service.exception.ConnectionRoutingException;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -246,10 +247,10 @@ abstract class ConnectionQueryTemplate<S, T> {
             if (withinLimitFrom == null || queryConfig.getTimeWindowDuration() > 0) {
                 break;
             }
-            // in whole seconds, as the router searches, and no further than a connection within the limit may leave
-            Duration untilWithinLimit = forward ? Duration.between(time, withinLimitFrom) : Duration.between(
-                    withinLimitFrom, time);
-            long nextSearchShift = untilWithinLimit.toSeconds();
+            // between the whole seconds of the two times, which the router searches from: a fraction of a second of
+            // the time of the query would else bring the next search to the second of this one
+            long secondsFromQuery = withinLimitFrom.toEpochSecond() - time.toEpochSecond();
+            long nextSearchShift = forward ? secondsFromQuery : -secondsFromQuery;
             if (nextSearchShift <= searchShift || nextSearchShift > MAXIMUM_SEARCH_SHIFT) {
                 break;
             }
@@ -288,6 +289,8 @@ abstract class ConnectionQueryTemplate<S, T> {
                                        long searchShift, List<Connection> found,
                                        long fewestRides) throws ConnectionRoutingException {
         boolean forward = timeType == TimeType.DEPARTURE;
+        // the router searches from the whole second of a time
+        OffsetDateTime timeInSeconds = time.truncatedTo(ChronoUnit.SECONDS);
         // as long as the limit at first, and a second at least, so that the search gets on
         long timeWindow = Math.max(1, queryConfig.getMaximumTravelDuration());
         while (searchShift <= MAXIMUM_SEARCH_SHIFT) {
@@ -312,7 +315,7 @@ abstract class ConnectionQueryTemplate<S, T> {
             }
 
             searchShift += timeWindow;
-            OffsetDateTime searchedTo = time.plusSeconds(forward ? searchShift - 1 : 1 - searchShift);
+            OffsetDateTime searchedTo = timeInSeconds.plusSeconds(forward ? searchShift - 1 : 1 - searchShift);
             if (isSettled(found, fewestRides, searchedTo, forward)) {
                 return;
             }
