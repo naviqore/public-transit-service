@@ -180,6 +180,21 @@ class RouteScanner {
     }
 
     /**
+     * Whether the vehicle of a known trip continues as another trip that a trip transfer links it to, as GTFS links
+     * trips: as the trip of the same service day, or as that of the next service day if it leaves earlier in the day
+     * than the vehicle arrives. The trip of another day is another vehicle, however soon it leaves, so the next rule
+     * applies to it, see {@link #rule}.
+     *
+     * @param time      the time the known trip reaches (routing backward: leaves) its stop.
+     * @param tripTime  the time the other trip leaves (routing backward: reaches) its stop.
+     * @param daysApart the days to scan from the day of the known trip to the day of the other trip, in the direction
+     *                  of the search.
+     */
+    private static boolean isSameVehicle(int time, int tripTime, int daysApart) {
+        return daysApart == 0 || (daysApart == 1 && Math.abs(tripTime - time) < SECONDS_IN_DAY);
+    }
+
+    /**
      * Limits how long after the start of a journey, a source stop at its source time or a stop walked to from it, its
      * first trip may leave (routing backward: how long before the end its last trip may arrive). A pass of a range
      * query takes only trips leaving in the time window, the rest of which this is. Each start of a journey at a stop
@@ -906,7 +921,9 @@ class RouteScanner {
      * stop earlier, and no trip transfer takes it longer by more than that, or lets only the other trip change. The two
      * trips change alike but for the trip transfers that name one of them with a trip of the other route, which are
      * compared pair by pair; a trip with a trip transfer for all its changes is not compared, nor are trips of
-     * different days, on which a vehicle continues as other trips.
+     * different days, on which a vehicle continues as other trips. Where a vehicle continues, it does so as the trips
+     * of one service day alone (see {@link #isSameVehicle}), so the trips change alike by the next rules too, by which
+     * they change to the trips of the other days.
      *
      * @param position the position of the other trip on the route.
      * @param time     the time the other trip reaches (routing backward: leaves) the stop of the group.
@@ -920,6 +937,21 @@ class RouteScanner {
             return false;
         }
         int timeAhead = timeDirection * (time - found.time());
+        if (!changesAsPairsOf(group, found, position, timeAhead, continues, inSeat)) {
+            return false;
+        }
+        return !continues || !group.inSeat || changesAsPairsOf(group, found, position, timeAhead, false, inSeat);
+    }
+
+    /**
+     * Whether the trip of a boarding found changes to each trip that a trip transfer names with it or with another trip
+     * of its route, as the other trip does, see {@link #coversChangesOf}.
+     *
+     * @param position  the position of the other trip on the route.
+     * @param timeAhead the time the trip of the boarding reaches the stop ahead of the other trip.
+     */
+    private boolean changesAsPairsOf(TripTransfers.Group group, FoundBoarding found, int position, int timeAhead,
+                                     boolean continues, boolean inSeat) {
         return changesAsPairsOf(group, position, found.position(), position, timeAhead, continues,
                 inSeat) && changesAsPairsOf(group, found.position(), found.position(), position, timeAhead, continues,
                 inSeat);
@@ -985,8 +1017,9 @@ class RouteScanner {
 
     /**
      * Gets the rule of a group of trip transfers for a known trip and another trip, by their positions on their routes:
-     * staying on board only where the vehicle continues (see {@link #continuesAt}), else the next rule that applies,
-     * and as the stops allow where that is to stay on board too.
+     * staying on board only where the vehicle continues as the other trip (see {@link #continuesAt} and
+     * {@link #isSameVehicle}), else the next rule that applies, and as the stops allow where that is to stay on board
+     * too.
      */
     private int rule(TripTransfers.Group group, int knownPosition, int position, boolean continues) {
         int rule = forward ? group.rule(knownPosition, position, continues) : group.rule(position, knownPosition,
@@ -1015,7 +1048,8 @@ class RouteScanner {
         QueryState.Label previousLabel = new QueryState.Label(found.entryTime(), found.time(),
                 QueryState.LabelType.ROUTE, routeIdx, found.position(), arrivalIdx, labelBefore(activeTrip, found));
         if (!group.isAtOneStop()) {
-            int rule = rule(group, found.position(), target.tripOffset(), continues);
+            boolean sameVehicle = isSameVehicle(found.time(), target.entryTime(), target.dayIndex() - found.dayIndex());
+            int rule = rule(group, found.position(), target.tripOffset(), continues && sameVehicle);
             QueryState.LabelType type = rule == TripTransfers.IN_SEAT ? QueryState.LabelType.IN_SEAT : QueryState.LabelType.TRANSFER;
             previousLabel = new QueryState.Label(found.time(), found.time() + timeDirection * target.transferTime(),
                     type, QueryState.NO_INDEX, QueryState.NO_INDEX, forward ? group.toStopIdx : group.fromStopIdx,
@@ -1042,7 +1076,9 @@ class RouteScanner {
         }
 
         TripTransfers.Group group = byRule.group();
-        int rule = rule(group, byRule.knownPosition(), found.position(), byRule.continues());
+        boolean sameVehicle = isSameVehicle(byRule.knownTime(), found.entryTime(),
+                found.dayIndex() - byRule.knownDayIndex());
+        int rule = rule(group, byRule.knownPosition(), found.position(), byRule.continues() && sameVehicle);
         QueryState.LabelType type = rule == TripTransfers.IN_SEAT ? QueryState.LabelType.IN_SEAT : QueryState.LabelType.TRANSFER;
         int time = byRule.knownTime() + timeDirection * transferTime(group, rule);
         return new QueryState.Label(byRule.knownTime(), time, type, QueryState.NO_INDEX, QueryState.NO_INDEX,
@@ -1206,9 +1242,8 @@ class RouteScanner {
     /**
      * Gets the time a group of trip transfers takes to change from a known trip to another trip, or
      * {@link #NOT_POSSIBLE} if the rule of the pair refuses the change or the other trip leaves (arrives, routing
-     * backward) too early (late) for it. A vehicle continues as the trip of the same service day, or as that of the
-     * next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the trip of
-     * another day is another vehicle, however soon it leaves.
+     * backward) too early (late) for it. Only a trip the vehicle continues as is stayed on board of, see
+     * {@link #isSameVehicle}: a trip of another day is changed to by the next rule.
      *
      * @param knownPosition the position of the known trip on its route.
      * @param time          the time the known trip reaches (routing backward: leaves) its stop.
@@ -1221,12 +1256,8 @@ class RouteScanner {
      */
     private int changeTime(TripTransfers.Group group, int knownPosition, int time, int position, int tripTime,
                            int daysApart, boolean continues, boolean inSeat) {
-        int rule = rule(group, knownPosition, position, continues);
+        int rule = rule(group, knownPosition, position, continues && isSameVehicle(time, tripTime, daysApart));
         if (inSeat && rule != TripTransfers.IN_SEAT) {
-            return NOT_POSSIBLE;
-        }
-        boolean nextDayEarlier = daysApart == 1 && Math.abs(tripTime - time) < SECONDS_IN_DAY;
-        if (rule == TripTransfers.IN_SEAT && daysApart != 0 && !nextDayEarlier) {
             return NOT_POSSIBLE;
         }
         int transferTime = transferTime(group, rule);
@@ -1703,10 +1734,13 @@ class RouteScanner {
 
         /**
          * Whether another boarding is along the same group of trip transfers from the same trip by the same rules, at
-         * any time: a trip that calls at the stop twice changes by other rules where the vehicle continues.
+         * any time: a trip that calls at the stop twice changes by other rules where the vehicle continues, and so does
+         * the trip of another day, as the vehicle continues as the trips of one service day alone, see
+         * {@link #isSameVehicle}.
          */
         boolean changesLike(BoardingByRule other) {
-            return group == other.group && knownPosition == other.knownPosition && continues == other.continues && inSeat == other.inSeat;
+            boolean daysAlike = knownDayIndex == other.knownDayIndex || !continues || !group.inSeat;
+            return group == other.group && knownPosition == other.knownPosition && continues == other.continues && inSeat == other.inSeat && daysAlike;
         }
     }
 

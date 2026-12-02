@@ -148,10 +148,10 @@ to change or walk from, and the departing trip is boarded there only by staying 
 leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
 the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
 the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
-of another day is another vehicle, however soon it leaves. The vehicle continues from the last call of the
-arriving trip at the stop as the departing trip from its first call there, as trips are linked from the last stop of
-one to the first stop of the next; at the other calls of a route that calls at the stop twice, the next most specific
-rule applies.
+of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The vehicle
+continues from the last call of the arriving trip at the stop as the departing trip from its first call there, as trips
+are linked from the last stop of one to the first stop of the next; at the other calls of a route that calls at the stop
+twice, the next most specific rule applies too.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
@@ -175,9 +175,10 @@ the trips of such rules apart:
   options of the query alone, so a range query finds it once and keeps it for its passes.
 - **Which boardings are kept.** A trip boarded at a stop may change to every later trip of its route, a trip boarded
   by a rule only to those the rule allows. So an earlier trip is only as good as a later one if it may change to every
-  trip the later one may: if it was boarded at a stop, or by the same rule from the same trip at the same stop. Else
-  the scan of the route rides both on, whether boarded by rule or at a stop, and finds the changes of each. A query of
-  one pass boards no trip by rule where the labels at the stop already board it or an earlier one.
+  trip the later one may: if it was boarded at a stop, or by the same rule from the same trip at the same stop, of the
+  same day where the rules let the rider stay on board, as a vehicle continues as the trips of one day alone. Else the
+  scan of the route rides both on, whether boarded by rule or at a stop, and finds the changes of each. A query of one
+  pass boards no trip by rule where the labels at the stop already board it or an earlier one.
 - **When a search ends.** A boarding by rule runs the next round, also if the arrival it follows improved no stop. A
   pass makes each boarding by rule once: the same trip, boarded at the same stop by the same rule from the same trip
   at the same time. Made again in a later round, it would only ride the same trip with more transfers. So a search
