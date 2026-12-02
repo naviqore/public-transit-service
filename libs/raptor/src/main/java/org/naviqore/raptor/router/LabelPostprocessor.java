@@ -44,7 +44,8 @@ class LabelPostprocessor {
      * @param raptorData        the current raptor instance for access to the data structures.
      * @param timeType          the time type (arrival or departure).
      * @param referenceDate     the date whose UTC midnight the times of the query count from.
-     * @param defaultZoneId     the time zone of a walk with no ride before or after it: the offset of the query's time.
+     * @param defaultZoneId     the time zone of a walk with no ride before or after it: the offset of the query's
+     *                          time.
      * @param sourceStopIndices the indices of the source stops of the query.
      * @param sourceTimes       the times at the source stops, the start of the time window of a range query.
      * @param timeWindow        the time window of a range query in seconds, 0 for a query at the source times.
