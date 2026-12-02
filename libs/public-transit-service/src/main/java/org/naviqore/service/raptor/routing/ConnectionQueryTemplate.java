@@ -29,8 +29,10 @@ abstract class ConnectionQueryTemplate<S, T> {
     // the cycles of a regular timetable, at a price that a query pays unasked, since a limit that no connection meets
     // takes all of it. A time window searches as far as the query asks for.
     private static final long MAXIMUM_SEARCH_SHIFT = Duration.ofHours(2).toSeconds();
-    // how many times it is searched at a time before the rest is searched as time windows, see process()
-    private static final int MAXIMUM_SEARCHES = 10;
+    // how many times it is searched at a time before the rest is searched as time windows, see process(): enough to
+    // get through the two hours where a connection takes too long every few minutes, as from a main station, where a
+    // time window takes most
+    private static final int MAXIMUM_SEARCHES = 20;
 
     protected final OffsetDateTime time;
     protected final TimeType timeType;

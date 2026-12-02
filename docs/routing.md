@@ -242,8 +242,8 @@ The service answers connection and isoline queries between stops and locations, 
       than the one that takes too long, so it leaves no earlier than that arrival less the limit: the service searches
       again from that time, as long as a search finds a connection that takes too long, up to two hours after the time
       of the query. Where few connections run, each search skips the time in which none within the limit can leave.
-      Where one connection after the other takes a little too long, the searches get on slowly: after ten of them,
-      the service searches the rest of the two hours as time windows. So for every connection within the limit that
+      Where one connection after the other takes a little too long, the searches get on slowly: after twenty of
+      them, the service searches the rest of the two hours as time windows. So for every connection within the limit that
       leaves in the two hours after the time of the query, the query reports that connection or one that beats it,
       which arrives no later with no more rides and may leave after the two hours. It reports none only if none
       leaves in them; whether one leaves later, a time window tells, which searches as far as it reaches. The two
