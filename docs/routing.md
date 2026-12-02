@@ -230,7 +230,12 @@ The service answers connection and isoline queries between stops and locations, 
 - **Direction.** An arrival query swaps the origin and the destination, so that the router searches backward from the
   destination.
 - **Maximum travel duration** of whole connections, first and last mile included. The service filters the connections
-  by it rather than pass it to the router, which measures it from the time at the source stops, waiting included.
+  by it rather than pass it to the router, which measures it from the time at the source stops, waiting included. A
+  query without a time window finds the earliest arrival for each number of rides, so a connection that takes too long
+  hides a shorter one that leaves later. One within the limit arrives no earlier than the one that takes too long, so
+  it leaves no earlier than that arrival less the limit: the service searches again from that time, as long as a
+  search finds a connection that takes too long, ten times at most and no later than a day after the time of the
+  query. A time window needs no further search, and isolines are filtered only.
 
 The time window chooses the query of the router:
 
@@ -296,7 +301,7 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 | `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
 | `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.            |
 | `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
-| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it.                                                                               |
+| `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; the service filters by it and searches on for a shorter connection that leaves later.                    |
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                    |
 | `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                     |

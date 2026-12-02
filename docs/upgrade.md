@@ -115,6 +115,11 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
   is a ride of its own. A trip is boarded only where it picks up passengers and left only where it sets them down.
   Staying on board needs neither, and a connection shows it as the next ride without a walk, also where the vehicle
   continues from another stop.
+- **Maximum travel duration.** A connection query without a time window also reports a connection within the limit
+  that leaves later than one that takes too long; in 4.x the one that takes too long hid it, and the query could find
+  no connection.
+- **Minimum transfer duration.** Where it is longer than the same stop transfer time of a stop, a trip is still boarded
+  right after a walk to the stop; in 4.x an earlier arrival on a trip there hid the walk.
 - **Walks** between stops take the time the feed gives for their direction, also when the router searches backward.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
 - **Nearest stops** come nearest first, so that `limit` takes the nearest stops, not any within the radius. A
