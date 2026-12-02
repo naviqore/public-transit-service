@@ -248,13 +248,13 @@ The service answers connection and isoline queries between stops and locations, 
       than the one that takes too long, so it leaves no earlier than that arrival less the limit: the service searches
       again from that time, as long as a search finds a connection that takes too long, up to two hours after the time
       of the query. Where few connections run, each search skips the time in which none within the limit can leave.
-      Where one connection after the other takes a little too long, the searches get on slowly: after twenty of
-      them, the service searches the rest of the two hours as time windows. So for every connection within the limit that
-      leaves in the two hours after the time of the query, the query reports that connection or one that beats it,
-      which arrives no later with no more rides and may leave after the two hours. It reports none only if none
-      leaves in them; whether one leaves later, a time window tells, which searches as far as it reaches. The two
-      hours count from the time of the query, in the whole seconds the router searches in, and only for the searches
-      that follow the first: the first one reports a connection within the limit whenever it leaves.
+      Where one connection after the other takes a little too long, the searches get on slowly: after twenty of them,
+      the service searches the rest of the two hours as time windows. So for every connection within the limit that
+      leaves in the two hours after the time of the query, the query reports that connection or one that beats it, which
+      arrives no later with no more rides and may leave after the two hours. It reports none only if none leaves in
+      them; whether one leaves later, a time window tells, which searches as far as it reaches. The two hours count from
+      the time of the query, in the whole seconds the router searches in, and only for the searches that follow the
+      first: the first one reports a connection within the limit whenever it leaves.
     - **Connections over a time window** need no further search: the range query finds the latest departure for every
       arrival in the window.
     - **Isolines without a time window** are filtered only: an isoline reports the earliest arrival at each stop, and
@@ -322,19 +322,19 @@ option has the same name in each, with `maximum` and `minimum` spelled out in Ja
 whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeatures` is `supportsMaxWalkDuration` of
 `GET /routing`.
 
-| Service                   | Router                    | REST                   | Meaning                                                                                                                                                        |
-|---------------------------|---------------------------|------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `timeWindowDuration`      | the range queries         | `timeWindowDuration`   | Time window in seconds; 0 for none. The application refuses one longer than `naviqore.routing.time-window-duration-maximum`.                                   |
-| `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                             |
-| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.            |
-| `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                        |
+| Service                   | Router                    | REST                   | Meaning                                                                                                                                                       |
+|---------------------------|---------------------------|------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `timeWindowDuration`      | the range queries         | `timeWindowDuration`   | Time window in seconds; 0 for none. The application refuses one longer than `naviqore.routing.time-window-duration-maximum`.                                  |
+| `maximumWalkDuration`     | `maximumWalkDuration`     | `maxWalkDuration`      | Longest walk in seconds, between stops and to and from a location.                                                                                            |
+| `minimumTransferDuration` | `minimumTransferDuration` | `minTransferDuration`  | Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer, e.g. to change platforms at ease.           |
+| `maximumTransfers`        | `maximumTransfers`        | `maxTransfers`         | Most transfers, so most rides less one.                                                                                                                       |
 | `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; how the service applies it depends on the query and its time window, see [the service](#the-service).   |
-| `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                           |
-| `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                    |
-| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                     |
-| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only.  |
-| –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                  |
-| –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                 |
+| `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                          |
+| `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                   |
+| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                    |
+| –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only. |
+| –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                 |
+| –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                |
 
 ### Router and service
 

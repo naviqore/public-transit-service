@@ -134,8 +134,8 @@ class FirstAndLastMileTest {
         OffsetDateTime time = timeType == TimeType.DEPARTURE ? tripDeparture.minusMinutes(10) : tripArrival;
 
         // the stops around X take its place, and so those around B take the place of B, where the trip arrives
-        List<Connection> connections = service.getConnections(service.getStopById("X"), service.getStopById("B"),
-                time, timeType, ConnectionQueryConfig.defaults());
+        List<Connection> connections = service.getConnections(service.getStopById("X"), service.getStopById("B"), time,
+                timeType, ConnectionQueryConfig.defaults());
 
         int walk = WALK + ServiceConfig.DEFAULT_TRANSFER_DURATION_ACCESS_EGRESS;
         assertThat(connections).hasSize(1);
@@ -157,8 +157,8 @@ class FirstAndLastMileTest {
         OffsetDateTime time = timeType == TimeType.DEPARTURE ? tripDeparture : tripArrival.plusSeconds(walk);
 
         // the stops around Y take its place, and so those around A take the place of A, where the trip leaves
-        List<Connection> connections = service.getConnections(service.getStopById("A"), service.getStopById("Y"),
-                time, timeType, ConnectionQueryConfig.defaults());
+        List<Connection> connections = service.getConnections(service.getStopById("A"), service.getStopById("Y"), time,
+                timeType, ConnectionQueryConfig.defaults());
 
         assertThat(connections).hasSize(1);
         Connection connection = connections.getFirst();

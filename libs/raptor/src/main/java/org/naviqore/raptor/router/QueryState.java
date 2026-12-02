@@ -56,9 +56,6 @@ final class QueryState {
     // arrivals on a trip
     private final List<int[]> bestTimes = new ArrayList<>();
     private final List<int[]> bestTripTimes = new ArrayList<>();
-    // those of the current round, at hand: every stop a route passes and every walk reads them
-    private int[] roundBestTimes;
-    private int[] roundBestTripTimes;
     // with best times per round: per round, the stops whose best times changed since the next round took them over
     private final List<BitSet> changedStopsPerRound = new ArrayList<>();
     // the stops whose best arrival on a trip the current round improved, to walk on from
@@ -66,6 +63,10 @@ final class QueryState {
     private final List<List<Label>> startLabels = new ArrayList<>();
     private final List<int[]> bestTimesAfterStarts = new ArrayList<>();
     private final BitSet repeatedStartWalks = new BitSet();
+    // the best times of the current round, comparable for boarding and of arrivals on a trip, at hand: every stop a
+    // route passes and every walk reads them
+    private int[] roundBestTimes;
+    private int[] roundBestTripTimes;
     // under a limit of the first trip, the stops a journey starts at, each with a number: by stop that number, by
     // number the labels that start a journey there in the current pass, and by number and round the best time of the
     // arrivals that start none, comparable for boarding

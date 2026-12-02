@@ -328,8 +328,8 @@ abstract class ConnectionQueryTemplate<S, T> {
 
     /**
      * Assembles the connections of the router that are within the maximum travel duration and adds them to those found:
-     * in the order of their times at the target of the search, and only if none found before beats a connection
-     * already at the stop it ends at.
+     * in the order of their times at the target of the search, and only if none found before beats a connection already
+     * at the stop it ends at.
      */
     private void addWithinLimit(List<org.naviqore.raptor.Connection> connections, List<Connection> found) {
         boolean forward = timeType == TimeType.DEPARTURE;

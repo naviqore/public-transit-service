@@ -297,8 +297,8 @@ class MaximumTravelDurationTest {
 
         assertThat(connections("A", "B", at(6, 0), TimeType.DEPARTURE, atATime)).isEmpty();
         assertThat(connections("A", "B", at(6, 0), TimeType.DEPARTURE, overATimeWindow)).isEmpty();
-        assertThat(service.getIsolines(service.getStopById("A"), at(6, 0), TimeType.DEPARTURE,
-                overATimeWindow)).isEmpty();
+        assertThat(
+                service.getIsolines(service.getStopById("A"), at(6, 0), TimeType.DEPARTURE, overATimeWindow)).isEmpty();
     }
 
     @Test
