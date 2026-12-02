@@ -4,6 +4,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.ZoneId;
+import java.time.zone.ZoneOffsetTransitionRule;
 import java.util.*;
 
 /**
@@ -115,14 +116,23 @@ class RouteBuilder {
      * earlier day (routing backward, of trips arriving together the one of the later day). So a trip of a later day is
      * either before the trip at every stop, or at none.
      * <p>
+     * A later service day is not always whole days later: the router gives the stop times of a day their true time, so
+     * the day of a change of time begins as much less or more than a day after the one before as the clocks are set by,
+     * see {@link #dayLengths}. The order has to hold for each of these distances, or the trips are out of order in the
+     * night of a change.
+     * <p>
      * The trips of the container are in their order, on a later day too: those before the trip at every stop come
      * first, and the first one that is not must be before it at none, as must then the trips after it.
      *
      * @param stopTimes    the stop times of the trip, which no trip of the container is after on the same day.
      * @param earlierTrips the stop times of the trips of the container, in their order.
+     * @param dayLengths   the seconds a service day of the zone can begin after the one before, in ascending order.
      */
-    private static boolean keepsOrderOverDays(StopTime[] stopTimes, Collection<StopTime[]> earlierTrips) {
-        for (int shift = SECONDS_IN_DAY; ; shift += SECONDS_IN_DAY) {
+    private static boolean keepsOrderOverDays(StopTime[] stopTimes, Collection<StopTime[]> earlierTrips,
+                                              int[] dayLengths) {
+        // later by a day of each length, then by whole days more: the distances of two service days in ascending order
+        for (int i = 0; ; i++) {
+            int shift = dayLengths[i % dayLengths.length] + i / dayLengths.length * SECONDS_IN_DAY;
             boolean anyBefore = false;
             for (StopTime[] earlierStopTimes : earlierTrips) {
                 if (!isBeforeAtEveryStop(earlierStopTimes, shift, stopTimes)) {
@@ -134,11 +144,27 @@ class RouteBuilder {
                 anyBefore = true;
             }
 
-            // no trip is before the trip after still more days
+            // no trip is before the trip a longer time later
             if (!anyBefore) {
                 return true;
             }
         }
+    }
+
+    /**
+     * Gets the seconds a service day of a zone can begin after the one before, in ascending order: a day, and a day
+     * less or more the amount of each change of time in the rules of the zone. GTFS counts the times of a service day
+     * from twelve hours before its noon, so in Zurich the day daylight saving time starts begins 23 hours after the day
+     * before, and the day it ends 25 hours. A zone without changes of time has days of 24 hours only.
+     */
+    private static int[] dayLengths(ZoneId zoneId) {
+        SortedSet<Integer> dayLengths = new TreeSet<>(List.of(SECONDS_IN_DAY));
+        for (ZoneOffsetTransitionRule rule : zoneId.getRules().getTransitionRules()) {
+            int secondsSetBack = rule.getOffsetBefore().getTotalSeconds() - rule.getOffsetAfter().getTotalSeconds();
+            dayLengths.add(SECONDS_IN_DAY + secondsSetBack);
+        }
+
+        return dayLengths.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /**
@@ -248,6 +274,7 @@ class RouteBuilder {
 
         // populate the trips of each container in the same order as sortedEntries, LinkedHashMap stores insertion order
         byte[] allAccess = allAccess(stopSequence.size());
+        int[] dayLengths = dayLengths(zoneId);
         List<byte[]> containerAccess = new ArrayList<>();
         List<LinkedHashMap<String, StopTime[]>> containerTrips = new ArrayList<>();
         for (Map.Entry<String, StopTime[]> entry : sortedEntries) {
@@ -255,8 +282,9 @@ class RouteBuilder {
             LinkedHashMap<String, StopTime[]> sortedTrips = null;
             for (int i = 0; i < containerTrips.size(); i++) {
                 LinkedHashMap<String, StopTime[]> candidate = containerTrips.get(i);
-                if (Arrays.equals(access, containerAccess.get(i)) && !overtakes(entry.getValue(),
-                        candidate.lastEntry().getValue()) && keepsOrderOverDays(entry.getValue(), candidate.values())) {
+                boolean sameAccess = Arrays.equals(access, containerAccess.get(i));
+                boolean inOrder = sameAccess && !overtakes(entry.getValue(), candidate.lastEntry().getValue());
+                if (inOrder && keepsOrderOverDays(entry.getValue(), candidate.values(), dayLengths)) {
                     sortedTrips = candidate;
                     break;
                 }

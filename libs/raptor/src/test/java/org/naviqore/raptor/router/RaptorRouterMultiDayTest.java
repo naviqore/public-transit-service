@@ -447,6 +447,26 @@ public class RaptorRouterMultiDayTest {
             assertEquals(NEXT_DAY.plusMinutes(25).toInstant(), connections.getFirst().getArrivalTime().toInstant());
         }
 
+        /**
+         * Asserts that the trip of the day is taken from B to D, leaving at a time or later as well as arriving by a
+         * time.
+         *
+         * @param departure when the trip of the day leaves B.
+         */
+        private static void assertRidesTheTripOfTheDay(RaptorAlgorithm raptor, OffsetDateTime earliestDeparture,
+                                                       OffsetDateTime latestArrival, OffsetDateTime departure) {
+            List<Connection> departing = RaptorRouterTestHelpers.routeEarliestArrival(raptor, STOP_B, STOP_D,
+                    earliestDeparture);
+            List<Connection> arriving = RaptorRouterTestHelpers.routeLatestDeparture(raptor, STOP_B, STOP_D,
+                    latestArrival);
+
+            for (List<Connection> connections : List.of(departing, arriving)) {
+                assertEquals(1, connections.size());
+                assertEquals("day", connections.getFirst().getRouteLegs().getFirst().getTripId());
+                assertEquals(departure.toInstant(), connections.getFirst().getDepartureTime().toInstant());
+            }
+        }
+
         @Test
         void findFasterOfTripsOfTwoServiceDaysDepartingTogether() {
             // both leave B at 00:10; the trip of the day reaches D at 00:15, in time to change, the other at 00:20
@@ -471,6 +491,27 @@ public class RaptorRouterMultiDayTest {
             assertEquals(1, connections.size());
             assertEquals("day-before", connections.getFirst().getRouteLegs().getFirst().getTripId());
             assertEquals(NEXT_DAY.plusMinutes(8).toInstant(), connections.getFirst().getDepartureTime().toInstant());
+        }
+
+        @Test
+        void findTripOfTheDayOvertakingTheTripOfTheDayBeforeAsDaylightSavingTimeStarts() {
+            // the day begins 23 hours after the day before: its trip leaves B at 03:05 and reaches D at 03:15, the trip
+            // of the day before leaves at 26:00, which is 03:00 on the clocks set forward, and reaches D at 03:30
+            RaptorAlgorithm raptor = build(new int[]{120, 150}, new int[]{185, 195});
+
+            OffsetDateTime time = OffsetDateTime.parse("2026-03-29T03:00+02:00");
+            assertRidesTheTripOfTheDay(raptor, time, time.plusMinutes(30), time.plusMinutes(5));
+        }
+
+        @Test
+        void findTripOfTheDayOvertakingTheTripOfTheDayBeforeAsDaylightSavingTimeEnds() {
+            // the day begins 25 hours after the day before, at 01:00 on the clocks not yet set back: its trip leaves B
+            // at 00:30, which is 01:30 on them, and reaches D at 01:40, the trip of the day before leaves at 25:00,
+            // which is 01:00, and reaches D at 02:30
+            RaptorAlgorithm raptor = build(new int[]{60, 150}, new int[]{30, 40});
+
+            OffsetDateTime time = OffsetDateTime.parse("2026-10-25T01:00+02:00");
+            assertRidesTheTripOfTheDay(raptor, time, time.plusMinutes(90), time.plusMinutes(30));
         }
     }
 
