@@ -267,14 +267,22 @@ public class GtfsScheduleReader {
         private long lines;
 
         /**
-         * Adds the values of the next block. A record commons-csv could not parse fails after the records before it, as
-         * in a file parsed in one piece; commons-csv counts the lines and characters of a block from the start of the
-         * block, so the failure in a block after the first line of the file names the line the block starts at.
+         * Adds the values of the next block. A value that does not follow the format of its field fails with the number
+         * of its record in the file, counted from the first record after the header, whatever the block it is in. A
+         * record commons-csv could not parse fails after the records before it, as in a file parsed in one piece;
+         * commons-csv counts the lines and characters of a block from the start of the block, so the failure in a block
+         * after the first line of the file names the line the block starts at.
          */
         void add(ReadBlock block) {
+            long number = records;
             for (ParsedRecord record : block.records()) {
-                if (!recordParser.add(record)) {
-                    skipped++;
+                number++;
+                try {
+                    if (!recordParser.add(record)) {
+                        skipped++;
+                    }
+                } catch (InvalidFieldException e) {
+                    throw new GtfsFormatException(fileType.getFileName(), number, e);
                 }
             }
             records += block.records().size();

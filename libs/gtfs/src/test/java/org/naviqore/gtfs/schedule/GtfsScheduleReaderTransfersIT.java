@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The transfers of transfers.txt: a row applies to all trips between its stops, or to the routes or trips it names, and
@@ -149,11 +150,9 @@ class GtfsScheduleReaderTransfersIT {
             "EMSI,STAGECOACH,AB,,CITY1,,2,300   | Trip CITY1 does not belong to route AB",
             // a trip that does not call at the stop of its side: STBA leaves STAGECOACH for BEATTY_AIRPORT
             "EMSI,STAGECOACH,,,STBA,CITY1,2,300 | Trip STBA does not call at stop EMSI",
-            // a type that does not exist, and a minimum time without its time, negative or not a number
-            "EMSI,STAGECOACH,,,,,6,             | No transfer type with code 6",
+            // a minimum time without its time, or negative
             "EMSI,STAGECOACH,,,CITY1,STBA,2,    | Minimal transfer time is not present",
             "EMSI,STAGECOACH,,,,,2,-60          | Minimal transfer time -60 is negative",
-            "EMSI,STAGECOACH,,,,,2,soon         | For input string: \"soon\"",
             // trips staying on board that are not named, and no stop for trips that do not stay on board
             "EMSI,STAGECOACH,,,,,4,             | does not name both trips",
             "EMSI,,,,,,0,                       | does not name both stops",
@@ -168,6 +167,21 @@ class GtfsScheduleReaderTransfersIT {
         assertThat(reading.warnings()).satisfiesExactly(
                 warning -> assertThat(warning).startsWith("Skipping invalid transfer [").contains(reason),
                 warning -> assertThat(warning).isEqualTo("Skipped 1 of 2 records of transfers.txt"));
+    }
+
+    /**
+     * A value that does not follow the format of its field fails the reading of the feed instead of skipping the row.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EMSI,STAGECOACH,,,,,6,     | Invalid transfer_type '6' in record 1 of transfers.txt (from_stop_id=EMSI, " + "to_stop_id=STAGECOACH): No transfer type with code 6 found",
+            "EMSI,STAGECOACH,,,,,2.0,   | Invalid transfer_type '2.0' in record 1 of transfers.txt (from_stop_id=EMSI, " + "to_stop_id=STAGECOACH): For input string: \"2.0\"",
+            "EMSI,STAGECOACH,,,,,2,soon | Invalid min_transfer_time 'soon' in record 1 of transfers.txt " + "(from_stop_id=EMSI, to_stop_id=STAGECOACH): For input string: \"soon\""})
+    void anInvalidValue_failsTheReading(String row, String message, @TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        Files.writeString(directory.resolve("transfers.txt"), HEADER + row + "\nEMSI,STAGECOACH,,,,,2,420\n");
+
+        assertThatThrownBy(() -> read(directory)).isInstanceOf(GtfsFormatException.class).hasMessage(message);
     }
 
     @Test

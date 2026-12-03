@@ -306,10 +306,16 @@ The query's minimum transfer duration applies to all but staying on board. A tri
 is not 1 and left where its `drop_off_type` is not 1: a pickup or drop-off arranged by phone or with the driver is
 possible. Staying on board needs neither.
 
-The GTFS reader skips a row of `transfers.txt` it cannot apply with a warning, as it skips invalid rows of the other
+The GTFS reader skips a row of `transfers.txt` it cannot apply with a warning, as it skips such rows of the other
 files, and logs how many it skipped: a row that is invalid as GTFS defines it, such as one of the in-seat types at a
 station (`location_type` 1) or one at a boarding area, and a row that names a call the schedule does not have, such as
 a trip at a stop whose stop time has no times and is skipped. The other rows still apply.
+
+A value that does not follow the format GTFS specifies for its field fails the reading of the feed instead, in every
+file: a code written as a decimal such as `1.0`, a code GTFS does not define, or a date, time or number that is not
+one. The `GtfsFormatException` names the file, the number of the record counted from the first after the header, the
+fields that identify it, and the field and its value, such as
+`Invalid location_type '1.0' in record 205 of stops.txt (stop_id=Parent8591059)`.
 
 ### Optimized travel time
 
