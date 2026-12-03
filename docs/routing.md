@@ -111,8 +111,10 @@ the day, and found by binary search on one that runs 64 or more. The order holds
 midnight of one day runs among the first trips of the next, and is held in a separate route if one of them leaves with
 it or before it and arrives earlier. Service days are not always whole days apart: GTFS counts the times of a service
 day from twelve hours before its noon, so the day daylight saving time starts begins an hour less than a day after the
-day before, and the day it ends an hour more. The order holds for each distance that the changes of time in the rules of
-the zone of the route give. Of trips of two days leaving together, the one of the earlier day is taken.
+day before, and the day it ends an hour more. The order holds for each distance that the changes of time of the zone of
+the route give: those in its rules, and those while the timetable is valid, as a zone has no rule for a change it makes
+once or by another calendar, such as Morocco, whose changes follow Ramadan. Of trips of two days leaving together, the
+one of the earlier day is taken.
 
 ### Arrivals on a trip and on foot
 

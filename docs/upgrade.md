@@ -203,7 +203,9 @@ tells whether a time lies within the validity, by its date in the time zone of t
 | `QueryConfig.raptorRange`, `RaptorConfig.raptorRangeDefault` | `connectionRangeQuery` and `isolineRangeQuery`, with the time window as a `Duration`                                     |
 
 `RaptorRouterBuilder` takes stop times with boarding and alighting, the transfers refused at a stop or between two
-(`refuseTransfers`) and the transfers of particular routes or trips (`addTripTransfer`).
+(`refuseTransfers`), the transfers of particular routes or trips (`addTripTransfer`) and the first and the last service
+day of the trips (`setServiceDays`): the trips of a route keep their order over each change of time of its zone on these
+days, also over one without a rule, as in Morocco.
 
 ### Query options
 
