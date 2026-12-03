@@ -13,6 +13,7 @@ import org.naviqore.service.exception.TripNotActiveException;
 import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -52,6 +53,16 @@ class FakePublicTransitService implements PublicTransitService {
     private boolean hasWheelchairAccessible = false;
     private boolean hasBikeAllowed = false;
     private boolean hasTravelModes = false;
+
+    @Override
+    public PublicTransitService withRealtime() {
+        return this;
+    }
+
+    @Override
+    public Optional<Instant> getRealtimeTimestamp() {
+        return Optional.empty();
+    }
 
     @Override
     public Validity getValidity() {
@@ -541,6 +552,15 @@ class FakePublicTransitService implements PublicTransitService {
             @Setter
             private List<org.naviqore.service.StopTime> stopTimes;
 
+            @Override
+            public boolean isRealtime() {
+                return false;
+            }
+
+            @Override
+            public boolean isCanceled() {
+                return false;
+            }
         }
 
         @RequiredArgsConstructor
@@ -558,6 +578,21 @@ class FakePublicTransitService implements PublicTransitService {
             private final OffsetDateTime arrivalTime;
             private final OffsetDateTime departureTime;
             private final transient Trip trip;
+
+            @Override
+            public OffsetDateTime getScheduledArrivalTime() {
+                return arrivalTime;
+            }
+
+            @Override
+            public OffsetDateTime getScheduledDepartureTime() {
+                return departureTime;
+            }
+
+            @Override
+            public boolean isSkipped() {
+                return false;
+            }
         }
 
         @RequiredArgsConstructor

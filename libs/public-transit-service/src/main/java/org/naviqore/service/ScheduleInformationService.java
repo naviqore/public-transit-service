@@ -6,6 +6,7 @@ import org.naviqore.service.exception.TripNotActiveException;
 import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,6 +21,14 @@ public interface ScheduleInformationService {
      * @return the validity period during which the schedule is considered valid
      */
     Validity getValidity();
+
+    /**
+     * Retrieves when the realtime feed reported the update the service answers with, see
+     * {@link PublicTransitService#withRealtime()}.
+     *
+     * @return the timestamp of the update, or empty if the service answers with the schedule alone
+     */
+    Optional<Instant> getRealtimeTimestamp();
 
     /**
      * Checks if the schedule tells which of its trips are wheelchair accessible, see
@@ -111,7 +120,8 @@ public interface ScheduleInformationService {
     Stop getStopById(String stopId) throws StopNotFoundException;
 
     /**
-     * Retrieves a trip by its ID.
+     * Retrieves a trip by its ID. A trip that the realtime update names on the date is retrieved with its update, also
+     * if canceled, see {@link Trip#isCanceled()}.
      *
      * @param tripId the ID of the trip to retrieve
      * @param date   the date on which the trip should take place

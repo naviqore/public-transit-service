@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.router.RaptorConfig;
+import org.naviqore.service.repo.RealtimeRepository;
 import org.naviqore.service.repo.TimetableRepository;
 
 /**
@@ -31,6 +32,12 @@ public class ServiceConfig {
             RaptorConfig.DEFAULT_STOP_TIME_CACHE_STRATEGY.name());
 
     TimetableRepository timetableRepository;
+
+    /**
+     * The realtime feed of the timetable, see {@link org.naviqore.service.PublicTransitService#withRealtime()}; null if
+     * the service answers with the schedule alone.
+     */
+    @Nullable RealtimeRepository realtimeRepository;
 
     @Builder.Default
     int transferDurationBetweenStopsMinimum = DEFAULT_TRANSFER_DURATION_BETWEEN_STOPS_MINIMUM;
@@ -79,12 +86,14 @@ public class ServiceConfig {
     @Builder.Default
     CacheEvictionStrategy raptorStopTimeCacheStrategy = DEFAULT_RAPTOR_STOP_TIME_CACHE_STRATEGY;
 
-    public ServiceConfig(TimetableRepository timetableRepository, int transferDurationBetweenStopsMinimum,
-                         int transferDurationAccessEgress, int walkSearchRadius, WalkCalculatorType walkCalculatorType,
-                         double walkSpeed, int walkDurationMinimum, boolean optimizeTravelTime, int raptorDaysToScan,
+    public ServiceConfig(TimetableRepository timetableRepository, @Nullable RealtimeRepository realtimeRepository,
+                         int transferDurationBetweenStopsMinimum, int transferDurationAccessEgress,
+                         int walkSearchRadius, WalkCalculatorType walkCalculatorType, double walkSpeed,
+                         int walkDurationMinimum, boolean optimizeTravelTime, int raptorDaysToScan,
                          int raptorSameStopTransferDurationDefault, int raptorStopTimeCacheSize,
                          CacheEvictionStrategy raptorStopTimeCacheStrategy) {
         this.timetableRepository = validateNonNull(timetableRepository, "timetableRepository");
+        this.realtimeRepository = realtimeRepository;
         // negative values imply that transfers should not be generated
         this.transferDurationBetweenStopsMinimum = transferDurationBetweenStopsMinimum;
         this.transferDurationAccessEgress = validateNonNegative(transferDurationAccessEgress,

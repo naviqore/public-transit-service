@@ -325,6 +325,35 @@ earliest of them (the latest, for an arrival query), so that it ranks departures
 does. A query with a time window does not need it: the range query reports the latest departures in the window anyway.
 It is switched by `ServiceConfig.optimizeTravelTime`, `naviqore.service.optimize-travel-time` in the application.
 
+### Realtime
+
+The service answers with its schedule alone, or with a realtime update of it. `PublicTransitService.withRealtime()`
+builds the service anew with the current update, which the realtime repository of `ServiceConfig` reads, such as a GTFS
+Realtime feed; the service itself does not change, so it answers until the new one replaces it. The application does so
+by `naviqore.gtfs.realtime.update-cron`, and after an update of the static feed with the next update of the realtime
+feed. An update holds the whole realtime state, not the changes since the one before.
+
+- **Trips of an update.** An update names trips of the timetable on a service day: canceled, or expected at each of
+  their stops at a time, or skipping a stop. A trip the update changes does not run as scheduled that day, but as a
+  realtime trip of its own at the expected times, which the router holds in a route beside the route of its sub-route,
+  so that the routes of the scheduled trips stay as they are. The transfer rules of a trip apply to its realtime trip
+  as well. A trip the update expects as scheduled runs as scheduled.
+- **Routing** takes the expected times. A skipped stop is neither boarded nor left, and a canceled trip is not ridden.
+- **Answers** give the expected times as the times of a stop time and the scheduled times beside them, and whether a
+  trip has realtime data, is canceled or skips a stop. The stop times of a stop are those expected in the window, and a
+  canceled trip is given at its scheduled times, by its id and among the stop times of a stop.
+- **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
+  format, as a full dataset. A delay is propagated to the following stops up to the next update, through a skipped stop
+  but not past one without data, and the times without an update of their own are moved earlier where needed to keep
+  them in order. Trips the feed adds, duplicates or replaces are not read; the reader logs how many updates it left
+  out for which reason. The feed has to refer to the version of the static feed the service is built from, since it
+  names its trips by their ids.
+- **Cost.** An update builds the router again, as the realtime trips change its routes and trip transfers: the routes
+  of the timetable and the walks between stops are kept, the rest takes about as long as building the router from the
+  timetable. Until the new service replaces the old one, both are held in memory. So only an update with new
+  information builds the router: one that is not newer than the update of the service leaves the service as it is, and
+  one that changes the trips as the one before, differing only in the trips it expects as scheduled, keeps the router.
+
 ## Options
 
 ### Query
@@ -366,6 +395,7 @@ is passed to the router.
 | `naviqore.raptor.same-stop-transfer-duration-default`      | `raptorSameStopTransferDurationDefault` | `sameStopTransferDurationDefault` | 120                 | Same stop transfer time where the timetable gives none, in seconds.                                          |
 | `naviqore.raptor.stop-time-cache-size`                     | `raptorStopTimeCacheSize`               | `stopTimeCacheSize`               | 30                  | Service days whose stop times are cached.                                                                    |
 | `naviqore.raptor.stop-time-cache-strategy`                 | `raptorStopTimeCacheStrategy`           | `stopTimeCacheStrategy`           | `LRU`               | Which service day a full cache evicts: `LRU` or `MRU`.                                                       |
+| `naviqore.gtfs.realtime.uri`                               | `realtimeRepository`                    | –                                 | none                | GTFS Realtime feed of the trip updates the service answers with, see [realtime](#realtime).                  |
 | `naviqore.routing.time-window-duration-maximum`            | –                                       | –                                 | 86 400, a day       | Longest time window of a request to the application, in seconds; a longer one is refused.                    |
 
 ## Decisions

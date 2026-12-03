@@ -13,6 +13,7 @@ import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -26,26 +27,33 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     private final ServiceConfig config;
     private final String updateCron;
-    private PublicTransitService delegate;
+    private final String realtimeUpdateCron;
+    // volatile, so that the queries see the delegate the scheduler sets as soon as it is set
+    private volatile PublicTransitService delegate;
 
     @Autowired
     public PublicTransitSpringService(ServiceConfigParser parser, NaviqoreProperties properties) {
         log.info("Initializing public transit spring service");
         this.config = parser.getServiceConfig();
         this.updateCron = properties.getGtfs().getStaticFeed().getUpdateCron();
+        this.realtimeUpdateCron = properties.getGtfs().getRealtime().getUpdateCron();
         this.delegate = createDelegate();
     }
 
     /**
-     * Schedules the updates of the static GTFS feed by the cron expression of the bound properties, which also hold its
-     * default.
+     * Schedules the updates of the static GTFS feed, and of the realtime feed if there is one, by the cron expressions
+     * of the bound properties, which also hold their defaults. The updates run one at a time, also with a scheduler of
+     * several threads, so that an update never replaces the delegate another update builds on.
      */
     @Override
     public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
         taskRegistrar.addCronTask(this::updateStaticScheduleTask, updateCron);
+        if (config.getRealtimeRepository() != null) {
+            taskRegistrar.addCronTask(this::updateRealtimeTask, realtimeUpdateCron);
+        }
     }
 
-    public void updateStaticScheduleTask() {
+    public synchronized void updateStaticScheduleTask() {
         log.info("Updating public transit service with static GTFS");
         try {
             // no need to synchronize; the service operates on the old delegate until its reference is set to the new one
@@ -53,6 +61,22 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
             log.info("Successfully updated public transit service with static GTFS");
         } catch (Exception e) {
             log.error("Failed to update public transit service", e);
+        }
+    }
+
+    /**
+     * Updates the service with the current realtime update of its schedule, which replaces the update before. If the
+     * feed cannot be read, the service keeps answering with the update before, until the next update succeeds.
+     */
+    public synchronized void updateRealtimeTask() {
+        log.info("Updating public transit service with GTFS Realtime");
+        try {
+            delegate = delegate.withRealtime();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted while updating public transit service with GTFS Realtime", e);
+        } catch (Exception e) {
+            log.error("Failed to update public transit service with GTFS Realtime", e);
         }
     }
 
@@ -68,8 +92,18 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
+    public PublicTransitService withRealtime() throws IOException, InterruptedException {
+        return delegate.withRealtime();
+    }
+
+    @Override
     public Validity getValidity() {
         return delegate.getValidity();
+    }
+
+    @Override
+    public Optional<Instant> getRealtimeTimestamp() {
+        return delegate.getRealtimeTimestamp();
     }
 
     @Override

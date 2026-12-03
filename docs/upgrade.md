@@ -23,6 +23,9 @@ them under their new names.
 |-------------------------------------------|-------------------------------------------|------------------------------------------------------------|------------------------------------------------------------|
 | `gtfs.static.uri`                         | `GTFS_STATIC_URI`                         | `naviqore.gtfs.static.uri`                                 | `NAVIQORE_GTFS_STATIC_URI`                                 |
 | `gtfs.static.update.cron`                 | `GTFS_STATIC_UPDATE_CRON`                 | `naviqore.gtfs.static.update-cron`                         | `NAVIQORE_GTFS_STATIC_UPDATE_CRON`                         |
+| –                                         | –                                         | `naviqore.gtfs.realtime.uri`                               | `NAVIQORE_GTFS_REALTIME_URI`                               |
+| –                                         | –                                         | `naviqore.gtfs.realtime.authorization`                     | `NAVIQORE_GTFS_REALTIME_AUTHORIZATION`                     |
+| –                                         | –                                         | `naviqore.gtfs.realtime.update-cron`                       | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`                       |
 | `transfer.duration.between.stops.minimum` | `TRANSFER_DURATION_BETWEEN_STOPS_MINIMUM` | `naviqore.service.transfer.duration.between-stops-minimum` | `NAVIQORE_SERVICE_TRANSFER_DURATION_BETWEEN_STOPS_MINIMUM` |
 | `transfer.duration.access.egress`         | `TRANSFER_DURATION_ACCESS_EGRESS`         | `naviqore.service.transfer.duration.access-egress`         | `NAVIQORE_SERVICE_TRANSFER_DURATION_ACCESS_EGRESS`         |
 | `walk.search.radius`                      | `WALK_SEARCH_RADIUS`                      | `naviqore.service.walk.search-radius`                      | `NAVIQORE_SERVICE_WALK_SEARCH_RADIUS`                      |

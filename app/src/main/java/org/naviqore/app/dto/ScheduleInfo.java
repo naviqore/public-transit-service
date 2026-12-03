@@ -1,9 +1,13 @@
 package org.naviqore.app.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
+import org.jspecify.annotations.Nullable;
+
+import java.time.OffsetDateTime;
 
 @RequiredArgsConstructor
 @ToString
@@ -22,5 +26,10 @@ public class ScheduleInfo {
 
     @Schema(description = "The dates the schedule covers.")
     final ScheduleValidity scheduleValidity;
+
+    @Schema(description = "When the realtime feed reported the data the service answers with, as an ISO-8601 date-time with offset; absent if it answers with the schedule alone.")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Nullable
+    final OffsetDateTime realtimeTimestamp;
 
 }

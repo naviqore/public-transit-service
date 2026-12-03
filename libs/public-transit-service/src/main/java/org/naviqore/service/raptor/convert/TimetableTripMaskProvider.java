@@ -22,6 +22,9 @@ import java.util.stream.Collectors;
  * When RAPTOR sets its trips, each trip is resolved once to its calendar, travel mode, wheelchair accessibility and
  * bike information. A day's mask then asks each calendar once whether it runs on that day, and each trip reads the
  * answer of its calendar.
+ * <p>
+ * With realtime trips (see {@link RealtimeTrips}), a realtime trip runs on its service day alone, and a trip of the
+ * timetable not on the days its update changes it on. A date with changes has a service id of its own.
  */
 public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
 
@@ -29,6 +32,7 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
     private static final byte BIKE_ALLOWED = 2;
 
     private final Timetable schedule;
+    private final RealtimeTrips realtimeTrips;
     private final TimetableTripMaskProvider.MaskCache cache;
     private Calendar[] calendars = new Calendar[0];
     private RouteTrips @Nullable [] routes = null;
@@ -45,7 +49,20 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
      * @param strategy  the eviction strategy of the cache.
      */
     public TimetableTripMaskProvider(Timetable schedule, int cacheSize, EvictionCache.Strategy strategy) {
+        this(schedule, RealtimeTrips.NONE, cacheSize, strategy);
+    }
+
+    /**
+     * @param schedule      the timetable.
+     * @param realtimeTrips the realtime trips RAPTOR runs beside the trips of the timetable.
+     * @param cacheSize     the number of service days whose stop times the router caches: the active services of twenty
+     *                      times as many dates are cached, at most 365.
+     * @param strategy      the eviction strategy of the cache.
+     */
+    public TimetableTripMaskProvider(Timetable schedule, RealtimeTrips realtimeTrips, int cacheSize,
+                                     EvictionCache.Strategy strategy) {
         this.schedule = schedule;
+        this.realtimeTrips = realtimeTrips;
         this.cache = new TimetableTripMaskProvider.MaskCache(cacheSize, strategy);
     }
 
@@ -89,12 +106,14 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
             byte[] tripFlags = hasTripFlags ? new byte[tripIds.length] : null;
 
             for (int i = 0; i < tripIds.length; i++) {
-                Trip trip = Objects.requireNonNull(schedule.getTrips().get(tripIds[i]));
+                RealtimeTrips.RealtimeTrip realtimeTrip = realtimeTrips.getRealtimeTrip(tripIds[i]);
+                Trip trip = realtimeTrip == null ? Objects.requireNonNull(
+                        schedule.getTrips().get(tripIds[i])) : realtimeTrip.trip();
                 if (i == 0) {
                     travelMode = trip.getRoute().getTravelMode();
                 }
 
-                Calendar calendar = trip.getCalendar();
+                Calendar calendar = getCalendar(trip, realtimeTrip);
                 Integer calendarIndex = calendarIndices.get(calendar.getId());
                 if (calendarIndex == null) {
                     calendarIndex = calendars.size();
@@ -113,6 +132,21 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
 
         this.calendars = calendars.toArray(Calendar[]::new);
         this.routes = routes.toArray(RouteTrips[]::new);
+    }
+
+    /**
+     * Gets the calendar a trip of RAPTOR runs by: a realtime trip runs on its service day, a trip of the timetable by
+     * its calendar, except on the days its update changes it on.
+     */
+    private Calendar getCalendar(Trip trip, RealtimeTrips.@Nullable RealtimeTrip realtimeTrip) {
+        if (realtimeTrip != null) {
+            return new ServiceDayCalendar(realtimeTrip.id(), realtimeTrip.serviceDay());
+        }
+        Set<LocalDate> changedServiceDays = realtimeTrips.getChangedServiceDays(trip.getId());
+        if (changedServiceDays.isEmpty()) {
+            return trip.getCalendar();
+        }
+        return new CalendarExceptChanged(trip.getId(), trip.getCalendar(), changedServiceDays);
     }
 
     @Override
@@ -176,6 +210,40 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
     }
 
     /**
+     * The calendar of a realtime trip: its service day alone.
+     */
+    private record ServiceDayCalendar(String realtimeTripId, LocalDate serviceDay) implements Calendar {
+
+        @Override
+        public String getId() {
+            return "realtime:" + realtimeTripId;
+        }
+
+        @Override
+        public boolean isServiceAvailable(LocalDate date) {
+            return date.equals(serviceDay);
+        }
+    }
+
+    /**
+     * The calendar of a trip of the timetable that its update changes on some of its service days, on which it does not
+     * run as scheduled.
+     */
+    private record CalendarExceptChanged(String tripId, Calendar calendar,
+                                         Set<LocalDate> changedServiceDays) implements Calendar {
+
+        @Override
+        public String getId() {
+            return "scheduled:" + tripId;
+        }
+
+        @Override
+        public boolean isServiceAvailable(LocalDate date) {
+            return !changedServiceDays.contains(date) && calendar.isServiceAvailable(date);
+        }
+    }
+
+    /**
      * The trips of a RAPTOR route in RAPTOR's order: the index of each trip's calendar and, if the timetable has
      * wheelchair or bike information, each trip's flags. The travel mode is the one of the route's first trip.
      */
@@ -204,14 +272,16 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
             return activeServices.computeIfAbsent(date, () -> getActiveServicesFromSchedule(date));
         }
 
-        // get all active calendars from the timetable for given date, serves as key for caching raptor instances
+        // get all active calendars from the timetable for given date, serves as key for caching raptor instances; the
+        // trips of a date with realtime updates run as on no other date
         private String getActiveServicesFromSchedule(LocalDate date) {
-            return schedule.getCalendars()
+            String activeServices = schedule.getCalendars()
                     .values()
                     .stream()
                     .filter(calendar -> calendar.isServiceAvailable(date))
                     .map(org.naviqore.timetable.model.Calendar::getId)
                     .collect(Collectors.joining(","));
+            return realtimeTrips.hasChanges(date) ? activeServices + "|realtime:" + date : activeServices;
         }
 
         // clear the cache, needs to be called when the timetable changes

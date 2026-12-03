@@ -21,20 +21,19 @@ public class DtoMapper {
     }
 
     public static StopEvent map(org.naviqore.service.StopTime stopTime) {
-        return new StopEvent(
-                new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(), stopTime.getDepartureTime()),
-                map(stopTime.getTrip()));
+        return new StopEvent(mapStopTime(stopTime), map(stopTime.getTrip()));
     }
 
     public static Trip map(org.naviqore.service.Trip trip) {
-        List<StopTime> stopTimes = trip.getStopTimes()
-                .stream()
-                .map(stopTime -> new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(),
-                        stopTime.getDepartureTime()))
-                .toList();
+        List<StopTime> stopTimes = trip.getStopTimes().stream().map(DtoMapper::mapStopTime).toList();
 
         return new Trip(trip.getHeadSign(), map(trip.getRoute()), stopTimes, trip.isBikeAllowed(),
-                trip.isWheelchairAccessible());
+                trip.isWheelchairAccessible(), trip.isRealtime(), trip.isCanceled());
+    }
+
+    private static StopTime mapStopTime(org.naviqore.service.StopTime stopTime) {
+        return new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(), stopTime.getDepartureTime(),
+                stopTime.getScheduledArrivalTime(), stopTime.getScheduledDepartureTime(), stopTime.isSkipped());
     }
 
     public static Route map(org.naviqore.service.Route route) {
@@ -187,7 +186,7 @@ public class DtoMapper {
 
         Trip trip = leg.getTrip();
         Trip reducedTrip = new Trip(trip.getHeadSign(), trip.getRoute(), null, trip.isBikeAllowed(),
-                trip.isWheelchairAccessible());
+                trip.isWheelchairAccessible(), trip.isRealtime(), trip.isCanceled());
 
         return new Leg(leg.getType(), leg.getFrom(), leg.getTo(), leg.getFromStop(), leg.getToStop(),
                 leg.getDepartureTime(), leg.getArrivalTime(), reducedTrip);

@@ -2,18 +2,15 @@ package org.naviqore.service.raptor;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.naviqore.raptor.router.RaptorConfig;
 import org.naviqore.raptor.router.RaptorRouter;
 import org.naviqore.service.config.ServiceConfig;
-import org.naviqore.service.raptor.convert.TimetableToRaptorConverter;
-import org.naviqore.service.raptor.convert.TimetableTripMaskProvider;
+import org.naviqore.service.raptor.convert.RealtimeTrips;
 import org.naviqore.service.raptor.convert.TransferGenerator;
 import org.naviqore.service.raptor.convert.WalkTransferGenerator;
 import org.naviqore.service.walk.BeeLineWalkCalculator;
 import org.naviqore.service.walk.WalkCalculator;
 import org.naviqore.timetable.model.Stop;
 import org.naviqore.timetable.model.Timetable;
-import org.naviqore.utils.cache.EvictionCache;
 import org.naviqore.utils.search.SearchIndex;
 import org.naviqore.utils.search.SearchIndexBuilder;
 import org.naviqore.utils.spatial.index.KDTree;
@@ -33,6 +30,7 @@ public class RaptorServiceInitializer {
     private final WalkCalculator walkCalculator;
     private final SearchIndex<Stop> stopSearchIndex;
     private final KDTree<Stop> spatialStopIndex;
+    private final RaptorRouterFactory routerFactory;
     private final RaptorRouter raptorRouter;
 
     public RaptorServiceInitializer(ServiceConfig config) throws IOException, InterruptedException {
@@ -46,7 +44,8 @@ public class RaptorServiceInitializer {
         // generate walks between stops unless their minimum duration is negative
         List<TransferGenerator> transferGenerators = config.getTransferDurationBetweenStopsMinimum() >= 0 ? createTransferGenerators(
                 config, walkCalculator, spatialStopIndex) : Collections.emptyList();
-        this.raptorRouter = createRaptorRouter(config, schedule, transferGenerators);
+        this.routerFactory = new RaptorRouterFactory(config, schedule, transferGenerators);
+        this.raptorRouter = routerFactory.create(RealtimeTrips.NONE);
     }
 
     private static WalkCalculator initializeWalkCalculator(ServiceConfig config) {
@@ -78,28 +77,14 @@ public class RaptorServiceInitializer {
                 config.getTransferDurationAccessEgress(), config.getWalkSearchRadius(), spatialStopIndex));
     }
 
-    private static RaptorRouter createRaptorRouter(ServiceConfig config, Timetable schedule,
-                                                   List<TransferGenerator> transferGenerators) {
-        // setup cache and trip mask provider
-        EvictionCache.Strategy cacheStrategy = EvictionCache.Strategy.valueOf(
-                config.getRaptorStopTimeCacheStrategy().name());
-        TimetableTripMaskProvider tripMaskProvider = new TimetableTripMaskProvider(schedule,
-                config.getRaptorStopTimeCacheSize(), cacheStrategy);
-
-        // configure raptor
-        RaptorConfig raptorConfig = RaptorConfig.builder()
-                .daysToScan(config.getRaptorDaysToScan())
-                .sameStopTransferDurationDefault(config.getRaptorSameStopTransferDurationDefault())
-                .stopTimeCacheSize(config.getRaptorStopTimeCacheSize())
-                .stopTimeCacheStrategy(cacheStrategy)
-                .maskProvider(tripMaskProvider)
-                .build();
-
-        return new TimetableToRaptorConverter(raptorConfig, schedule, transferGenerators).run();
-    }
-
+    /**
+     * Gets the service, which answers with the schedule alone. It keeps what it needs to build its router again with
+     * realtime updates only if the configuration has a realtime repository.
+     */
     public RaptorService get() {
-        return new RaptorService(config, schedule, spatialStopIndex, stopSearchIndex, walkCalculator, raptorRouter);
+        RaptorRouterFactory realtimeRouterFactory = config.getRealtimeRepository() == null ? null : routerFactory;
+        return new RaptorService(config, schedule, spatialStopIndex, stopSearchIndex, walkCalculator, raptorRouter,
+                RealtimeTrips.NONE, realtimeRouterFactory);
     }
 
 }

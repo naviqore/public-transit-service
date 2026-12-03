@@ -9,6 +9,7 @@ import org.naviqore.service.*;
 import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.raptor.TypeMapper;
+import org.naviqore.service.raptor.convert.RealtimeTrips;
 import org.naviqore.service.walk.WalkCalculator;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.utils.spatial.GeoCoordinate;
@@ -22,8 +23,8 @@ import java.util.stream.Collectors;
 /**
  * Utility class for preparing and composing results of templated connection and isoline queries.
  * <p>
- * Constant components (service configuration, schedule, walk calculator, and RAPTOR router) are provided via the
- * constructor. This class should be instantiated once per service configuration.
+ * Constant components (service configuration, schedule, walk calculator, RAPTOR router and the realtime trips it runs)
+ * are provided via the constructor. This class should be instantiated once per router.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -34,6 +35,7 @@ class RoutingQueryUtils {
     private final KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex;
     private final WalkCalculator walkCalculator;
     private final RaptorAlgorithm raptor;
+    private final RealtimeTrips realtimeTrips;
 
     private static QueryConfig prepareRaptorQueryConfig(ConnectionQueryConfig queryConfig, boolean allowSourceTransfer,
                                                         boolean allowTargetTransfer) {
@@ -269,7 +271,7 @@ class RoutingQueryUtils {
                                  TypeMapper.Trips trips) {
         return TypeMapper.map(connection, firstMile.leg(), lastMile.leg(),
                 connection.getDepartureTime().minusSeconds(firstMile.duration()),
-                connection.getArrivalTime().plusSeconds(lastMile.duration()), schedule, trips);
+                connection.getArrivalTime().plusSeconds(lastMile.duration()), schedule, realtimeTrips, trips);
     }
 
     // the router does not count the first and last mile, so the connections are filtered by their whole travel time
