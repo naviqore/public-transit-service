@@ -9,10 +9,7 @@ import org.naviqore.raptor.QueryConfig;
 import org.naviqore.raptor.RaptorAlgorithm;
 import org.naviqore.raptor.TimeType;
 
-import java.time.Duration;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
+import java.time.*;
 import java.util.*;
 
 /**
@@ -109,7 +106,7 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
                 sourceStops.values().stream().toList(), timeWindow);
 
         OffsetDateTime queryDateTime = DateTimeConverter.getReference(sourceStops, timeType);
-        OffsetDateTime referenceDateTime = toTimetableZone(queryDateTime);
+        ZonedDateTime referenceDateTime = toTimetableZone(queryDateTime);
         LocalDate referenceDate = referenceDateTime.toLocalDate();
         Map<Integer, Integer> validatedSourceStopIdx = validator.validateStopsAndGetIndices(
                 DateTimeConverter.mapToUtcSeconds(sourceStops, referenceDate));
@@ -150,7 +147,7 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
                 sourceStops.values().stream().toList(), targetStops.keySet(), timeWindow);
 
         OffsetDateTime queryDateTime = DateTimeConverter.getReference(sourceStops, timeType);
-        OffsetDateTime referenceDateTime = toTimetableZone(queryDateTime);
+        ZonedDateTime referenceDateTime = toTimetableZone(queryDateTime);
         LocalDate referenceDate = referenceDateTime.toLocalDate();
         Map<String, Integer> sourceStopsSecondsOfDay = DateTimeConverter.mapToUtcSeconds(sourceStops, referenceDate);
         Map<Integer, Integer> validatedSourceStops = validator.validateStopsAndGetIndices(sourceStopsSecondsOfDay);
@@ -171,11 +168,11 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
 
     /**
      * Writes the time of a query in the time zone of the timetable, so that the days to scan are around the service day
-     * it falls on, whatever offset the query writes it in. If the routes have several time zones, the time stays in the
-     * query's offset.
+     * it falls on and reach the date the end of a time window falls on, whatever offset the query writes it in. If the
+     * routes have several time zones, the time stays in the query's offset.
      */
-    private OffsetDateTime toTimetableZone(OffsetDateTime dateTime) {
-        return zoneId == null ? dateTime : dateTime.atZoneSameInstant(zoneId).toOffsetDateTime();
+    private ZonedDateTime toTimetableZone(OffsetDateTime dateTime) {
+        return dateTime.atZoneSameInstant(zoneId == null ? dateTime.getOffset() : zoneId);
     }
 
     /**

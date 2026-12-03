@@ -666,6 +666,18 @@ public class RaptorRouterMultiDayTest {
             assertEquals(withoutWindow.size() + 7, withWeek.size());
         }
 
+        @Test
+        void arrivalBeforeTheNextDayBegins_readsNoStopTimesOfIt() {
+            // no trip runs before 00:30, so none of the next day by 18:00: an arrival scans the day and the day before,
+            // and does not even read the next day
+            RaptorAlgorithm raptor = build(3);
+            raptor.connectionQuery(Map.of(STOP_B, REFERENCE_DAY.plusHours(18)), Map.of(STOP_A, 0), TimeType.ARRIVAL,
+                    QueryConfig.defaults());
+
+            LocalDate day = REFERENCE_DAY.toLocalDate();
+            assertEquals(Set.of(day, day.minusDays(1)), masker.takeDates());
+        }
+
         /**
          * Runs the fast route only on its day and records the dates the router asks for.
          */
@@ -793,6 +805,22 @@ public class RaptorRouterMultiDayTest {
             }
         }
 
+        /**
+         * Asserts that a time window over the night daylight saving time starts, an hour shorter than others, reaches
+         * the day it reaches in Zurich: arriving by 03:05 on Sunday 29 March 2026 within three hours reaches back to
+         * 23:05 on Saturday, and leaving from 00:20 on Sunday within 23 hours reaches 00:20 on Monday. The route runs
+         * only on that day, leaving A at 23:35 on Saturday or at 00:10 on Monday.
+         */
+        private static void assertWindowOverTheShortNight(boolean isolines, TimeType timeType, int daysToScan) {
+            boolean departing = timeType == TimeType.DEPARTURE;
+            LocalDate sunday = LocalDate.of(2026, 3, 29);
+            LocalDateTime time = departing ? sunday.atTime(0, 20) : sunday.atTime(3, 5);
+            LocalDateTime departure = departing ? sunday.plusDays(1).atTime(0, 10) : sunday.minusDays(1).atTime(23, 35);
+            LocalDate day = departure.toLocalDate();
+            RaptorAlgorithm raptor = build(daysToScan, day, day, departure.getHour() * 60 + departure.getMinute());
+            assertDepartsInEveryOffset(raptor, isolines, timeType, time, departing ? 23 * 60 : 3 * 60, departure);
+        }
+
         @ParameterizedTest(name = "{0}, a window of {1} minutes, {2} days to scan")
         @CsvSource({"DEPARTURE, 0, 1", "DEPARTURE, 0, 3", "DEPARTURE, 30, 1", "DEPARTURE, 30, 3", "ARRIVAL, 0, 1",
                 "ARRIVAL, 0, 3", "ARRIVAL, 30, 1", "ARRIVAL, 30, 3"})
@@ -822,6 +850,18 @@ public class RaptorRouterMultiDayTest {
             LocalDate saturday = LocalDate.of(2026, 3, 28);
             LocalDateTime time = saturday.atTime(23, timeType == TimeType.DEPARTURE ? 5 : 32);
             assertDepartsInEveryOffset(build(3, 10), false, timeType, time, 0, saturday.atTime(23, 10));
+        }
+
+        @ParameterizedTest(name = "{0}, {1} days to scan")
+        @CsvSource({"DEPARTURE, 1", "DEPARTURE, 2", "DEPARTURE, 3", "ARRIVAL, 1", "ARRIVAL, 2", "ARRIVAL, 3"})
+        void connectionsOverTheNightDaylightSavingTimeStarts(TimeType timeType, int daysToScan) {
+            assertWindowOverTheShortNight(false, timeType, daysToScan);
+        }
+
+        @ParameterizedTest(name = "{0}, {1} days to scan")
+        @CsvSource({"DEPARTURE, 1", "DEPARTURE, 2", "DEPARTURE, 3", "ARRIVAL, 1", "ARRIVAL, 2", "ARRIVAL, 3"})
+        void isolinesOverTheNightDaylightSavingTimeStarts(TimeType timeType, int daysToScan) {
+            assertWindowOverTheShortNight(true, timeType, daysToScan);
         }
 
         /**

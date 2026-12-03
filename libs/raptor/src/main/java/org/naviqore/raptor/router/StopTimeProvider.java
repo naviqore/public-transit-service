@@ -36,6 +36,11 @@ class StopTimeProvider {
      */
     private final ZoneId[] routeZones;
 
+    /**
+     * The earliest stop time of all trips, in seconds from the start of their service day, see {@link #earliestTime}.
+     */
+    private final int earliestStopTime;
+
     StopTimeProvider(RaptorData data, RaptorTripMaskProvider tripMaskProvider, int cacheSize,
                      EvictionCache.Strategy cacheStrategy) {
         this.data = data;
@@ -45,6 +50,23 @@ class StopTimeProvider {
                 .map(Route::zoneId)
                 .distinct()
                 .toArray(ZoneId[]::new);
+        this.earliestStopTime = earliestStopTime(data.getRouteTraversal());
+    }
+
+    private static int earliestStopTime(RouteTraversal routeTraversal) {
+        int[] stopTimes = routeTraversal.stopTimes();
+        Route[] routes = routeTraversal.routes();
+        int earliest = Integer.MAX_VALUE;
+        for (int routeIdx = 0; routeIdx < routes.length; routeIdx++) {
+            // the times of a trip do not decrease along it, so its arrival at the first stop is its earliest; the stop
+            // times of the trips of a route follow its earliest and latest stop time
+            int tripStopTimes = 2 * routeTraversal.numberOfStops(routeIdx);
+            int firstArrivalIdx = routes[routeIdx].firstStopTimeIdx() + 2;
+            for (int tripOffset = 0; tripOffset < routes[routeIdx].numberOfTrips(); tripOffset++) {
+                earliest = Math.min(earliest, stopTimes[firstArrivalIdx + tripOffset * tripStopTimes]);
+            }
+        }
+        return earliest;
     }
 
     /**
@@ -58,6 +80,25 @@ class StopTimeProvider {
     DayStopTimes getStopTimesForDate(LocalDate date, QueryConfig queryConfig) {
         String stopTimesKey = getCacheKeyForStopTimes(date, queryConfig);
         return stopTimeCache.computeIfAbsent(stopTimesKey, () -> createStopTimesForDate(date, queryConfig));
+    }
+
+    /**
+     * The earliest time a trip of a date can run, in UTC seconds relative to the date: the earliest stop time of all
+     * trips, counted from the start of the date's service day, twelve hours before its noon, in the time zone where it
+     * starts first. Unlike the stop times of the date, it takes no trip mask to tell.
+     *
+     * @param date the date.
+     * @return the earliest time, or {@link Integer#MAX_VALUE} if there are no trips.
+     */
+    int earliestTime(LocalDate date) {
+        if (earliestStopTime == Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        int serviceDayStart = Integer.MAX_VALUE;
+        for (ZoneId zoneId : routeZones) {
+            serviceDayStart = Math.min(serviceDayStart, DateTimeConverter.getLocalToUtcOffset(date, zoneId));
+        }
+        return serviceDayStart + earliestStopTime;
     }
 
     /**

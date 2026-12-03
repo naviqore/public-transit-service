@@ -6,7 +6,7 @@ import org.naviqore.raptor.QueryConfig;
 import org.naviqore.raptor.TimeType;
 
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -78,14 +78,15 @@ class RouteScanner {
      * @param raptorData        the current raptor data structures.
      * @param queryConfig       the query config.
      * @param timeType          the time type (arrival or departure).
-     * @param referenceDateTime the reference date time for the query, whose date the days to scan are around.
+     * @param referenceDateTime the reference date time for the query in the time zone of the timetable, whose date the
+     *                          days to scan are around.
      * @param maxDaysToScan     the maximum number of days to scan, from the first source time.
      * @param sourceTimeSpan    the time in seconds between the first source time and the last one, shifted by the time
      *                          window of a range query.
      * @param severalPasses     whether the query runs several passes, which find the same trip transfers again.
      */
     RouteScanner(QueryState queryState, RaptorData raptorData, QueryConfig queryConfig, TimeType timeType,
-                 OffsetDateTime referenceDateTime, int maxDaysToScan, int sourceTimeSpan, boolean severalPasses) {
+                 ZonedDateTime referenceDateTime, int maxDaysToScan, int sourceTimeSpan, boolean severalPasses) {
         // constant data structures
         this.stops = raptorData.getStopContext().stops();
         this.stopRoutes = raptorData.getStopContext().stopRoutes();
@@ -112,9 +113,10 @@ class RouteScanner {
         }
 
         // the source times differ, and a time window shifts them by up to its length: the days they reach are scanned
-        // too, later ones departing, earlier ones arriving
+        // too, later ones departing, earlier ones arriving, by their date in the time zone, since a night with a change
+        // of time is an hour shorter or longer
         LocalDate referenceDate = referenceDateTime.toLocalDate();
-        OffsetDateTime windowEnd = referenceDateTime.plusSeconds((long) timeDirection * sourceTimeSpan);
+        ZonedDateTime windowEnd = referenceDateTime.plusSeconds((long) timeDirection * sourceTimeSpan);
         int windowDays = (int) Math.abs(ChronoUnit.DAYS.between(referenceDate, windowEnd.toLocalDate()));
         int actualDaysToScan;
         if (maxDaysToScan == 1) {
@@ -128,12 +130,8 @@ class RouteScanner {
             // a trip of the day after before midnight, as GTFS counts the times of the day daylight saving time starts
             // from 23:00 of the day before
             LocalDate adjacentDay = forward ? referenceDate.minusDays(1) : referenceDate.plusDays(1);
-            DayStopTimes adjacentStopTimes = raptorData.getStopTimeProvider()
-                    .getStopTimesForDate(adjacentDay, queryConfig);
-            int furthestTime = forward ? adjacentStopTimes.latest() : adjacentStopTimes.earliest();
-            int referenceTime = DateTimeConverter.toUtcSeconds(referenceDateTime, adjacentDay);
-            boolean reachesReferenceTime = forward ? furthestTime >= referenceTime : furthestTime <= referenceTime;
-            if (furthestTime != RaptorTripMaskProvider.RouteTripMask.NO_TRIP && reachesReferenceTime) {
+            int referenceTime = DateTimeConverter.toUtcSeconds(referenceDateTime.toOffsetDateTime(), adjacentDay);
+            if (reachesReferenceTime(raptorData, queryConfig, forward, adjacentDay, referenceTime)) {
                 startDayOffset = -1;
                 actualDaysToScan = maxDaysToScan;
             } else {
@@ -154,6 +152,24 @@ class RouteScanner {
         timeLimit = forward ? INFINITY : -INFINITY;
         knownTargets = severalPasses ? new KnownTargets[tripTransfers.numberOfGroups()] : null;
         this.severalPasses = severalPasses;
+    }
+
+    /**
+     * Whether a trip of the day before the reference day (after it, arriving) runs at the reference time or after it
+     * (before it, arriving). Arriving, the stop times of the day after are not even read, which would build them if
+     * they are not cached, while none of its trips can run yet: its service day begins twelve hours before its noon,
+     * before midnight only on the day daylight saving time starts.
+     */
+    private static boolean reachesReferenceTime(RaptorData raptorData, QueryConfig queryConfig, boolean forward,
+                                                LocalDate adjacentDay, int referenceTime) {
+        StopTimeProvider stopTimeProvider = raptorData.getStopTimeProvider();
+        if (!forward && referenceTime < stopTimeProvider.earliestTime(adjacentDay)) {
+            return false;
+        }
+        DayStopTimes adjacentStopTimes = stopTimeProvider.getStopTimesForDate(adjacentDay, queryConfig);
+        int furthestTime = forward ? adjacentStopTimes.latest() : adjacentStopTimes.earliest();
+        boolean reaches = forward ? furthestTime >= referenceTime : furthestTime <= referenceTime;
+        return furthestTime != RaptorTripMaskProvider.RouteTripMask.NO_TRIP && reaches;
     }
 
     /**

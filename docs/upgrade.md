@@ -124,8 +124,11 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
 - **Minimum transfer duration.** Where it is longer than the same stop transfer time of a stop, a trip is still boarded
   right after a walk to the stop; in 4.x an earlier arrival on a trip there hid the walk.
 - **Walks** between stops take the time the feed gives for their direction, also when the router searches backward.
-- **Offset of `dateTime`.** The same instant gives the same answer in whatever offset it is written: the days scanned
-  are around the date it falls on in the time zone of the timetable. In 4.x, an arrival query written in UTC shortly
+- **Offset of `dateTime`.** Where the routes share one time zone, as those of a GTFS feed do, an accepted request for
+  connections or isolines gives the same answer for the same instant in whatever offset `dateTime` writes it, its times
+  read as instants: the days scanned are around the date the instant falls on in that zone, and a time window reaches
+  the dates it reaches there. A walk with no ride before or after it is written in the offset of `dateTime`, and with
+  routes in several time zones, the dates are those in that offset. In 4.x, an arrival query written in UTC shortly
   after local midnight found the trips of the evening before, and one late on the day before daylight saving time starts
   missed the first trips of the next service day, which run before midnight.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
