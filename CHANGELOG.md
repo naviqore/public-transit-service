@@ -1,5 +1,83 @@
 # Changelog
 
+## [5.0.0](https://github.com/naviqore/public-transit-service/compare/v4.2.1...v5.0.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* the properties of the app are under `naviqore`, every environment variable of the app is renamed (e.g. `NAVIQORE_GTFS_STATIC_URI`), REST answers rename the fields of routing and schedule features, of a trip's bike and of a route's travel mode, a time window longer than a day is refused, and the app generates walks between stops by default; see [docs/upgrade.md](https://github.com/naviqore/public-transit-service/blob/v5.0.0/docs/upgrade.md) ([#685](https://github.com/naviqore/public-transit-service/issues/685))
+* **raptor:** `RaptorAlgorithm` has `connectionQuery`, `connectionRangeQuery`, `isolineQuery` and `isolineRangeQuery` instead of `routeEarliestArrival`, `routeLatestDeparture` and `routeIsolines`; the range options of the router, the service and the application are removed ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **service:** `ServiceConfig` takes a `TimetableRepository` instead of a `GtfsScheduleRepository`, and the service no longer depends on `naviqore-gtfs`. `ServiceDayTime`, the shared enums and the route partitioner moved to `naviqore-timetable`, and `org.naviqore.service.gtfs.raptor` is now `org.naviqore.service.raptor` with renamed classes ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **service:** `GtfsSchedule.getStopTimes`, like `Timetable.getStopTimes`, returns each stop time with its service day, `StopTimeOnServiceDay`, instead of the stop time alone; `GtfsSchedule` keeps its own stop times as `StopTimeOnServiceDay<StopTime>` ([#701](https://github.com/naviqore/public-transit-service/issues/701))
+
+
+### Features
+
+* rework the RAPTOR router on a format-neutral timetable ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **raptor:** route with the queries of the RAPTOR paper ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+* **service:** build the service from a format-neutral timetable ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **service:** optimize the travel time of connections ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+* apply the transfers of particular routes and trips, and pickup and drop-off types ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **gtfs:** read the rows of `transfers.txt` for particular routes or trips ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **timetable:** pickup and drop-off types, transfers of routes and trips ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **raptor:** board where trips pick up, and apply transfer rules ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **service:** route with the boarding rules and every type of transfer ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **benchmark:** measure a change against a baseline version ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#668](https://github.com/naviqore/public-transit-service/issues/668)
+* **benchmark:** compare answers over a time window ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+
+
+### Bug Fixes
+
+* **raptor:** answer a time the same in whatever offset it is written ([#699](https://github.com/naviqore/public-transit-service/issues/699))
+* **service:** date the stop times of a stop by their service day ([#701](https://github.com/naviqore/public-transit-service/issues/701))
+* **app:** check a time against the validity by its date in the timetable's time zone ([#701](https://github.com/naviqore/public-transit-service/issues/701))
+* **raptor:** keep trips in order over changes of time a zone lists without a rule ([#703](https://github.com/naviqore/public-transit-service/issues/703))
+* **raptor:** a connection over a time window leaves in it ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#673](https://github.com/naviqore/public-transit-service/issues/673)
+* **raptor:** a search arriving walks each transfer in its own direction ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#670](https://github.com/naviqore/public-transit-service/issues/670)
+* **raptor:** collect a route's departures in range on every day it runs ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#622](https://github.com/naviqore/public-transit-service/issues/622)
+* **raptor:** hold trips that overtake one another in separate routes ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#622](https://github.com/naviqore/public-transit-service/issues/622)
+* **raptor:** keep a route's trip unless a better one can be boarded ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#628](https://github.com/naviqore/public-transit-service/issues/628)
+* **raptor:** keep a stop's arrival on a trip apart from the one on foot ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#628](https://github.com/naviqore/public-transit-service/issues/628)
+* **raptor:** of target stops reached as early, end on the trip ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#674](https://github.com/naviqore/public-transit-service/issues/674)
+* **raptor:** take a route's trip by time over all scanned days ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#663](https://github.com/naviqore/public-transit-service/issues/663)
+* **raptor:** take an isoline's best label over all rounds ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#619](https://github.com/naviqore/public-transit-service/issues/619)
+* **raptor:** the same timetable gives the same answers on every start ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#669](https://github.com/naviqore/public-transit-service/issues/669)
+* **raptor:** fold walks into rides by position on the trip ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **raptor:** keep the legs of a connection in travel order ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **service:** match ride legs to their calls by instant and position ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+* **service:** route the runs of a windowed isoline without a range ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#619](https://github.com/naviqore/public-transit-service/issues/619)
+* **gtfs:** a transfer of `transfers.txt` for one route or trip no longer applies to every trip ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#671](https://github.com/naviqore/public-transit-service/issues/671)
+* **gtfs:** read a field a row leaves out as its default ([#677](https://github.com/naviqore/public-transit-service/issues/677))
+* **utils:** prune k-d tree searches on geographic coordinates ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#664](https://github.com/naviqore/public-transit-service/issues/664)
+* address the review of 5.0 and make its configuration and API consistent ([#685](https://github.com/naviqore/public-transit-service/issues/685))
+* close the routing findings of the reviews of [#685](https://github.com/naviqore/public-transit-service/issues/685) ([#689](https://github.com/naviqore/public-transit-service/issues/689))
+
+
+### Performance Improvements
+
+* speed up connections and isolines, most over a time window ([#678](https://github.com/naviqore/public-transit-service/issues/678))
+* **gtfs:** parse the files of a feed in blocks on several threads ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#665](https://github.com/naviqore/public-transit-service/issues/665)
+* **raptor:** keep the stop times of the trips running on a day ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#666](https://github.com/naviqore/public-transit-service/issues/666)
+* **service:** cache 30 service days by default ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#666](https://github.com/naviqore/public-transit-service/issues/666)
+* **raptor:** keep the marked stops in bit sets ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+* **raptor:** no debug logs in the route scan's inner loops ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+* **raptor:** build the legs of a connection without `ZonedDateTime` ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#627](https://github.com/naviqore/public-transit-service/issues/627)
+* **raptor:** collect the time zones of the routes once ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#627](https://github.com/naviqore/public-transit-service/issues/627)
+* **service:** find the start of a trip's service day once per trip ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#627](https://github.com/naviqore/public-transit-service/issues/627)
+* **service:** map each trip of an isoline once ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#627](https://github.com/naviqore/public-transit-service/issues/627)
+* **service:** sort an isoline's stops by times read once ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#627](https://github.com/naviqore/public-transit-service/issues/627)
+* **service:** ask each calendar once per day for the trip masks ([#675](https://github.com/naviqore/public-transit-service/issues/675))
+
+
+### Documentation
+
+* describe the routing of connections and isolines ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#667](https://github.com/naviqore/public-transit-service/issues/667)
+
+
+### Code Refactoring
+
+* **app:** bind the properties of the app with `@ConfigurationProperties` ([#675](https://github.com/naviqore/public-transit-service/issues/675)), closes [#265](https://github.com/naviqore/public-transit-service/issues/265)
+
 ## [4.2.1](https://github.com/naviqore/public-transit-service/compare/v4.2.0...v4.2.1) (2026-10-05)
 
 
