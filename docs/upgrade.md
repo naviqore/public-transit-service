@@ -136,6 +136,12 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
   time shortly after local midnight was refused on the first day of the validity and accepted on the day after the last,
   and written in `+03:00`, a time late on the last day was refused. The error of a time outside the validity shows its
   offset.
+- **Stop times** of a stop (`/schedule/stops/{stopId}/times`) are dated by the service day they run on, and the same
+  window gives the same stop times in whatever offset `from` and `to` are written. In 4.x, they were all dated by the
+  date of `from` in its offset, so those of another service day came a day early or late and out of order, as the stop
+  times of the day before written past 24:00 in a window after midnight. A window written in UTC that ends shortly after
+  local midnight missed the stop times of the next service day, as did one late on the day before daylight saving time
+  starts.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
 - **Nearest stops** come nearest first, so that `limit` takes the nearest stops, not any within the radius. A
   `maxDistance` below 1 is refused with 400, where 0 failed with 500.
@@ -182,6 +188,8 @@ tells whether a time lies within the validity, by its date in the time zone of t
   `GtfsRoutePartitioner` is `org.naviqore.timetable.RoutePartitioner`.
 - A stop time has its pickup and drop-off types (`pickupType()`, `dropOffType()`), and a transfer the routes and trips
   it applies to (`getFromRoute()`, `getToRoute()`, `getFromTrip()`, `getToTrip()`).
+- `GtfsSchedule.getStopTimes`, like `Timetable.getStopTimes`, returns each stop time with the service day on which it
+  falls into the window (`StopTimeOnServiceDay`), since a window across midnight holds stop times of two service days.
 - A GTFS stop has its `LocationType`. `GtfsScheduleBuilder.addTransfer` refuses a transfer it cannot apply when it is
   added, with an `IllegalArgumentException`, which the reader logs before it skips the row.
 

@@ -127,7 +127,7 @@ public class RaptorService implements PublicTransitService {
         return resolver.resolve(stop, scope)
                 .stream()
                 .flatMap(id -> schedule.getStopTimes(id, from, until, TypeMapper.mapToTimetable(timeType)).stream())
-                .map(stopTime -> TypeMapper.map(stopTime, from.toLocalDate()))
+                .map(stopTime -> TypeMapper.map(stopTime.stopTime(), stopTime.serviceDay()))
                 .sorted(switch (timeType) {
                     case DEPARTURE -> Comparator.comparing(StopTime::getDepartureTime);
                     case ARRIVAL -> Comparator.comparing(StopTime::getArrivalTime);

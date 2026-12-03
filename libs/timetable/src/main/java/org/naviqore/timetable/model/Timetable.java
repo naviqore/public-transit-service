@@ -56,18 +56,21 @@ public interface Timetable {
     boolean hasTripBikeInformation();
 
     /**
-     * Retrieves all stop times for a specific stop within a physical time window [from, to).
+     * Retrieves all stop times for a specific stop within a physical time window [from, to), each on the service day on
+     * which it falls into the window.
      * <p>
      * A stop time is included if its departure or arrival, depending on the time type, falls into the window on any
-     * service day its trip runs, for trips of arbitrary durations (>24h) and in the time zone of their agency.
+     * service day its trip runs, once for each such day, for trips of arbitrary durations (>24h) and in the time zone
+     * of their agency.
      *
      * @param stopId   unique identifier of the stop
      * @param from     inclusive start of the physical window
      * @param to       exclusive end of the physical window
      * @param timeType whether to evaluate departure or arrival times
-     * @return chronologically sorted list of matching stop times
+     * @return chronologically sorted list of matching stop times on their service days
      */
-    List<? extends StopTime> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to, TimeType timeType);
+    List<? extends StopTimeOnServiceDay<?>> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to,
+                                                         TimeType timeType);
 
     /**
      * Retrieves all stops for a given stop, including child stops if the stop has any.
