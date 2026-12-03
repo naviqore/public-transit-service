@@ -130,7 +130,18 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
   the dates it reaches there. A walk with no ride before or after it is written in the offset of `dateTime`, and with
   routes in several time zones, the dates are those in that offset. In 4.x, an arrival query written in UTC shortly
   after local midnight found the trips of the evening before, and one late on the day before daylight saving time starts
-  missed the first trips of the next service day, which run before midnight.
+  missed the first trips of the next service day, which run before midnight. `dateTime`, like `from` of the stop times
+  of a stop, lies within the validity of the schedule if the date it falls on in the time zone of the routes does, or
+  with routes in several time zones the date in its offset. In 4.x, the date in its offset decided: written in UTC, a
+  time shortly after local midnight was refused on the first day of the validity and accepted on the day after the last,
+  and written in `+03:00`, a time late on the last day was refused. The error of a time outside the validity shows its
+  offset.
+- **Stop times** of a stop (`/schedule/stops/{stopId}/times`) are dated by the service day they run on, and the same
+  window gives the same stop times in whatever offset `from` and `to` are written. In 4.x, they were all dated by the
+  date of `from` in its offset, so those of another service day came a day early or late and out of order, as the stop
+  times of the day before written past 24:00 in a window after midnight. A window written in UTC that ends shortly after
+  local midnight missed the stop times of the next service day, as did one late on the day before daylight saving time
+  starts.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
 - **Nearest stops** come nearest first, so that `limit` takes the nearest stops, not any within the radius. A
   `maxDistance` below 1 is refused with 400, where 0 failed with 500.
@@ -166,7 +177,8 @@ such as `walkSpeed` after `naviqore.service.walk.speed`; those starting with `ra
 A repository of a GTFS feed is `() -> new GtfsScheduleReader().read(path)`, as in the [README](../README.md). The
 interfaces of `PublicTransitService` and the query configuration are those of 4.x, but for the names of the
 [query options](#query-options). The departure and arrival time of a `Connection` include the first and the last mile,
-also where a walk is too short to be a leg, see [times at a location](#rest-api).
+also where a walk is too short to be a leg, see [times at a location](#rest-api). `Validity.isWithin(OffsetDateTime)`
+tells whether a time lies within the validity, by its date in the time zone of the routes where they share one.
 
 ### GTFS and timetable
 
@@ -176,6 +188,8 @@ also where a walk is too short to be a leg, see [times at a location](#rest-api)
   `GtfsRoutePartitioner` is `org.naviqore.timetable.RoutePartitioner`.
 - A stop time has its pickup and drop-off types (`pickupType()`, `dropOffType()`), and a transfer the routes and trips
   it applies to (`getFromRoute()`, `getToRoute()`, `getFromTrip()`, `getToTrip()`).
+- `GtfsSchedule.getStopTimes`, like `Timetable.getStopTimes`, returns each stop time with the service day on which it
+  falls into the window (`StopTimeOnServiceDay`), since a window across midnight holds stop times of two service days.
 - A GTFS stop has its `LocationType`. `GtfsScheduleBuilder.addTransfer` refuses a transfer it cannot apply when it is
   added, with an `IllegalArgumentException`, which the reader logs before it skips the row.
 

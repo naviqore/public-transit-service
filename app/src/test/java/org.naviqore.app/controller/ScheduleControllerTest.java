@@ -178,7 +178,7 @@ public class ScheduleControllerTest {
         @BeforeEach
         void setUp() {
             when(scheduleInformationService.getValidity()).thenReturn(validity);
-            when(validity.isWithin(any(LocalDate.class))).thenReturn(true);
+            when(validity.isWithin(any(OffsetDateTime.class))).thenReturn(true);
         }
 
         @Test

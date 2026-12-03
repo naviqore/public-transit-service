@@ -98,8 +98,11 @@ public class InMemoryTimetable implements Timetable {
     }
 
     @Override
-    public List<? extends StopTime> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to,
-                                                 TimeType timeType) {
+    public List<StopTimeOnServiceDay<StopTime>> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to,
+                                                             TimeType timeType) {
+        // the service days around the window in the time zone of the timetable, whatever offset it is written in
+        LocalDate firstDay = from.atZoneSameInstant(ZONE_ID).toLocalDate().minusDays(1);
+        LocalDate lastDay = to.atZoneSameInstant(ZONE_ID).toLocalDate().plusDays(1);
         List<ScheduledEvent> events = new ArrayList<>();
         for (InMemoryTrip trip : trips.values()) {
             for (StopTime stopTime : trip.getStopTimes()) {
@@ -107,12 +110,11 @@ public class InMemoryTimetable implements Timetable {
                     continue;
                 }
                 ServiceDayTime time = timeType == TimeType.DEPARTURE ? stopTime.departure() : stopTime.arrival();
-                for (LocalDate date = from.toLocalDate().minusDays(1); !date.isAfter(
-                        to.toLocalDate()); date = date.plusDays(1)) {
+                for (LocalDate date = firstDay; !date.isAfter(lastDay); date = date.plusDays(1)) {
                     Instant instant = time.toZonedDateTime(date, ZONE_ID).toInstant();
                     if (trip.getCalendar().isServiceAvailable(date) && !instant.isBefore(
                             from.toInstant()) && instant.isBefore(to.toInstant())) {
-                        events.add(new ScheduledEvent(stopTime, instant));
+                        events.add(new ScheduledEvent(new StopTimeOnServiceDay<>(stopTime, date), instant));
                     }
                 }
             }
@@ -134,7 +136,7 @@ public class InMemoryTimetable implements Timetable {
         return List.of(stop);
     }
 
-    private record ScheduledEvent(StopTime stopTime, Instant physicalInstant) {
+    private record ScheduledEvent(StopTimeOnServiceDay<StopTime> stopTime, Instant physicalInstant) {
     }
 
     private record InMemoryAgency(String name, ZoneId timezone) implements Agency {

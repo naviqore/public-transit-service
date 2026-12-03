@@ -101,7 +101,7 @@ public class ScheduleController {
     @ApiResponse(responseCode = "404", description = "Stop not found")
     @GetMapping("/stops/{stopId}/times")
     public List<StopEvent> getStopTimes(@PathVariable @Parameter(description = "ID of the stop.") String stopId,
-                                        @RequestParam(required = false) @Parameter(description = "Start of the time window, included, as an ISO-8601 date-time with offset, e.g. 2026-03-01T08:00:00+01:00 (+ as %2B in a URL). Now if omitted; its date must lie within the validity of the schedule.") OffsetDateTime from,
+                                        @RequestParam(required = false) @Parameter(description = "Start of the time window, included, as an ISO-8601 date-time with offset, e.g. 2026-03-01T08:00:00+01:00 (+ as %2B in a URL). Now if omitted; its date in the time zone of the schedule must lie within its validity.") OffsetDateTime from,
                                         @RequestParam(required = false) @Parameter(description = "End of the time window, excluded, as an ISO-8601 date-time with offset. 6 hours after from if omitted; must not be before from.") OffsetDateTime to,
                                         @RequestParam(defaultValue = DEFAULT_TIME_TYPE) @Parameter(description = "Whether to list the departures (DEPARTURE) or the arrivals (ARRIVAL) in the time window.") TimeType timeType,
                                         @RequestParam(defaultValue = DEFAULT_STOP_SCOPE) @Parameter(description = "The stops to list the times of: the stop alone (STRICT), with its children (CHILDREN), its whole station (RELATED), or all stops within the walk search radius (NEARBY).") StopScope stopScope,

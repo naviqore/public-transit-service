@@ -3,6 +3,7 @@ package org.naviqore.gtfs.schedule.model;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
+import org.naviqore.timetable.model.StopTimeOnServiceDay;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.timetable.type.AccessibilityInformation;
 import org.naviqore.timetable.type.BikeInformation;
@@ -83,7 +84,17 @@ public class GtfsSchedule implements Timetable {
     }
 
     /**
-     * Retrieves all stop times for a specific stop within a physical time window [from, to).
+     * Gets the service day on which a time is at the instant, if the trip runs that day: the time counts from noon
+     * minus 12 hours of its service day, so twelve hours after the instant minus the time is noon of that day. On an
+     * earlier service day the time is before the instant, on a later one after it.
+     */
+    private static LocalDate getServiceDay(ServiceDayTime time, Instant instant, ZoneId zone) {
+        return instant.minusSeconds(time.getTotalSeconds()).atZone(zone).plusHours(12).toLocalDate();
+    }
+
+    /**
+     * Retrieves all stop times for a specific stop within a physical time window [from, to), each on the service day on
+     * which it falls into the window.
      * <p>
      * Handles arbitrary Trip durations (>24h) and varying agency timezones.
      *
@@ -91,10 +102,11 @@ public class GtfsSchedule implements Timetable {
      * @param from     inclusive start of the physical window
      * @param to       exclusive end of the physical window
      * @param timeType whether to evaluate departure or arrival times
-     * @return chronologically sorted list of matching stop times
+     * @return chronologically sorted list of matching stop times on their service days
      */
     @Override
-    public List<StopTime> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to, TimeType timeType) {
+    public List<StopTimeOnServiceDay<StopTime>> getStopTimes(String stopId, OffsetDateTime from, OffsetDateTime to,
+                                                             TimeType timeType) {
         if (to.isBefore(from)) {
             throw new IllegalArgumentException("to must be after from");
         }
@@ -111,12 +123,10 @@ public class GtfsSchedule implements Timetable {
             };
             ZoneId zone = st.trip().getRoute().getAgency().timezone();
 
-            // calculate the range of service dates that could possibly contain this stop time:
-            // - look back from the 'from' instant by the trip's internal offset (total seconds)
-            // - an extra day is subtracted to account for the "noon minus 12h" anchor and dst shifts
-            // - latest possible service day (maxServiceDate) is simply the calendar date of 'to'
-            LocalDate minServiceDate = from.minusSeconds(serviceDayTime.getTotalSeconds()).toLocalDate().minusDays(1);
-            LocalDate maxServiceDate = to.toLocalDate();
+            // the service days on which the stop time can fall into the window, in the time zone of the agency, so that
+            // they are the same in whatever offset the window is written
+            LocalDate minServiceDate = getServiceDay(serviceDayTime, fromInstant, zone);
+            LocalDate maxServiceDate = getServiceDay(serviceDayTime, toInstant, zone);
 
             for (LocalDate date = minServiceDate; !date.isAfter(maxServiceDate); date = date.plusDays(1)) {
                 if (st.trip().getCalendar().isServiceAvailable(date)) {
@@ -124,7 +134,7 @@ public class GtfsSchedule implements Timetable {
 
                     // logical interval: '[from, to)'
                     if (!physicalInstant.isBefore(fromInstant) && physicalInstant.isBefore(toInstant)) {
-                        events.add(new ScheduledEvent(st, physicalInstant));
+                        events.add(new ScheduledEvent(st, date, physicalInstant));
                     }
                 }
             }
@@ -132,7 +142,7 @@ public class GtfsSchedule implements Timetable {
 
         return events.stream()
                 .sorted(Comparator.comparing(ScheduledEvent::physicalInstant))
-                .map(ScheduledEvent::stopTime)
+                .map(event -> new StopTimeOnServiceDay<>(event.stopTime(), event.serviceDay()))
                 .toList();
     }
 
@@ -237,9 +247,9 @@ public class GtfsSchedule implements Timetable {
     }
 
     /**
-     * Bind a stop time to its physical instant to avoid redundant re-calculations during sorting
+     * Bind a stop time on a service day to its physical instant to avoid redundant re-calculations during sorting
      */
-    private record ScheduledEvent(StopTime stopTime, Instant physicalInstant) {
+    private record ScheduledEvent(StopTime stopTime, LocalDate serviceDay, Instant physicalInstant) {
     }
 
 }

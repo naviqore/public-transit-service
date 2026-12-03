@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.naviqore.gtfs.schedule.type.ExceptionType;
+import org.naviqore.timetable.model.StopTimeOnServiceDay;
 import org.naviqore.timetable.type.ServiceDayTime;
 import org.naviqore.timetable.type.TimeType;
 import org.naviqore.timetable.type.TransferType;
@@ -193,11 +194,12 @@ class GtfsScheduleTest {
                     OffsetDateTime from = GtfsScheduleTestBuilder.Moments.WEEKDAY_8_AM;
                     OffsetDateTime until = from.plusMinutes(10);
 
-                    List<StopTime> results = schedule.getStopTimes(STOP_ID, from, until, TimeType.DEPARTURE);
+                    List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID, from, until,
+                            TimeType.DEPARTURE);
 
                     assertThat(results).hasSize(4);
-                    assertThat(results.get(0).departure().toString()).isEqualTo("08:00:00");
-                    assertThat(results.get(3).departure().toString()).isEqualTo("08:09:00");
+                    assertThat(results.get(0).stopTime().departure().toString()).isEqualTo("08:00:00");
+                    assertThat(results.get(3).stopTime().departure().toString()).isEqualTo("08:09:00");
                 }
 
                 @Test
@@ -214,11 +216,13 @@ class GtfsScheduleTest {
                     OffsetDateTime midnight = GtfsScheduleTestBuilder.Moments.WEEKDAY_12_PM.plusSeconds(1);
                     OffsetDateTime until = midnight.plusMinutes(15);
 
-                    List<StopTime> results = schedule.getStopTimes(STOP_ID, midnight, until, TimeType.DEPARTURE);
+                    List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID, midnight, until,
+                            TimeType.DEPARTURE);
 
                     // verify that trips scheduled as 24:xx:xx from previous service day are caught
                     assertThat(results).isNotEmpty();
-                    assertThat(results.getFirst().departure().getTotalSeconds()).isGreaterThanOrEqualTo(24 * 3600);
+                    ServiceDayTime departure = results.getFirst().stopTime().departure();
+                    assertThat(departure.getTotalSeconds()).isGreaterThanOrEqualTo(24 * 3600);
                 }
 
                 @Test
@@ -226,15 +230,18 @@ class GtfsScheduleTest {
                     OffsetDateTime from = GtfsScheduleTestBuilder.Moments.WEEKDAY_8_AM;
                     OffsetDateTime until = from.plusMinutes(10);
 
-                    List<StopTime> results = schedule.getStopTimes(STOP_ID, from, until, TimeType.ARRIVAL);
+                    List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID, from, until,
+                            TimeType.ARRIVAL);
 
                     assertThat(results).isNotEmpty();
                     for (int i = 0; i < results.size() - 1; i++) {
                         Instant current = results.get(i)
+                                .stopTime()
                                 .arrival()
                                 .toZonedDateTime(from.toLocalDate(), GtfsScheduleTestBuilder.ZONE_ID)
                                 .toInstant();
                         Instant next = results.get(i + 1)
+                                .stopTime()
                                 .arrival()
                                 .toZonedDateTime(from.toLocalDate(), GtfsScheduleTestBuilder.ZONE_ID)
                                 .toInstant();
@@ -253,33 +260,35 @@ class GtfsScheduleTest {
                 @Nested
                 class ServiceBoardScenarios {
 
-                    private void assertWeekendAndHolidayBehavior(List<StopTime> departures) {
+                    private void assertWeekendAndHolidayBehavior(List<StopTimeOnServiceDay<StopTime>> departures) {
                         List<ServiceDayTime> expectedTimes = List.of(ServiceDayTime.parse("08:15:00"),
                                 ServiceDayTime.parse("08:15:00"), ServiceDayTime.parse("09:15:00"),
                                 ServiceDayTime.parse("09:15:00"));
-                        assertThat(departures).extracting(StopTime::departure).containsExactlyElementsOf(expectedTimes);
+                        assertThat(departures).extracting(st -> st.stopTime().departure())
+                                .containsExactlyElementsOf(expectedTimes);
 
                         List<String> expectedTrips = List.of("route1_we_f_4", "route1_we_r_4", "route1_we_f_5",
                                 "route1_we_r_5");
-                        assertThat(departures).extracting(st -> st.trip().getId())
+                        assertThat(departures).extracting(st -> st.stopTime().trip().getId())
                                 .containsExactlyElementsOf(expectedTrips);
                     }
 
                     @Test
                     void shouldResolveWeekdayStationBoard() {
-                        List<StopTime> results = schedule.getStopTimes(STOP_ID,
+                        List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID,
                                 GtfsScheduleTestBuilder.Moments.WEEKDAY_8_AM,
                                 GtfsScheduleTestBuilder.Moments.WEEKDAY_8_AM.plusMinutes(10), TimeType.DEPARTURE);
 
                         List<ServiceDayTime> expected = List.of(ServiceDayTime.parse("08:00:00"),
                                 ServiceDayTime.parse("08:03:00"), ServiceDayTime.parse("08:09:00"),
                                 ServiceDayTime.parse("08:09:00"));
-                        assertThat(results).extracting(StopTime::departure).containsExactlyElementsOf(expected);
+                        assertThat(results).extracting(st -> st.stopTime().departure())
+                                .containsExactlyElementsOf(expected);
                     }
 
                     @Test
                     void shouldResolveWeekendStationBoard() {
-                        List<StopTime> results = schedule.getStopTimes(STOP_ID,
+                        List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID,
                                 GtfsScheduleTestBuilder.Moments.WEEKEND_8_AM,
                                 GtfsScheduleTestBuilder.Moments.WEEKEND_8_AM.plusHours(2), TimeType.DEPARTURE);
 
@@ -288,7 +297,7 @@ class GtfsScheduleTest {
 
                     @Test
                     void shouldResolveHolidayStationBoard() {
-                        List<StopTime> results = schedule.getStopTimes(STOP_ID,
+                        List<StopTimeOnServiceDay<StopTime>> results = schedule.getStopTimes(STOP_ID,
                                 GtfsScheduleTestBuilder.Moments.HOLIDAY_8_AM,
                                 GtfsScheduleTestBuilder.Moments.HOLIDAY_8_AM.plusHours(2), TimeType.DEPARTURE);
 
