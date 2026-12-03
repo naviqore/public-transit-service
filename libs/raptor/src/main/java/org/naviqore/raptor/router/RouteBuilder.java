@@ -1,10 +1,14 @@
 package org.naviqore.raptor.router;
 
+import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
-import java.time.ZoneId;
+import java.time.*;
+import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneOffsetTransitionRule;
+import java.time.zone.ZoneRules;
 import java.util.*;
 
 /**
@@ -30,6 +34,7 @@ class RouteBuilder {
     private static final int SECONDS_IN_DAY = 86400;
 
     private final String routeId;
+    @Getter
     private final ZoneId zoneId;
     private final Map<Integer, String> stopSequence = new HashMap<>();
     private final Map<String, StopTime[]> trips = new HashMap<>();
@@ -153,18 +158,43 @@ class RouteBuilder {
 
     /**
      * Gets the seconds a service day of a zone can begin after the one before, in ascending order: a day, and a day
-     * less or more the amount of each change of time in the rules of the zone. GTFS counts the times of a service day
-     * from twelve hours before its noon, so in Zurich the day daylight saving time starts begins 23 hours after the day
-     * before, and the day it ends 25 hours. A zone without changes of time has days of 24 hours only.
+     * less or more the amount of each change of time in the rules of the zone and between the first and the last
+     * service day. GTFS counts the times of a service day from twelve hours before its noon, so in Zurich the day
+     * daylight saving time starts begins 23 hours after the day before, and the day it ends 25 hours. A zone without
+     * changes of time has days of 24 hours only. A change a zone makes once, or by another calendar as Morocco does by
+     * Ramadan, has no rule and counts only between the service days.
+     *
+     * @param firstServiceDay the first service day of the trips, or null if not known: then only the rules count.
+     * @param lastServiceDay  the last service day of the trips, or null if not known.
      */
-    private static int[] dayLengths(ZoneId zoneId) {
+    static int[] dayLengths(ZoneId zoneId, @Nullable LocalDate firstServiceDay, @Nullable LocalDate lastServiceDay) {
+        ZoneRules rules = zoneId.getRules();
         SortedSet<Integer> dayLengths = new TreeSet<>(List.of(SECONDS_IN_DAY));
-        for (ZoneOffsetTransitionRule rule : zoneId.getRules().getTransitionRules()) {
-            int secondsSetBack = rule.getOffsetBefore().getTotalSeconds() - rule.getOffsetAfter().getTotalSeconds();
-            dayLengths.add(SECONDS_IN_DAY + secondsSetBack);
+        for (ZoneOffsetTransitionRule rule : rules.getTransitionRules()) {
+            dayLengths.add(dayLength(rule.getOffsetBefore(), rule.getOffsetAfter()));
+        }
+
+        // a change between the noons of two service days sets how much later the second begins; beyond the changes the
+        // zone lists, its rules apply
+        if (firstServiceDay != null && lastServiceDay != null) {
+            Instant firstNoon = firstServiceDay.atTime(LocalTime.NOON).atZone(zoneId).toInstant();
+            Instant lastNoon = lastServiceDay.atTime(LocalTime.NOON).atZone(zoneId).toInstant();
+            for (ZoneOffsetTransition transition : rules.getTransitions()) {
+                Instant instant = transition.getInstant();
+                if (instant.isAfter(firstNoon) && !instant.isAfter(lastNoon)) {
+                    dayLengths.add(dayLength(transition.getOffsetBefore(), transition.getOffsetAfter()));
+                }
+            }
         }
 
         return dayLengths.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /**
+     * Gets the seconds a service day begins after the one before when the clocks change in between.
+     */
+    private static int dayLength(ZoneOffset offsetBefore, ZoneOffset offsetAfter) {
+        return SECONDS_IN_DAY + offsetBefore.getTotalSeconds() - offsetAfter.getTotalSeconds();
     }
 
     /**
@@ -261,8 +291,10 @@ class RouteBuilder {
      * passengers board and alight at other stops. Each trip joins the first container of its boarding and alighting
      * whose last trip it does not overtake, so the trips of a container are in the same order at every stop, and whose
      * trips of a later day it keeps its order with, see {@link #keepsOrderOverDays}.
+     *
+     * @param dayLengths the seconds a service day of the zone can begin after the one before, see {@link #dayLengths}.
      */
-    List<RouteContainer> build() {
+    List<RouteContainer> build(int[] dayLengths) {
         log.debug("Validating and building route {}", routeId);
         validate();
 
@@ -274,7 +306,6 @@ class RouteBuilder {
 
         // populate the trips of each container in the same order as sortedEntries, LinkedHashMap stores insertion order
         byte[] allAccess = allAccess(stopSequence.size());
-        int[] dayLengths = dayLengths(zoneId);
         List<byte[]> containerAccess = new ArrayList<>();
         List<LinkedHashMap<String, StopTime[]>> containerTrips = new ArrayList<>();
         for (Map.Entry<String, StopTime[]> entry : sortedEntries) {

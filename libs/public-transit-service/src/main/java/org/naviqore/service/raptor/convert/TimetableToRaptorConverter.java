@@ -85,6 +85,8 @@ public class TimetableToRaptorConverter {
     public RaptorRouter run() {
         log.info("Converting {} trips from timetable to RAPTOR data model", schedule.getTrips().size());
 
+        // the trips of a route keep their order over each change of time of its zone while the timetable is valid
+        builder.setServiceDays(schedule.getStartDate(), schedule.getEndDate());
         for (Route route : schedule.getRoutes().values()) {
             for (RoutePartitioner.SubRoute subRoute : partitioner.getSubRoutes(route)) {
                 addRoute(subRoute);

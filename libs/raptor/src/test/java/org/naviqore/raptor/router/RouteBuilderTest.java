@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.LocalDate;
+import java.time.Month;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RouteBuilderTest {
 
     private static final ZoneId ZONE_ID = ZoneId.of("UTC");
+    private static final int[] DAY_LENGTHS = RouteBuilder.dayLengths(ZONE_ID, null, null);
 
     private static final String ROUTE_1 = "route1";
     private static final String TRIP_1 = "trip1";
@@ -162,7 +165,7 @@ class RouteBuilderTest {
             builder.addStopTime(TRIP_1, 2, STOP_3, stopTime3);
             builder.addStopTime(TRIP_1, 3, STOP_1, stopTime4);
 
-            assertDoesNotThrow(builder::build);
+            assertDoesNotThrow(() -> builder.build(DAY_LENGTHS));
         }
 
         @Test
@@ -177,7 +180,7 @@ class RouteBuilderTest {
             builder.addStopTime(TRIP_1, 3, STOP_1, stopTime4);
             builder.addStopTime(TRIP_1, 2, STOP_3, stopTime3);
 
-            assertDoesNotThrow(builder::build);
+            assertDoesNotThrow(() -> builder.build(DAY_LENGTHS));
         }
 
         @Test
@@ -222,7 +225,7 @@ class RouteBuilderTest {
                 builder.addStopTime(TRIP_1, 1, STOP_2, stopTime2);
                 builder.addStopTime(TRIP_1, 2, STOP_3, stopTime3);
 
-                assertDoesNotThrow(() -> builder.build());
+                assertDoesNotThrow(() -> builder.build(DAY_LENGTHS));
             }
 
             @Test
@@ -233,7 +236,8 @@ class RouteBuilderTest {
                 builder.addStopTime(TRIP_1, 0, STOP_1, stopTime1);
                 builder.addStopTime(TRIP_1, 1, STOP_2, stopTime2);
 
-                IllegalStateException exception = assertThrows(IllegalStateException.class, () -> builder.build());
+                IllegalStateException exception = assertThrows(IllegalStateException.class,
+                        () -> builder.build(DAY_LENGTHS));
                 assertTrue(exception.getMessage().contains("Stop time at stop 2 on trip trip1 not set."));
             }
         }
@@ -279,8 +283,8 @@ class RouteBuilderTest {
 
                 // build route containers
                 List<RouteBuilder.RouteContainer> containers = new ArrayList<>();
-                containers.addAll(builder.build());
-                containers.addAll(builder2.build());
+                containers.addAll(builder.build(DAY_LENGTHS));
+                containers.addAll(builder2.build(DAY_LENGTHS));
                 containers.sort(Comparator.naturalOrder());
 
                 // check order
@@ -295,6 +299,7 @@ class RouteBuilderTest {
 
             private static final String TRIP_2 = "trip2";
             private static final String TRIP_3 = "trip3";
+            private int[] dayLengths = DAY_LENGTHS;
 
             @BeforeEach
             void setUp() {
@@ -309,7 +314,7 @@ class RouteBuilderTest {
             }
 
             private List<List<String>> buildTripIdsPerContainer() {
-                List<RouteBuilder.RouteContainer> containers = builder.build();
+                List<RouteBuilder.RouteContainer> containers = builder.build(dayLengths);
                 assertTrue(containers.stream().allMatch(container -> container.id().equals(ROUTE_1)),
                         "Route containers should keep the id of the route");
                 return containers.stream().map(container -> List.copyOf(container.trips().keySet())).toList();
@@ -411,9 +416,11 @@ class RouteBuilderTest {
 
                 @BeforeEach
                 void setUp() {
-                    builder = new RouteBuilder(ROUTE_1, ZoneId.of("Europe/Zurich"), STOP_IDS_1);
+                    ZoneId zoneId = ZoneId.of("Europe/Zurich");
+                    builder = new RouteBuilder(ROUTE_1, zoneId, STOP_IDS_1);
                     builder.addTrip(TRIP_1);
                     builder.addTrip(TRIP_2);
+                    dayLengths = RouteBuilder.dayLengths(zoneId, null, null);
                 }
 
                 @ParameterizedTest
@@ -438,6 +445,37 @@ class RouteBuilderTest {
                     assertEquals(List.of(List.of(TRIP_1, TRIP_3, TRIP_2)), buildTripIdsPerContainer());
                 }
             }
+        }
+    }
+
+    /**
+     * The service days of a zone begin a day apart, or as much less or more as the clocks change in between, as the
+     * times of a service day count from twelve hours before its noon.
+     */
+    @Nested
+    class DayLengths {
+
+        @Test
+        void shouldGiveTheChangesOfTimeInTheRulesOfTheZoneOnAnyServiceDays() {
+            // in Zurich daylight saving time starts in March and ends in October, by the rules of the zone
+            ZoneId zoneId = ZoneId.of("Europe/Zurich");
+            int[] dayLengths = {82800, 86400, 90000};
+            LocalDate june = LocalDate.of(2026, Month.JUNE, 1);
+
+            assertArrayEquals(dayLengths, RouteBuilder.dayLengths(zoneId, null, null));
+            assertArrayEquals(dayLengths, RouteBuilder.dayLengths(zoneId, june, june.plusDays(29)));
+        }
+
+        @Test
+        void shouldAddTheChangesOfTimeBetweenTheNoonsOfTheServiceDays() {
+            // Morocco sets its clocks by Ramadan, on dates the zone lists without a rule: forward on 22 March 2026 at
+            // 02:00, so that day begins 23 hours after the day before
+            ZoneId zoneId = ZoneId.of("Africa/Casablanca");
+            LocalDate day = LocalDate.of(2026, Month.MARCH, 22);
+
+            assertArrayEquals(new int[]{86400}, RouteBuilder.dayLengths(zoneId, null, null));
+            assertArrayEquals(new int[]{82800, 86400}, RouteBuilder.dayLengths(zoneId, day.minusDays(1), day));
+            assertArrayEquals(new int[]{86400}, RouteBuilder.dayLengths(zoneId, day, day.plusDays(9)));
         }
     }
 }

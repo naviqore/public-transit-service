@@ -1,9 +1,12 @@
 package org.naviqore.raptor.router;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.naviqore.raptor.router.QueryState.NO_INDEX;
 
@@ -47,10 +50,11 @@ public class RaptorRouterBuilder {
     private final Set<String> refusingStops = new HashSet<>();
     private final Map<String, Set<String>> refusedWalks = new HashMap<>();
     private final List<TripTransfer> tripTransfers = new ArrayList<>();
-
     int stopTimeSize = 0;
     int routeStopSize = 0;
     int transferSize = 0;
+    private @Nullable LocalDate firstServiceDay;
+    private @Nullable LocalDate lastServiceDay;
 
     public RaptorRouterBuilder(RaptorConfig config) {
         this.config = config;
@@ -208,6 +212,19 @@ public class RaptorRouterBuilder {
         return this;
     }
 
+    /**
+     * Sets the first and the last service day of the trips, so that the trips of a route keep their order over each
+     * change of time of its zone on these days, also over one the zone has no rule for, such as the changes of Morocco,
+     * which follow Ramadan. Without them, the order holds over the changes in the rules of the zones only.
+     */
+    public RaptorRouterBuilder setServiceDays(LocalDate firstServiceDay, LocalDate lastServiceDay) {
+        log.debug("Setting service days: firstServiceDay={}, lastServiceDay={}", firstServiceDay, lastServiceDay);
+        this.firstServiceDay = firstServiceDay;
+        this.lastServiceDay = lastServiceDay;
+
+        return this;
+    }
+
     private void checkStopExists(String stopId) {
         if (!stops.contains(stopId)) {
             throw new IllegalArgumentException("Stop " + stopId + " does not exist");
@@ -265,9 +282,12 @@ public class RaptorRouterBuilder {
     }
 
     private List<RouteBuilder.RouteContainer> buildAndSortRouteContainers() {
+        // the service days of a zone are as far apart on each of its routes
+        Map<ZoneId, int[]> dayLengths = new ConcurrentHashMap<>();
         List<RouteBuilder.RouteContainer> routeContainers = routeBuilders.values()
                 .parallelStream()
-                .flatMap(routeBuilder -> routeBuilder.build().stream())
+                .flatMap(routeBuilder -> routeBuilder.build(dayLengths.computeIfAbsent(routeBuilder.getZoneId(),
+                        zoneId -> RouteBuilder.dayLengths(zoneId, firstServiceDay, lastServiceDay))).stream())
                 .sorted()
                 .toList();
 
