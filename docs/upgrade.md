@@ -130,7 +130,12 @@ The detail of an `unsupported-routing-feature` error names the parameter that is
   the dates it reaches there. A walk with no ride before or after it is written in the offset of `dateTime`, and with
   routes in several time zones, the dates are those in that offset. In 4.x, an arrival query written in UTC shortly
   after local midnight found the trips of the evening before, and one late on the day before daylight saving time starts
-  missed the first trips of the next service day, which run before midnight.
+  missed the first trips of the next service day, which run before midnight. `dateTime`, like `from` of the stop times
+  of a stop, lies within the validity of the schedule if the date it falls on in the time zone of the routes does, or
+  with routes in several time zones the date in its offset. In 4.x, the date in its offset decided: written in UTC, a
+  time shortly after local midnight was refused on the first day of the validity and accepted on the day after the last,
+  and written in `+03:00`, a time late on the last day was refused. The error of a time outside the validity shows its
+  offset.
 - **Ties.** Of equally good connections, the same one is reported on every start of the service.
 - **Nearest stops** come nearest first, so that `limit` takes the nearest stops, not any within the radius. A
   `maxDistance` below 1 is refused with 400, where 0 failed with 500.
@@ -166,7 +171,8 @@ such as `walkSpeed` after `naviqore.service.walk.speed`; those starting with `ra
 A repository of a GTFS feed is `() -> new GtfsScheduleReader().read(path)`, as in the [README](../README.md). The
 interfaces of `PublicTransitService` and the query configuration are those of 4.x, but for the names of the
 [query options](#query-options). The departure and arrival time of a `Connection` include the first and the last mile,
-also where a walk is too short to be a leg, see [times at a location](#rest-api).
+also where a walk is too short to be a leg, see [times at a location](#rest-api). `Validity.isWithin(OffsetDateTime)`
+tells whether a time lies within the validity, by its date in the time zone of the routes where they share one.
 
 ### GTFS and timetable
 

@@ -72,7 +72,8 @@ final class RequestValidator {
     }
 
     /**
-     * Validates datetime is within schedule validity period and sets default if null.
+     * Validates that the date of a datetime in the time zone of the schedule is within its validity period and sets the
+     * default if null.
      *
      * @return validated datetime (or current datetime if null)
      * @throws InvalidDateTimeException if datetime is outside validity period
@@ -81,7 +82,7 @@ final class RequestValidator {
                                                         ScheduleInformationService service) {
         dateTime = (dateTime == null) ? OffsetDateTime.now(ZoneId.systemDefault()) : dateTime;
 
-        if (service.getValidity().isWithin(dateTime.toLocalDate())) {
+        if (service.getValidity().isWithin(dateTime)) {
             return dateTime;
         }
 
@@ -90,7 +91,7 @@ final class RequestValidator {
 
         throw new InvalidDateTimeException(
                 String.format("DateTime '%s' is outside the schedule validity period. Valid range is '%s' to '%s'.",
-                        dateTime.truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                        dateTime.truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                         startDate.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
                         endDate.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)));
     }

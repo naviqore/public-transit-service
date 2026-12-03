@@ -196,7 +196,7 @@ public class RoutingController {
      */
     private static final class Descriptions {
 
-        private static final String DATE_TIME = "Time to leave at or after, or for timeType ARRIVAL to arrive at or before, as an ISO-8601 date-time with offset, e.g. 2026-03-01T08:00:00+01:00 (+ as %2B in a URL). Now if omitted; its date must lie within the validity of the schedule.";
+        private static final String DATE_TIME = "Time to leave at or after, or for timeType ARRIVAL to arrive at or before, as an ISO-8601 date-time with offset, e.g. 2026-03-01T08:00:00+01:00 (+ as %2B in a URL). Now if omitted; its date in the time zone of the schedule must lie within its validity.";
         private static final String TIME_TYPE = "Whether dateTime is a departure (DEPARTURE) or an arrival (ARRIVAL).";
         private static final String TIME_WINDOW_DURATION = "Time window in seconds after dateTime, or before it for timeType ARRIVAL, in which the connections leave (arrive); 0 for none. A window longer than naviqore.routing.time-window-duration-maximum, a day by default, is refused with 400.";
         private static final String MAX_WALK_DURATION = "Longest walk in seconds, between stops and to and from a location. No limit if omitted.";
