@@ -6,8 +6,10 @@ import java.io.IOException;
  * Public transit service with methods for retrieving stops, trips, routes, and connections.
  * <p>
  * A service answers with its schedule alone, or with a realtime update of it: then a trip the update names runs at the
- * times it expects or is canceled, and the service gives its scheduled times as well, see {@link StopTime} and
- * {@link Trip}. The service does not update itself; its user builds the updated service, see {@link #withRealtime()}.
+ * times it expects or is canceled. The service gives the scheduled times, and the expected times beside them, see
+ * {@link StopTime}, {@link Trip} and {@link Connection}; a query may also be answered as scheduled, see
+ * {@link RealtimeMode}. The service does not update itself; its user builds the updated service, see
+ * {@link #withRealtime()}.
  */
 public interface PublicTransitService extends ScheduleInformationService, ConnectionRoutingService {
 

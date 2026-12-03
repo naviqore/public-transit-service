@@ -40,7 +40,8 @@ import java.util.*;
  * <p>
  * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, is
  * left out, and the reader logs how many were left out for which reason. If most trip updates name trips the timetable
- * does not have, the feed likely refers to another version of the GTFS schedule.
+ * does not have, the feed likely refers to another version of the GTFS schedule; the reader warns of that, and of a
+ * feed whose header names another version than the feed_version of the timetable.
  */
 @Slf4j
 public class GtfsRealtimeReader {
@@ -259,6 +260,13 @@ public class GtfsRealtimeReader {
             log.info(
                     "Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of " + "their trip, {} trips with times that run backward",
                     total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
+
+            Optional<String> scheduleVersion = timetable.getVersion();
+            if (header.hasFeedVersion() && scheduleVersion.isPresent() && !scheduleVersion.get()
+                    .equals(header.getFeedVersion())) {
+                log.warn("The feed refers to version '{}' of the GTFS schedule, but the timetable is version '{}'",
+                        header.getFeedVersion(), scheduleVersion.get());
+            }
 
             int unknown = outcomes.getOrDefault(Outcome.UNKNOWN_TRIP, 0);
             if (unknown > total / 2) {

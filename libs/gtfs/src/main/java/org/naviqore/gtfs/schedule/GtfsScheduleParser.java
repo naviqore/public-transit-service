@@ -38,12 +38,12 @@ class GtfsScheduleParser {
             DayOfWeek.TUESDAY, "wednesday", DayOfWeek.WEDNESDAY, "thursday", DayOfWeek.THURSDAY, "friday",
             DayOfWeek.FRIDAY, "saturday", DayOfWeek.SATURDAY, "sunday", DayOfWeek.SUNDAY);
     private static final EnumMap<GtfsScheduleFile, Function<CSVRecord, ParsedRecord>> READERS = new EnumMap<>(
-            Map.of(GtfsScheduleFile.AGENCY, GtfsScheduleParser::readAgency, GtfsScheduleFile.CALENDAR,
-                    GtfsScheduleParser::readCalendar, GtfsScheduleFile.CALENDAR_DATES,
-                    GtfsScheduleParser::readCalendarDate, GtfsScheduleFile.STOPS, GtfsScheduleParser::readStop,
-                    GtfsScheduleFile.ROUTES, GtfsScheduleParser::readRoute, GtfsScheduleFile.TRIPS,
-                    GtfsScheduleParser::readTrip, GtfsScheduleFile.STOP_TIMES, GtfsScheduleParser::readStopTime,
-                    GtfsScheduleFile.TRANSFERS, GtfsScheduleParser::readTransfer));
+            Map.of(GtfsScheduleFile.FEED_INFO, GtfsScheduleParser::readFeedInfo, GtfsScheduleFile.AGENCY,
+                    GtfsScheduleParser::readAgency, GtfsScheduleFile.CALENDAR, GtfsScheduleParser::readCalendar,
+                    GtfsScheduleFile.CALENDAR_DATES, GtfsScheduleParser::readCalendarDate, GtfsScheduleFile.STOPS,
+                    GtfsScheduleParser::readStop, GtfsScheduleFile.ROUTES, GtfsScheduleParser::readRoute,
+                    GtfsScheduleFile.TRIPS, GtfsScheduleParser::readTrip, GtfsScheduleFile.STOP_TIMES,
+                    GtfsScheduleParser::readStopTime, GtfsScheduleFile.TRANSFERS, GtfsScheduleParser::readTransfer));
 
     private final GtfsScheduleBuilder builder;
 
@@ -72,6 +72,19 @@ class GtfsScheduleParser {
                 throw e;
             };
         }
+    }
+
+    private static ParsedRecord readFeedInfo(CSVRecord record) {
+        String version = Utils.getStringFieldOrDefault(record, "feed_version", "");
+        return builder -> {
+            try {
+                builder.setFeedVersion(version.isEmpty() ? null : version);
+                return true;
+            } catch (IllegalArgumentException e) {
+                log.warn("Skipping feed info: {}", e.getMessage());
+                return false;
+            }
+        };
     }
 
     private static ParsedRecord readAgency(CSVRecord record) {

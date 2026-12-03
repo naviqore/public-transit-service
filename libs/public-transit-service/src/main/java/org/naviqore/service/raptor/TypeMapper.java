@@ -38,30 +38,29 @@ public final class TypeMapper {
     }
 
     /**
-     * Maps a trip on a service day: at the times its realtime update expects, if it has one that day, and as
-     * scheduled.
+     * Maps a trip on a service day: as scheduled, and at the times its realtime update expects, if it has one that
+     * day.
      */
     public static Trip map(org.naviqore.timetable.model.Trip trip, LocalDate date, @Nullable TripUpdate update) {
         // create stop times, counted from the start of the service day, which is the same for all of them
         ZoneId zoneId = trip.getRoute().getAgency().timezone();
         Instant startOfServiceDay = START_OF_SERVICE_DAY.toZonedDateTime(date, zoneId).toInstant();
         List<? extends org.naviqore.timetable.model.StopTime> scheduledStopTimes = trip.getStopTimes();
-        // a canceled trip is expected at no times, so it is given at the scheduled ones
+        // a canceled trip is expected at no times
         List<StopTimeUpdate> stopTimeUpdates = update == null || update.canceled() ? null : update.stopTimeUpdates();
         List<RaptorServiceStopTime> stopTimes = new ArrayList<>(scheduledStopTimes.size());
         for (int i = 0; i < scheduledStopTimes.size(); i++) {
             org.naviqore.timetable.model.StopTime stopTime = scheduledStopTimes.get(i);
-            OffsetDateTime scheduledArrival = toOffsetDateTime(stopTime.arrival(), startOfServiceDay, zoneId);
-            OffsetDateTime scheduledDeparture = toOffsetDateTime(stopTime.departure(), startOfServiceDay, zoneId);
+            OffsetDateTime arrival = toOffsetDateTime(stopTime.arrival(), startOfServiceDay, zoneId);
+            OffsetDateTime departure = toOffsetDateTime(stopTime.departure(), startOfServiceDay, zoneId);
             if (stopTimeUpdates != null) {
                 StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
-                stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()),
+                stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()), arrival, departure,
                         toOffsetDateTime(stopTimeUpdate.arrival(), startOfServiceDay, zoneId),
-                        toOffsetDateTime(stopTimeUpdate.departure(), startOfServiceDay, zoneId), scheduledArrival,
-                        scheduledDeparture, stopTimeUpdate.skipped()));
+                        toOffsetDateTime(stopTimeUpdate.departure(), startOfServiceDay, zoneId),
+                        stopTimeUpdate.skipped()));
             } else {
-                stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()), scheduledArrival, scheduledDeparture,
-                        scheduledArrival, scheduledDeparture, false));
+                stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()), arrival, departure, null, null, false));
             }
         }
 
@@ -115,6 +114,10 @@ public final class TypeMapper {
     /**
      * Maps a connection between its departure and arrival time, with a first and a last mile leg if any, whose rides
      * take their trips from the given trips, which the connections of one query share.
+     * <p>
+     * The connection is routed at the expected times of the rides with a realtime update, so its walks and its own
+     * times are at their expected times where their ride has one: each is as much later than scheduled as its ride, see
+     * {@link Connection}.
      */
     public static Connection map(org.naviqore.raptor.Connection connection, @Nullable Leg firstMile,
                                  @Nullable Leg lastMile, OffsetDateTime departureTime, OffsetDateTime arrivalTime,
@@ -133,7 +136,118 @@ public final class TypeMapper {
             legs.addLast(lastMile);
         }
 
-        return new RaptorServiceConnection(legs, departureTime, arrivalTime);
+        PublicTransitLeg firstRide = getRide(legs, 0, true);
+        PublicTransitLeg lastRide = getRide(legs, legs.size() - 1, false);
+        Duration departureShift = firstRide == null ? null : getDepartureShift(firstRide);
+        Duration arrivalShift = lastRide == null ? null : getArrivalShift(lastRide);
+
+        List<Leg> scheduledLegs = new ArrayList<>(legs.size());
+        for (int i = 0; i < legs.size(); i++) {
+            scheduledLegs.add(atScheduledTimes(legs, i));
+        }
+
+        return new RaptorServiceConnection(scheduledLegs,
+                departureShift == null ? departureTime : departureTime.minus(departureShift),
+                arrivalShift == null ? arrivalTime : arrivalTime.minus(arrivalShift),
+                departureShift == null ? null : departureTime, arrivalShift == null ? null : arrivalTime);
+    }
+
+    /**
+     * Gets a leg of a connection at its scheduled times: a walk as much earlier than its times as the ride that times
+     * it is expected later, if that ride has a realtime update, and a ride as it is.
+     */
+    private static Leg atScheduledTimes(List<Leg> legs, int index) {
+        Leg leg = legs.get(index);
+        if (leg instanceof PublicTransitLeg) {
+            return leg;
+        }
+
+        Duration shift = getWalkShift(legs, index);
+        if (shift == null) {
+            return leg;
+        }
+
+        return switch (leg) {
+            case RaptorServiceWalk walk -> walk.expectedLaterBy(shift);
+            case RaptorServiceTransfer transfer -> transfer.expectedLaterBy(shift);
+            default -> throw new IllegalStateException("Unexpected leg " + leg);
+        };
+    }
+
+    /**
+     * Gets how much later than scheduled the ride that times a walk is expected: the ride before the walk, if the walk
+     * leaves as it arrives, the walks between them included, else the ride after the walk, if the walk reaches it as it
+     * departs, else the nearest ride before the walk, or after it if there is none.
+     *
+     * @return the shift, or null if that ride has no realtime update or there is no ride
+     */
+    private static @Nullable Duration getWalkShift(List<Leg> legs, int index) {
+        for (int i = index; i > 0 && isWithoutWait(legs.get(i - 1), legs.get(i)); i--) {
+            if (legs.get(i - 1) instanceof PublicTransitLeg ride) {
+                return getArrivalShift(ride);
+            }
+        }
+        for (int i = index; i < legs.size() - 1 && isWithoutWait(legs.get(i), legs.get(i + 1)); i++) {
+            if (legs.get(i + 1) instanceof PublicTransitLeg ride) {
+                return getDepartureShift(ride);
+            }
+        }
+
+        PublicTransitLeg before = getRide(legs, index, false);
+        if (before != null) {
+            return getArrivalShift(before);
+        }
+        PublicTransitLeg after = getRide(legs, index, true);
+        return after == null ? null : getDepartureShift(after);
+    }
+
+    // whether a leg follows another without a wait, at the times they are routed at: a ride at its expected times
+    private static boolean isWithoutWait(Leg leg, Leg next) {
+        OffsetDateTime arrival = switch (leg) {
+            case PublicTransitLeg ride ->
+                    ride.getArrival().getExpectedArrivalTime().orElse(ride.getArrival().getArrivalTime());
+            case Walk walk -> walk.getArrivalTime();
+            case Transfer transfer -> transfer.getArrivalTime();
+            default -> throw new IllegalStateException("Unexpected leg " + leg);
+        };
+        OffsetDateTime departure = switch (next) {
+            case PublicTransitLeg ride ->
+                    ride.getDeparture().getExpectedDepartureTime().orElse(ride.getDeparture().getDepartureTime());
+            case Walk walk -> walk.getDepartureTime();
+            case Transfer transfer -> transfer.getDepartureTime();
+            default -> throw new IllegalStateException("Unexpected leg " + next);
+        };
+        return arrival.isEqual(departure);
+    }
+
+    /**
+     * Gets the nearest ride of the legs from an index on, after it or before it.
+     *
+     * @return the ride, or null if there is none
+     */
+    private static @Nullable PublicTransitLeg getRide(List<Leg> legs, int index, boolean after) {
+        for (int i = index; i >= 0 && i < legs.size(); i += after ? 1 : -1) {
+            if (legs.get(i) instanceof PublicTransitLeg ride) {
+                return ride;
+            }
+        }
+        return null;
+    }
+
+    // how much later than scheduled a ride is expected to depart, or null if its trip has no realtime update
+    private static @Nullable Duration getDepartureShift(PublicTransitLeg ride) {
+        StopTime departure = ride.getDeparture();
+        return departure.getExpectedDepartureTime()
+                .map(expected -> Duration.between(departure.getDepartureTime(), expected))
+                .orElse(null);
+    }
+
+    // how much later than scheduled a ride is expected to arrive, or null if its trip has no realtime update
+    private static @Nullable Duration getArrivalShift(PublicTransitLeg ride) {
+        StopTime arrival = ride.getArrival();
+        return arrival.getExpectedArrivalTime()
+                .map(expected -> Duration.between(arrival.getArrivalTime(), expected))
+                .orElse(null);
     }
 
     public static Leg map(org.naviqore.raptor.Leg leg, Timetable schedule) {
@@ -184,6 +298,7 @@ public final class TypeMapper {
                 .wheelchairAccessible(config.isWheelchairAccessible())
                 .bikeAllowed(config.isBikeAllowed())
                 .travelModes(map(config.getTravelModes()))
+                .realtime(config.getRealtimeMode() == RealtimeMode.REALTIME)
                 .build();
     }
 

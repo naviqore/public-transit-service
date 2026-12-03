@@ -1,5 +1,9 @@
 package org.naviqore.gtfs.realtime;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.google.transit.realtime.GtfsRealtime;
 import com.google.transit.realtime.GtfsRealtime.TripDescriptor.ScheduleRelationship;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +16,7 @@ import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.realtime.TripUpdate;
 import org.naviqore.timetable.type.AccessibilityInformation;
 import org.naviqore.timetable.type.ServiceDayTime;
+import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -104,6 +109,38 @@ class GtfsRealtimeReaderTest {
             builder.addStopTime(id, stopsAndTimes[i], ServiceDayTime.parse(stopsAndTimes[i + 1]),
                     ServiceDayTime.parse(stopsAndTimes[i + 2]));
         }
+    }
+
+    /**
+     * The warnings of reading a feed whose header names a version of the schedule against a schedule of a version.
+     */
+    private static List<String> warningsOfReading(String feedVersion, String scheduleVersion) {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.setFeedVersion(scheduleVersion);
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.0, 8.0);
+        builder.addRoute("route", "agency", "1", "A - B", RouteType.parse(3));
+        addTrip(builder, "trip", "daily", "A", "10:00:00", "10:00:00", "B", "10:10:00", "10:10:00");
+        GtfsSchedule versioned = builder.build();
+        GtfsRealtime.FeedMessage.Builder feed = feed(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET,
+                tripUpdate("trip", ScheduleRelationship.CANCELED)).toBuilder();
+        feed.getHeaderBuilder().setFeedVersion(feedVersion);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(GtfsRealtimeReader.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            new GtfsRealtimeReader().read(feed.build(), versioned);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     @BeforeEach
@@ -304,6 +341,13 @@ class GtfsRealtimeReaderTest {
     @Test
     void timeBeforeTheServiceDay_isLeftOut() {
         assertThat(readTrip(tripUpdate("trip").addStopTimeUpdate(stop("A").setDeparture(delay(-11 * 3600))))).isEmpty();
+    }
+
+    @Test
+    void feedOfAnotherVersionOfTheSchedule_isWarnedOf() {
+        assertThat(warningsOfReading("2", "1")).containsExactly(
+                "The feed refers to version '2' of the GTFS schedule, but the timetable is version '1'");
+        assertThat(warningsOfReading("1", "1")).isEmpty();
     }
 
     @Test

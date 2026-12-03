@@ -40,13 +40,13 @@ class ConnectionStopToStop extends ConnectionQueryTemplate<Stop, Stop> {
     @Override
     protected Connection postprocessDepartureConnection(Stop source, org.naviqore.raptor.Connection connection,
                                                         Stop target) {
-        return utils.composeConnection(connection);
+        return compose(RoutingQueryUtils.Mile.NONE, connection, RoutingQueryUtils.Mile.NONE);
     }
 
     @Override
     protected Connection postprocessArrivalConnection(Stop source, org.naviqore.raptor.Connection connection,
                                                       Stop target) {
-        return utils.composeConnection(connection);
+        return compose(RoutingQueryUtils.Mile.NONE, connection, RoutingQueryUtils.Mile.NONE);
     }
 
     @Override

@@ -102,6 +102,16 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
+    public Optional<String> getScheduleVersion() {
+        return delegate.getScheduleVersion();
+    }
+
+    @Override
+    public Instant getScheduleLoadedAt() {
+        return delegate.getScheduleLoadedAt();
+    }
+
+    @Override
     public Optional<Instant> getRealtimeTimestamp() {
         return delegate.getRealtimeTimestamp();
     }
@@ -138,8 +148,8 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                       StopScope stopScope) {
-        return delegate.getStopTimes(stop, from, to, timeType, stopScope);
+                                       StopScope stopScope, RealtimeMode realtimeMode) {
+        return delegate.getStopTimes(stop, from, to, timeType, stopScope, realtimeMode);
     }
 
     @Override

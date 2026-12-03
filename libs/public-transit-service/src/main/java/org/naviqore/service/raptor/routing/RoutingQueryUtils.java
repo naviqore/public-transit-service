@@ -37,6 +37,22 @@ class RoutingQueryUtils {
     private final RaptorAlgorithm raptor;
     private final RealtimeTrips realtimeTrips;
 
+    /**
+     * Gets the time a connection leaves its origin as routed: as expected where its first ride has a realtime update,
+     * else as scheduled. A query compares and limits its connections by it.
+     */
+    static OffsetDateTime getRoutedDepartureTime(Connection connection) {
+        return connection.getExpectedDepartureTime().orElse(connection.getDepartureTime());
+    }
+
+    /**
+     * Gets the time a connection reaches its destination as routed: as expected where its last ride has a realtime
+     * update, else as scheduled. A query compares and limits its connections by it.
+     */
+    static OffsetDateTime getRoutedArrivalTime(Connection connection) {
+        return connection.getExpectedArrivalTime().orElse(connection.getArrivalTime());
+    }
+
     private static QueryConfig prepareRaptorQueryConfig(ConnectionQueryConfig queryConfig, boolean allowSourceTransfer,
                                                         boolean allowTargetTransfer) {
         return TypeMapper.map(queryConfig)
@@ -255,28 +271,25 @@ class RoutingQueryUtils {
         return walk.duration() > serviceConfig.getWalkDurationMinimum();
     }
 
-    Connection composeConnection(org.naviqore.raptor.Connection connection) {
-        return composeConnection(Mile.NONE, connection, Mile.NONE, new TypeMapper.Trips());
-    }
-
-    Connection composeConnection(Mile firstMile, org.naviqore.raptor.Connection connection, Mile lastMile) {
-        return composeConnection(firstMile, connection, lastMile, new TypeMapper.Trips());
-    }
-
     /**
      * Composes a connection that leaves the origin before its first mile and reaches the destination after its last
-     * mile, whether or not they are legs of their own, so that its times are those its window applies to.
+     * mile, whether or not they are legs of their own, so that its routed times are those its window applies to. With
+     * the realtime update, its rides take the update of their trips, else none.
+     *
+     * @param trips the trips mapped for the query, which its connections share.
      */
     Connection composeConnection(Mile firstMile, org.naviqore.raptor.Connection connection, Mile lastMile,
-                                 TypeMapper.Trips trips) {
+                                 ConnectionQueryConfig queryConfig, TypeMapper.Trips trips) {
+        boolean realtime = queryConfig.getRealtimeMode() == RealtimeMode.REALTIME;
         return TypeMapper.map(connection, firstMile.leg(), lastMile.leg(),
                 connection.getDepartureTime().minusSeconds(firstMile.duration()),
-                connection.getArrivalTime().plusSeconds(lastMile.duration()), schedule, realtimeTrips, trips);
+                connection.getArrivalTime().plusSeconds(lastMile.duration()), schedule,
+                realtime ? realtimeTrips : RealtimeTrips.NONE, trips);
     }
 
     // the router does not count the first and last mile, so the connections are filtered by their whole travel time
     boolean isBelowMaximumTravelTime(Connection serviceConnection, ConnectionQueryConfig queryConfig) {
-        return Duration.between(serviceConnection.getDepartureTime(), serviceConnection.getArrivalTime())
+        return Duration.between(getRoutedDepartureTime(serviceConnection), getRoutedArrivalTime(serviceConnection))
                 .toSeconds() <= queryConfig.getMaximumTravelDuration();
     }
 

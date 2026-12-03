@@ -34,6 +34,21 @@ public interface RaptorTripMaskProvider {
     String getServiceIdForDate(LocalDate date);
 
     /**
+     * Get the service id for a date and a query config.
+     * <p>
+     * The trips that run on a date may also depend on the query config, as on whether they run as a realtime update
+     * expects them or as scheduled (see {@code realtime} of {@link QueryConfig}): the service id then tells these
+     * apart. By default, the service id of the date.
+     *
+     * @param date        the date for which the service id should be returned.
+     * @param queryConfig the query config for which the service id should be returned.
+     * @return the service id for the given date and query config.
+     */
+    default String getServiceIdForDate(LocalDate date, QueryConfig queryConfig) {
+        return getServiceIdForDate(date);
+    }
+
+    /**
      * Get the trip mask for a given date and query config.
      * <p>
      * This method should return a map of route ids to trip masks for the given date and query config.

@@ -17,6 +17,7 @@ import org.naviqore.utils.spatial.index.KDTree;
 import org.naviqore.utils.spatial.index.KDTreeBuilder;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,7 @@ public class RaptorServiceInitializer {
 
     private final ServiceConfig config;
     private final Timetable schedule;
+    private final Instant scheduleLoadedAt;
     private final WalkCalculator walkCalculator;
     private final SearchIndex<Stop> stopSearchIndex;
     private final KDTree<Stop> spatialStopIndex;
@@ -37,6 +39,7 @@ public class RaptorServiceInitializer {
         log.debug("Initializing with config: {}", config);
         this.config = config;
         this.schedule = config.getTimetableRepository().get();
+        this.scheduleLoadedAt = Instant.now();
         this.walkCalculator = initializeWalkCalculator(config);
         this.stopSearchIndex = createStopSearchIndex(schedule);
         this.spatialStopIndex = createSpatialStopIndex(schedule);
@@ -83,8 +86,8 @@ public class RaptorServiceInitializer {
      */
     public RaptorService get() {
         RaptorRouterFactory realtimeRouterFactory = config.getRealtimeRepository() == null ? null : routerFactory;
-        return new RaptorService(config, schedule, spatialStopIndex, stopSearchIndex, walkCalculator, raptorRouter,
-                RealtimeTrips.NONE, realtimeRouterFactory);
+        return new RaptorService(config, schedule, scheduleLoadedAt, spatialStopIndex, stopSearchIndex, walkCalculator,
+                raptorRouter, RealtimeTrips.NONE, realtimeRouterFactory);
     }
 
 }
