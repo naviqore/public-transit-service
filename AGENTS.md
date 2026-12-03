@@ -22,6 +22,11 @@ Java 25, multi-module Maven build (use the wrapper `./mvnw`):
 Fix the cause of a warning rather than suppressing it. Suppress only deliberate cases, as narrowly as possible, and
 comment why.
 
+## Commits and Pull Requests
+
+Commit messages and pull request descriptions carry no attribution lines: no `Co-Authored-By` trailer and no
+"Generated with" footer, even where an agent's own instructions add them by default.
+
 ## Code Conventions
 
 - Follow the IntelliJ code style in `.idea/codeStyles` (lines up to 120 characters) and keep the shared inspection
