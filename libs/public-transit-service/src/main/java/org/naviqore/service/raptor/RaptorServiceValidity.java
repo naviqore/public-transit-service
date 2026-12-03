@@ -17,7 +17,8 @@ class RaptorServiceValidity implements Validity {
 
     private final LocalDate startDate;
     private final LocalDate endDate;
-    // the time zone of all routes, null if they have several: a time is dated in it, as the router dates a query
+    // the time zone of all routes with trips, null if they have several: a time is dated in it, as the router, which
+    // knows only the routes with trips, dates a query
     @Getter(AccessLevel.NONE)
     private final @Nullable ZoneId zoneId;
 
@@ -27,6 +28,7 @@ class RaptorServiceValidity implements Validity {
         ZoneId[] zoneIds = schedule.getRoutes()
                 .values()
                 .stream()
+                .filter(route -> !route.getTrips().isEmpty())
                 .map(route -> route.getAgency().timezone())
                 .distinct()
                 .toArray(ZoneId[]::new);

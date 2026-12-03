@@ -15,9 +15,9 @@ import java.util.EnumSet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A time lies within the validity of the schedule if the date it falls on in the time zone of the routes does, so that
- * the same instant is within it or not in whatever offset it is written; with routes in several time zones, and by
- * default, it is the date in its offset.
+ * A time lies within the validity of the schedule if the date it falls on in the time zone of the routes with trips
+ * does, so that the same instant is within it or not in whatever offset it is written; with routes in several time
+ * zones, and by default, it is the date in its offset.
  */
 class RaptorServiceValidityTest {
 
@@ -34,9 +34,9 @@ class RaptorServiceValidityTest {
     }
 
     /**
-     * A schedule from the first to the last day, with a route of an agency in each of the time zones.
+     * A schedule from the first to the last day, with a route with a trip of an agency in each of the time zones.
      */
-    private static GtfsSchedule schedule(ZoneId... zones) {
+    private static GtfsScheduleBuilder builder(ZoneId... zones) {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
         builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), FIRST_DAY, LAST_DAY);
         builder.addStop("A", "A", 47.0, 8.0);
@@ -50,13 +50,13 @@ class RaptorServiceValidityTest {
             builder.addStopTime(id, "B", ServiceDayTime.parse("08:10:00"), ServiceDayTime.parse("08:10:00"));
         }
 
-        return builder.build();
+        return builder;
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"Z", "+03:00"})
     void routesInOneTimeZone_timeIsWithinByItsDateInIt(String offset) {
-        Validity validity = new RaptorServiceValidity(schedule(ZURICH));
+        Validity validity = new RaptorServiceValidity(builder(ZURICH).build());
 
         // 00:30 on the first day is on the day before in UTC, 23:30 on the last day on the day after in +03:00
         assertThat(validity.isWithin(at(FIRST_DAY, 0, 30, offset))).isTrue();
@@ -67,10 +67,22 @@ class RaptorServiceValidityTest {
 
     @Test
     void routesInTwoTimeZones_timeIsWithinByItsDateInItsOffset() {
-        Validity validity = new RaptorServiceValidity(schedule(ZURICH, NEW_YORK));
+        Validity validity = new RaptorServiceValidity(builder(ZURICH, NEW_YORK).build());
 
         assertThat(validity.isWithin(at(FIRST_DAY, 0, 30, "+01:00"))).isTrue();
         assertThat(validity.isWithin(at(FIRST_DAY, 0, 30, "Z"))).isFalse();
+    }
+
+    @Test
+    void routeWithoutTripsInAnotherTimeZone_isNotCounted() {
+        // the router, built from the trips, knows only the routes in Zurich and dates a query there
+        GtfsScheduleBuilder builder = builder(ZURICH);
+        builder.addAgency("UTC", "UTC", "", ZoneOffset.UTC);
+        builder.addRoute("UTC", "UTC", "1", "A - B", RouteType.parse(3));
+        Validity validity = new RaptorServiceValidity(builder.build());
+
+        assertThat(validity.isWithin(at(FIRST_DAY, 0, 30, "+01:00"))).isTrue();
+        assertThat(validity.isWithin(at(FIRST_DAY, 0, 30, "Z"))).isTrue();
     }
 
     @Test
