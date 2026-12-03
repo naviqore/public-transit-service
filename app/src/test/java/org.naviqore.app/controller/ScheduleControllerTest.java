@@ -86,25 +86,25 @@ public class ScheduleControllerTest {
         void shouldGiveTheStateOfTheData() {
             FakePublicTransitService fakeService = new FakePublicTransitService();
             Instant loadedAt = Instant.parse("2026-12-14T03:00:00Z");
-            Instant realtimeTimestamp = Instant.parse("2026-12-14T10:05:00Z");
+            Instant realtimeUpdatedAt = Instant.parse("2026-12-14T10:05:00Z");
             fakeService.setScheduleVersion("2026-12-14");
             fakeService.setScheduleLoadedAt(loadedAt);
-            fakeService.setRealtimeTimestamp(realtimeTimestamp);
+            fakeService.setRealtimeUpdatedAt(realtimeUpdatedAt);
 
             org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
 
             assertEquals("2026-12-14", scheduleInfo.getScheduleVersion());
             assertEquals(loadedAt.atOffset(ZoneOffset.UTC), scheduleInfo.getScheduleLoadedAt());
-            assertEquals(realtimeTimestamp.atOffset(ZoneOffset.UTC), scheduleInfo.getRealtimeTimestamp());
+            assertEquals(realtimeUpdatedAt.atOffset(ZoneOffset.UTC), scheduleInfo.getRealtimeUpdatedAt());
         }
 
         @Test
-        void shouldLeaveOutTheVersionAndRealtimeTimestampWithoutThem() {
+        void shouldLeaveOutTheVersionAndRealtimeUpdatedAtWithoutThem() {
             org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(
                     new FakePublicTransitService()).getScheduleInfo();
 
             assertNull(scheduleInfo.getScheduleVersion());
-            assertNull(scheduleInfo.getRealtimeTimestamp());
+            assertNull(scheduleInfo.getRealtimeUpdatedAt());
         }
     }
 

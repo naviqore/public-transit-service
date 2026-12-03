@@ -112,8 +112,8 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
-    public Optional<Instant> getRealtimeTimestamp() {
-        return delegate.getRealtimeTimestamp();
+    public Optional<Instant> getRealtimeUpdatedAt() {
+        return delegate.getRealtimeUpdatedAt();
     }
 
     @Override

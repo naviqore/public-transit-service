@@ -35,9 +35,9 @@ public class ScheduleInfo {
     @Schema(description = "When the service loaded the schedule, as an ISO-8601 date-time with offset.")
     final OffsetDateTime scheduleLoadedAt;
 
-    @Schema(description = "When the realtime feed reported the data the service answers with, as an ISO-8601 date-time with offset; absent if it answers with the schedule alone.")
+    @Schema(description = "When the realtime feed created the update the service answers with, the timestamp of the feed, as an ISO-8601 date-time with offset; absent if it answers with the schedule alone.")
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Nullable
-    final OffsetDateTime realtimeTimestamp;
+    final OffsetDateTime realtimeUpdatedAt;
 
 }

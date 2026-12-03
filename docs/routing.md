@@ -361,8 +361,8 @@ feed. An update holds the whole realtime state, not the changes since the one be
   times, as it is by its id. With `OFF`, they are those planned in the window.
 - **State of the data.** `GET /schedule` gives it once, not each answer: `scheduleVersion`, the `feed_version` of
   `feed_info.txt` if the feed has one, `scheduleLoadedAt`, when the service loaded the schedule, and
-  `realtimeTimestamp`, the time of the realtime update, if the service has one; `getScheduleVersion()`,
-  `getScheduleLoadedAt()` and `getRealtimeTimestamp()` of `ScheduleInformationService` in Java.
+  `realtimeUpdatedAt`, when the realtime feed created the update the service answers with, if it has one;
+  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java.
 - **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
   format, as a full dataset. A delay is propagated to the following stops up to the next update, through a skipped stop
   but not past one without data, and the times without an update of their own are moved earlier where needed to keep

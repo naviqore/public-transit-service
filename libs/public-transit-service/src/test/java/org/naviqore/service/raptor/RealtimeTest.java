@@ -151,7 +151,7 @@ class RealtimeTest {
         assertThat(connection.getExpectedDepartureTime()).contains(at(10, 5));
         assertThat(connection.getArrivalTime()).isEqualTo(at(10, 20));
         assertThat(connection.getExpectedArrivalTime()).contains(at(10, 25));
-        assertThat(service.getRealtimeTimestamp()).contains(TIMESTAMP);
+        assertThat(service.getRealtimeUpdatedAt()).contains(TIMESTAMP);
     }
 
     @Test
@@ -288,7 +288,7 @@ class RealtimeTest {
 
         assertThat(ride(connection).getTrip().getId()).isEqualTo("first");
         assertThat(connection.getExpectedDepartureTime()).isEmpty();
-        assertThat(service.getRealtimeTimestamp()).isEmpty();
+        assertThat(service.getRealtimeUpdatedAt()).isEmpty();
     }
 
     @Test
@@ -354,7 +354,7 @@ class RealtimeTest {
         service = before.withRealtime();
 
         assertThat(service.getRaptorRouter()).isSameAs(before.getRaptorRouter());
-        assertThat(service.getRealtimeTimestamp()).contains(timestamp);
+        assertThat(service.getRealtimeUpdatedAt()).contains(timestamp);
         assertThat(service.getTripById("second", DAY).isRealtime()).isTrue();
         assertThat(ride(connection("A", "C", at(10, 0))).getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
     }
@@ -384,7 +384,7 @@ class RealtimeTest {
         PublicTransitService scheduleOnly = new RaptorServiceInitializer(
                 ServiceConfig.builder().timetableRepository(() -> schedule).build()).get();
 
-        assertThat(scheduleOnly.getRealtimeTimestamp()).isEmpty();
+        assertThat(scheduleOnly.getRealtimeUpdatedAt()).isEmpty();
         assertThatThrownBy(scheduleOnly::withRealtime).isInstanceOf(IllegalStateException.class);
     }
 

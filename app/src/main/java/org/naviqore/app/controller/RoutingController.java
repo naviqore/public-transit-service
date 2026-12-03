@@ -209,7 +209,7 @@ public class RoutingController {
         private static final String MIN_TRANSFER_DURATION = "Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer.";
         private static final String WHEELCHAIR_ACCESSIBLE = "Only trips accessible by wheelchair. Refused with 400 if the schedule does not tell, see supportsWheelchairAccessible of GET /routing.";
         private static final String BIKE_ALLOWED = "Only trips that allow bikes. Refused with 400 if the schedule does not tell, see supportsBikeAllowed of GET /routing.";
-        private static final String REALTIME_MODE = "Whether to route with the realtime data (REALTIME), if the service has any (see realtimeTimestamp of GET /schedule), or as scheduled (OFF). REALTIME routes the trips at their expected times, without canceled trips and skipped stops, orders and limits the connections by their expected times, and gives these beside the scheduled times; without realtime data, it routes as scheduled.";
+        private static final String REALTIME_MODE = "Whether to route with the realtime data (REALTIME), if the service has any (see realtimeUpdatedAt of GET /schedule), or as scheduled (OFF). REALTIME routes the trips at their expected times, without canceled trips and skipped stops, orders and limits the connections by their expected times, and gives these beside the scheduled times; without realtime data, it routes as scheduled.";
         private static final String TRAVEL_MODES = "Only trips of these travel modes, comma-separated or repeated. All if omitted or empty.";
     }
 }

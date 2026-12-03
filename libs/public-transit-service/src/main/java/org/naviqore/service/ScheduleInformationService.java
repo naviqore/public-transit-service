@@ -37,12 +37,12 @@ public interface ScheduleInformationService {
     Instant getScheduleLoadedAt();
 
     /**
-     * Retrieves when the realtime feed reported the update the service answers with, see
+     * Retrieves when the realtime feed created the update the service answers with, see
      * {@link PublicTransitService#withRealtime()}.
      *
-     * @return the timestamp of the update, or empty if the service answers with the schedule alone
+     * @return the instant the feed created the update, or empty if the service answers with the schedule alone
      */
-    Optional<Instant> getRealtimeTimestamp();
+    Optional<Instant> getRealtimeUpdatedAt();
 
     /**
      * Checks if the schedule tells which of its trips are wheelchair accessible, see

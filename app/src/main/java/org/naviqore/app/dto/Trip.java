@@ -31,7 +31,7 @@ public class Trip {
     @Schema(description = "Whether the trip is accessible by wheelchair; false if the schedule does not tell, see GET /schedule.")
     private final boolean wheelchairAccessible;
 
-    @Schema(description = "Whether the trip has realtime data on its service day: its stop times have expected times, which may be the scheduled ones, or it is canceled. False if the service has no realtime data (see realtimeTimestamp of GET /schedule) or realtimeMode is OFF.")
+    @Schema(description = "Whether the trip has realtime data on its service day: its stop times have expected times, which may be the scheduled ones, or it is canceled. False if the service has no realtime data (see realtimeUpdatedAt of GET /schedule) or realtimeMode is OFF.")
     private final boolean realtime;
 
     @Schema(description = "Whether the trip is canceled on its service day by its realtime data; its stop times then have no expected times.")

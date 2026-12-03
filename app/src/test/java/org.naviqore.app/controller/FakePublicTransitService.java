@@ -53,7 +53,7 @@ class FakePublicTransitService implements PublicTransitService {
 
     private @Nullable String scheduleVersion;
     private Instant scheduleLoadedAt = Instant.EPOCH;
-    private @Nullable Instant realtimeTimestamp;
+    private @Nullable Instant realtimeUpdatedAt;
     // the delay of the rides of the connections, if they have realtime data
     private @Nullable Duration delay;
     @Getter
@@ -65,8 +65,8 @@ class FakePublicTransitService implements PublicTransitService {
     }
 
     @Override
-    public Optional<Instant> getRealtimeTimestamp() {
-        return Optional.ofNullable(realtimeTimestamp);
+    public Optional<Instant> getRealtimeUpdatedAt() {
+        return Optional.ofNullable(realtimeUpdatedAt);
     }
 
     @Override

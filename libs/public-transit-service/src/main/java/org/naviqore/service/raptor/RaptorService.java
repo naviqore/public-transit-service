@@ -161,7 +161,7 @@ public class RaptorService implements PublicTransitService {
     }
 
     @Override
-    public Optional<Instant> getRealtimeTimestamp() {
+    public Optional<Instant> getRealtimeUpdatedAt() {
         return realtimeTrips.getTimestamp();
     }
 
