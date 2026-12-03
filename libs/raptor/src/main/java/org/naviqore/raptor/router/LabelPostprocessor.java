@@ -43,12 +43,14 @@ class LabelPostprocessor {
      *
      * @param raptorData        the current raptor instance for access to the data structures.
      * @param timeType          the time type (arrival or departure).
-     * @param referenceDateTime the reference datetime used for timezone calculations.
+     * @param referenceDate     the date whose UTC midnight the times of the query count from.
+     * @param defaultZoneId     the time zone of a walk with no ride before or after it: the offset of the query's
+     *                          time.
      * @param sourceStopIndices the indices of the source stops of the query.
      * @param sourceTimes       the times at the source stops, the start of the time window of a range query.
      * @param timeWindow        the time window of a range query in seconds, 0 for a query at the source times.
      */
-    LabelPostprocessor(RaptorData raptorData, TimeType timeType, OffsetDateTime referenceDateTime,
+    LabelPostprocessor(RaptorData raptorData, TimeType timeType, LocalDate referenceDate, ZoneId defaultZoneId,
                        int[] sourceStopIndices, int[] sourceTimes, int timeWindow) {
         this.stops = raptorData.getStopContext().stops();
         this.stopTimes = raptorData.getRouteTraversal().stopTimes();
@@ -60,8 +62,8 @@ class LabelPostprocessor {
         this.tripTransfers = raptorData.getTripTransfers();
         this.timeType = timeType;
         this.timeDirection = timeType == TimeType.DEPARTURE ? 1 : -1;
-        this.referenceDate = referenceDateTime.toLocalDate();
-        this.defaultZoneId = referenceDateTime.getOffset();
+        this.referenceDate = referenceDate;
+        this.defaultZoneId = defaultZoneId;
         if (timeWindow > 0) {
             for (int i = 0; i < sourceStopIndices.length; i++) {
                 latestSourceTimes.put(sourceStopIndices[i], sourceTimes[i] + timeDirection * (timeWindow - 1));

@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.QueryConfig;
 import org.naviqore.raptor.TimeType;
 
-import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.*;
 
 import static org.naviqore.raptor.router.QueryState.INFINITY;
@@ -74,12 +74,12 @@ class Query {
      * @param config                the query configuration.
      * @param timeType              the time type (arrival or departure) of the query.
      * @param timeWindow            the time window of a range query in seconds, 0 for a query at the source times.
-     * @param referenceDateTime     the reference date time for the query.
+     * @param referenceDateTime     the reference date time for the query, in the time zone of the timetable.
      * @param raptorConfig          the raptor configuration.
      */
     Query(RaptorData raptorData, int[] sourceStopIndices, int[] targetStopIndices, int[] sourceTimes,
           int[] walkDurationsToTarget, QueryConfig config, TimeType timeType, int timeWindow,
-          OffsetDateTime referenceDateTime, RaptorConfig raptorConfig) {
+          ZonedDateTime referenceDateTime, RaptorConfig raptorConfig) {
 
         if (sourceStopIndices.length != sourceTimes.length) {
             throw new IllegalArgumentException("Source stops and departure/arrival times must have the same size.");
