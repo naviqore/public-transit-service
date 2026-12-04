@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.naviqore.app.config.NaviqoreProperties;
+import org.naviqore.app.infrastructure.GtfsRealtimeUrl;
 import org.naviqore.gtfs.schedule.GtfsScheduleDataset;
 import org.naviqore.service.config.ServiceConfig;
 
@@ -57,6 +58,37 @@ public class ServiceConfigParserIT {
                 config.getRaptorSameStopTransferDurationDefault());
         assertEquals(DEFAULT_RAPTOR_STOP_TIME_CACHE_SIZE, config.getRaptorStopTimeCacheSize());
         assertEquals(CacheEvictionStrategy.LRU, config.getRaptorStopTimeCacheStrategy());
+    }
+
+    @Test
+    void testServiceConfigParser_withoutRealtimeUri(@TempDir Path tempDir) throws IOException {
+        ServiceConfig config = new ServiceConfigParser(getNaviqoreProperties(tempDir)).getServiceConfig();
+
+        assertNull(config.getRealtimeRepository());
+    }
+
+    @Test
+    void testServiceConfigParser_withRealtimeUrl(@TempDir Path tempDir) throws IOException {
+        NaviqoreProperties properties = getNaviqoreProperties(tempDir);
+        properties.getGtfs().getRealtime().setUri("https://example.org/gtfs-rt");
+        properties.getGtfs().getRealtime().setAuthorization("Bearer key");
+
+        ServiceConfig config = new ServiceConfigParser(properties).getServiceConfig();
+
+        assertInstanceOf(GtfsRealtimeUrl.class, config.getRealtimeRepository());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"no/such/feed.pb", "s3://bucket/feed.pb"})
+    void testServiceConfigParser_withInvalidRealtimeUri(String uri, @TempDir Path tempDir) throws IOException {
+        NaviqoreProperties properties = getNaviqoreProperties(tempDir);
+        properties.getGtfs().getRealtime().setUri(uri);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> new ServiceConfigParser(properties));
+        assertEquals(
+                "naviqore.gtfs.realtime.uri is neither an existing file nor a URI with scheme http or https: " + uri,
+                exception.getMessage());
     }
 
     @Test

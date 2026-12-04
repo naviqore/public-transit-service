@@ -19,5 +19,7 @@ public class RaptorServiceTrip implements Trip {
     private final List<StopTime> stopTimes;
     private final boolean bikeAllowed;
     private final boolean wheelchairAccessible;
+    private final boolean realtime;
+    private final boolean canceled;
 
 }

@@ -13,9 +13,7 @@ import org.naviqore.service.exception.TripNotActiveException;
 import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
+import java.time.*;
 import java.util.*;
 
 @Setter
@@ -52,6 +50,34 @@ class FakePublicTransitService implements PublicTransitService {
     private boolean hasWheelchairAccessible = false;
     private boolean hasBikeAllowed = false;
     private boolean hasTravelModes = false;
+
+    private @Nullable String scheduleVersion;
+    private Instant scheduleLoadedAt = Instant.EPOCH;
+    private @Nullable Instant realtimeUpdatedAt;
+    // the delay of the rides of the connections, if they have realtime data
+    private @Nullable Duration delay;
+    @Getter
+    private @Nullable ConnectionQueryConfig lastConfig;
+
+    @Override
+    public PublicTransitService withRealtime() {
+        return this;
+    }
+
+    @Override
+    public Optional<Instant> getRealtimeUpdatedAt() {
+        return Optional.ofNullable(realtimeUpdatedAt);
+    }
+
+    @Override
+    public Optional<String> getScheduleVersion() {
+        return Optional.ofNullable(scheduleVersion);
+    }
+
+    @Override
+    public Instant getScheduleLoadedAt() {
+        return scheduleLoadedAt;
+    }
 
     @Override
     public Validity getValidity() {
@@ -99,19 +125,26 @@ class FakePublicTransitService implements PublicTransitService {
         return hasTravelModes;
     }
 
+    private Connection query(ConnectionQueryConfig config, Models.Connection connection) {
+        lastConfig = config;
+        connection.setDelay(delay);
+        return connection;
+    }
+
     @Override
     public List<Connection> getConnections(GeoCoordinate source, GeoCoordinate target, OffsetDateTime time,
                                            TimeType timeType, ConnectionQueryConfig config) {
-        return List.of(ConnectionGenerators.getSimpleConnection(source, target, time, timeType));
+        return List.of(query(config, ConnectionGenerators.getSimpleConnection(source, target, time, timeType)));
     }
 
     @Override
     public List<Connection> getConnections(Stop source, Stop target, OffsetDateTime time, TimeType timeType,
                                            ConnectionQueryConfig config) {
         List<Connection> connections = new ArrayList<>();
-        connections.add(ConnectionGenerators.getSimpleConnection(source, target, time, timeType));
+        connections.add(query(config, ConnectionGenerators.getSimpleConnection(source, target, time, timeType)));
         try {
-            connections.add(ConnectionGenerators.getConnectionWithSameStopTransfer(source, target, time, timeType));
+            connections.add(query(config,
+                    ConnectionGenerators.getConnectionWithSameStopTransfer(source, target, time, timeType)));
         } catch (IllegalArgumentException e) {
             // ignore
         }
@@ -121,13 +154,13 @@ class FakePublicTransitService implements PublicTransitService {
     @Override
     public List<Connection> getConnections(GeoCoordinate source, Stop target, OffsetDateTime time, TimeType timeType,
                                            ConnectionQueryConfig config) {
-        return List.of(ConnectionGenerators.getSimpleConnection(source, target, time, timeType));
+        return List.of(query(config, ConnectionGenerators.getSimpleConnection(source, target, time, timeType)));
     }
 
     @Override
     public List<Connection> getConnections(Stop source, GeoCoordinate target, OffsetDateTime time, TimeType timeType,
                                            ConnectionQueryConfig config) {
-        return List.of(ConnectionGenerators.getSimpleConnection(source, target, time, timeType));
+        return List.of(query(config, ConnectionGenerators.getSimpleConnection(source, target, time, timeType)));
     }
 
     @Override
@@ -137,9 +170,11 @@ class FakePublicTransitService implements PublicTransitService {
         for (Stop stop : STOPS) {
             try {
                 if (timeType == TimeType.DEPARTURE) {
-                    connections.put(stop, ConnectionGenerators.getSimpleConnection(source, stop, time, timeType));
+                    connections.put(stop,
+                            query(config, ConnectionGenerators.getSimpleConnection(source, stop, time, timeType)));
                 } else {
-                    connections.put(stop, ConnectionGenerators.getSimpleConnection(stop, source, time, timeType));
+                    connections.put(stop,
+                            query(config, ConnectionGenerators.getSimpleConnection(stop, source, time, timeType)));
                 }
             } catch (IllegalArgumentException e) {
                 // ignore
@@ -158,9 +193,11 @@ class FakePublicTransitService implements PublicTransitService {
             }
             try {
                 if (timeType == TimeType.DEPARTURE) {
-                    connections.put(stop, ConnectionGenerators.getSimpleConnection(source, stop, time, timeType));
+                    connections.put(stop,
+                            query(config, ConnectionGenerators.getSimpleConnection(source, stop, time, timeType)));
                 } else {
-                    connections.put(stop, ConnectionGenerators.getSimpleConnection(stop, source, time, timeType));
+                    connections.put(stop,
+                            query(config, ConnectionGenerators.getSimpleConnection(stop, source, time, timeType)));
                 }
             } catch (IllegalArgumentException e) {
                 // ignore
@@ -190,7 +227,7 @@ class FakePublicTransitService implements PublicTransitService {
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                       StopScope stopScope) {
+                                       StopScope stopScope, RealtimeMode realtimeMode) {
         return List.of();
     }
 
@@ -484,6 +521,16 @@ class FakePublicTransitService implements PublicTransitService {
             public <T> T accept(LegVisitor<T> visitor) {
                 return visitor.visit(this);
             }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedDepartureTime() {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedArrivalTime() {
+                return Optional.empty();
+            }
         }
 
         @Getter
@@ -516,6 +563,16 @@ class FakePublicTransitService implements PublicTransitService {
             public Optional<org.naviqore.service.Stop> getStop() {
                 return Optional.ofNullable(stop);
             }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedDepartureTime() {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedArrivalTime() {
+                return Optional.empty();
+            }
         }
 
         @RequiredArgsConstructor
@@ -541,6 +598,15 @@ class FakePublicTransitService implements PublicTransitService {
             @Setter
             private List<org.naviqore.service.StopTime> stopTimes;
 
+            @Override
+            public boolean isRealtime() {
+                return false;
+            }
+
+            @Override
+            public boolean isCanceled() {
+                return false;
+            }
         }
 
         @RequiredArgsConstructor
@@ -558,12 +624,29 @@ class FakePublicTransitService implements PublicTransitService {
             private final OffsetDateTime arrivalTime;
             private final OffsetDateTime departureTime;
             private final transient Trip trip;
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedArrivalTime() {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedDepartureTime() {
+                return Optional.empty();
+            }
+
+            @Override
+            public boolean isSkipped() {
+                return false;
+            }
         }
 
         @RequiredArgsConstructor
         static class Connection implements org.naviqore.service.Connection {
 
             private final List<Leg> legs;
+            @Setter
+            private @Nullable Duration delay;
 
             @Override
             public List<org.naviqore.service.Leg> getLegs() {
@@ -608,6 +691,16 @@ class FakePublicTransitService implements PublicTransitService {
                         return walk.getArrivalTime();
                     }
                 });
+            }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedDepartureTime() {
+                return Optional.ofNullable(delay).map(getDepartureTime()::plus);
+            }
+
+            @Override
+            public Optional<OffsetDateTime> getExpectedArrivalTime() {
+                return Optional.ofNullable(delay).map(getArrivalTime()::plus);
             }
         }
     }

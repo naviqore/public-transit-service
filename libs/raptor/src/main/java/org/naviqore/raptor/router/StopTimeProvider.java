@@ -102,10 +102,12 @@ class StopTimeProvider {
     }
 
     /**
-     * Computes a cache key for stop times that is DST-safe for multiple zones.
+     * Computes a cache key for stop times that is DST-safe for multiple zones. It holds the service id of the date for
+     * the query config, see {@link RaptorTripMaskProvider#getServiceIdForDate(LocalDate, QueryConfig)}, and the filters
+     * of the query config.
      */
     private String getCacheKeyForStopTimes(LocalDate date, QueryConfig queryConfig) {
-        String serviceId = tripMaskProvider.getServiceIdForDate(date);
+        String serviceId = tripMaskProvider.getServiceIdForDate(date, queryConfig);
 
         // offsets of all unique route zones at local noon
         String dstFingerprint = Arrays.stream(routeZones)

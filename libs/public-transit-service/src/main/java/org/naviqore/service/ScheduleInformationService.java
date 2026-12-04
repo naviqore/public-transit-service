@@ -6,6 +6,7 @@ import org.naviqore.service.exception.TripNotActiveException;
 import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,6 +21,28 @@ public interface ScheduleInformationService {
      * @return the validity period during which the schedule is considered valid
      */
     Validity getValidity();
+
+    /**
+     * Retrieves the version of the schedule, as its feed names it, such as the feed_version of a GTFS feed.
+     *
+     * @return the version, or empty if the feed does not name it
+     */
+    Optional<String> getScheduleVersion();
+
+    /**
+     * Retrieves when the service loaded its schedule.
+     *
+     * @return the instant the schedule was loaded
+     */
+    Instant getScheduleLoadedAt();
+
+    /**
+     * Retrieves when the realtime feed created the update the service answers with, see
+     * {@link PublicTransitService#withRealtime()}.
+     *
+     * @return the instant the feed created the update, or empty if the service answers with the schedule alone
+     */
+    Optional<Instant> getRealtimeUpdatedAt();
 
     /**
      * Checks if the schedule tells which of its trips are wheelchair accessible, see
@@ -72,7 +95,8 @@ public interface ScheduleInformationService {
     List<Stop> getNearestStops(GeoCoordinate location, int radius);
 
     /**
-     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window.
+     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window, with the
+     * realtime update of the schedule, see {@link RealtimeMode#REALTIME}.
      *
      * @param stop      the stop for which to retrieve stop times
      * @param from      the inclusive start datetime
@@ -81,8 +105,26 @@ public interface ScheduleInformationService {
      * @param stopScope the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
      * @return a list of stop times for the specified stop
      */
+    default List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
+                                        StopScope stopScope) {
+        return getStopTimes(stop, from, to, timeType, stopScope, RealtimeMode.REALTIME);
+    }
+
+    /**
+     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window. With the
+     * realtime update of the schedule, the stop times are in the window, and in order, by their expected times where
+     * their trips have them, else by their scheduled times; a canceled trip is listed at its scheduled times.
+     *
+     * @param stop         the stop for which to retrieve stop times
+     * @param from         the inclusive start datetime
+     * @param to           the exclusive end datetime
+     * @param timeType     whether to retrieve arrivals or departures
+     * @param stopScope    the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
+     * @param realtimeMode whether to list the stop times with the realtime update or as scheduled
+     * @return a list of stop times for the specified stop
+     */
     List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                StopScope stopScope);
+                                StopScope stopScope, RealtimeMode realtimeMode);
 
     /**
      * Retrieves a random stop from the schedule.
@@ -111,7 +153,8 @@ public interface ScheduleInformationService {
     Stop getStopById(String stopId) throws StopNotFoundException;
 
     /**
-     * Retrieves a trip by its ID.
+     * Retrieves a trip by its ID. A trip that the realtime update names on the date is retrieved with its update, also
+     * if canceled, see {@link Trip#isCanceled()}.
      *
      * @param tripId the ID of the trip to retrieve
      * @param date   the date on which the trip should take place

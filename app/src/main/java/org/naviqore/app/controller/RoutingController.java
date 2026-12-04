@@ -39,6 +39,7 @@ import static org.naviqore.app.dto.DtoMapper.map;
 public class RoutingController {
 
     private static final String DEFAULT_TIME_TYPE = "DEPARTURE";
+    private static final String DEFAULT_REALTIME_MODE = "REALTIME";
 
     private final PublicTransitService service;
     private final NaviqoreProperties properties;
@@ -76,7 +77,8 @@ public class RoutingController {
             @RequestParam(required = false, defaultValue = "0") @Parameter(description = Descriptions.MIN_TRANSFER_DURATION) @Min(0) Integer minTransferDuration,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.WHEELCHAIR_ACCESSIBLE) boolean wheelchairAccessible,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.BIKE_ALLOWED) boolean bikeAllowed,
-            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) EnumSet<TravelMode> travelModes) throws ConnectionRoutingException {
+            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) EnumSet<TravelMode> travelModes,
+            @RequestParam(required = false, defaultValue = DEFAULT_REALTIME_MODE) @Parameter(description = Descriptions.REALTIME_MODE) RealtimeMode realtimeMode) throws ConnectionRoutingException {
         // get coordinates if available
         GeoCoordinate sourceCoordinate = RequestValidator.getCoordinateIfAvailable(sourceStopId, sourceLatitude,
                 sourceLongitude, StopType.SOURCE);
@@ -90,8 +92,8 @@ public class RoutingController {
         // configure routing request
         dateTime = RequestValidator.validateAndSetDefaultDateTime(dateTime, service);
         ConnectionQueryConfig config = Utils.createConfig(timeWindowDuration, maxWalkDuration, maxTransfers,
-                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, service,
-                properties.getRouting());
+                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, realtimeMode,
+                service, properties.getRouting());
 
         // determine routing case and get connections
         if (sourceStop != null && targetStop != null) {
@@ -130,6 +132,7 @@ public class RoutingController {
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.WHEELCHAIR_ACCESSIBLE) boolean wheelchairAccessible,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.BIKE_ALLOWED) boolean bikeAllowed,
             @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) EnumSet<TravelMode> travelModes,
+            @RequestParam(required = false, defaultValue = DEFAULT_REALTIME_MODE) @Parameter(description = Descriptions.REALTIME_MODE) RealtimeMode realtimeMode,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = "Whether to add the whole connection to each stop, and the stop times to the trip of its connecting leg.") boolean detailed) throws ConnectionRoutingException {
 
         // get stops or coordinates if available
@@ -140,8 +143,8 @@ public class RoutingController {
         // configure routing request
         dateTime = RequestValidator.validateAndSetDefaultDateTime(dateTime, service);
         ConnectionQueryConfig config = Utils.createConfig(timeWindowDuration, maxWalkDuration, maxTransfers,
-                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, service,
-                properties.getRouting());
+                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, realtimeMode,
+                service, properties.getRouting());
 
         // determine routing case and get isolines
         if (sourceStop != null) {
@@ -160,7 +163,7 @@ public class RoutingController {
                                                           Integer minTransferDuration, boolean wheelchairAccessible,
                                                           boolean bikeAllowed,
                                                           @Nullable EnumSet<TravelMode> travelModes,
-                                                          PublicTransitService service,
+                                                          RealtimeMode realtimeMode, PublicTransitService service,
                                                           NaviqoreProperties.Routing routing) {
 
             RequestValidator.validateTimeWindowDuration(timeWindowDuration, routing.getTimeWindowDurationMaximum());
@@ -187,6 +190,7 @@ public class RoutingController {
                     .wheelchairAccessible(wheelchairAccessible)
                     .bikeAllowed(bikeAllowed)
                     .travelModes(map(travelModes))
+                    .realtimeMode(map(realtimeMode))
                     .build();
         }
     }
@@ -205,6 +209,7 @@ public class RoutingController {
         private static final String MIN_TRANSFER_DURATION = "Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer.";
         private static final String WHEELCHAIR_ACCESSIBLE = "Only trips accessible by wheelchair. Refused with 400 if the schedule does not tell, see supportsWheelchairAccessible of GET /routing.";
         private static final String BIKE_ALLOWED = "Only trips that allow bikes. Refused with 400 if the schedule does not tell, see supportsBikeAllowed of GET /routing.";
+        private static final String REALTIME_MODE = "Whether to route with the realtime data (REALTIME), if the service has any (see realtimeUpdatedAt of GET /schedule), or as scheduled (OFF). REALTIME routes the trips at their expected times, without canceled trips and skipped stops, orders and limits the connections by their expected times, and gives these beside the scheduled times; without realtime data, it routes as scheduled.";
         private static final String TRAVEL_MODES = "Only trips of these travel modes, comma-separated or repeated. All if omitted or empty.";
     }
 }

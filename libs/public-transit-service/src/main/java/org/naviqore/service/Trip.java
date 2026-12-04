@@ -21,4 +21,19 @@ public interface Trip {
 
     boolean isBikeAllowed();
 
+    /**
+     * Checks if the trip has a realtime update on its service day: its stop times are expected at times of their own,
+     * which may be the scheduled ones, or it is canceled. Never with {@link RealtimeMode#OFF}.
+     *
+     * @return true if the trip has a realtime update, false if it runs as scheduled
+     */
+    boolean isRealtime();
+
+    /**
+     * Checks if the trip is canceled on its service day by its realtime update.
+     *
+     * @return true if the trip does not run, false otherwise
+     */
+    boolean isCanceled();
+
 }

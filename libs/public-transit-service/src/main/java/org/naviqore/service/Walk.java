@@ -5,6 +5,10 @@ import org.naviqore.utils.spatial.GeoCoordinate;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
+/**
+ * A walk at either end of a connection, or between two locations. Its times are as scheduled: those of the ride that
+ * times it are, see {@link Connection}.
+ */
 public interface Walk extends Leg {
 
     WalkType getWalkType();
@@ -12,6 +16,20 @@ public interface Walk extends Leg {
     OffsetDateTime getDepartureTime();
 
     OffsetDateTime getArrivalTime();
+
+    /**
+     * Retrieves when the walk starts as expected: shifted as the ride that times it, see {@link Connection}.
+     *
+     * @return the expected start, or empty if that ride has no realtime update or there is none
+     */
+    Optional<OffsetDateTime> getExpectedDepartureTime();
+
+    /**
+     * Retrieves when the walk ends as expected: shifted as the ride that times it, see {@link Connection}.
+     *
+     * @return the expected end, or empty if that ride has no realtime update or there is none
+     */
+    Optional<OffsetDateTime> getExpectedArrivalTime();
 
     GeoCoordinate getSourceLocation();
 
