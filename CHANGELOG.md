@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.0.1](https://github.com/naviqore/public-transit-service/compare/v5.0.0...v5.0.1) (2026-12-04)
+
+
+### Documentation
+
+* ask agents to leave attribution lines out of commits and pull requests ([c75659f](https://github.com/naviqore/public-transit-service/commit/c75659f273a2ded4ac82a6b6645484ea77da5171))
+* ask agents to leave attribution lines out of commits and pull requests ([7f2e4bb](https://github.com/naviqore/public-transit-service/commit/7f2e4bbc4f95d40076a6b9cf868dde2c637df63f))
+
 ## [5.0.0](https://github.com/naviqore/public-transit-service/compare/v4.2.1...v5.0.0) (2026-12-03)
 
 
