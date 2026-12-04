@@ -13,6 +13,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -35,7 +36,9 @@ import java.util.function.Function;
 @Slf4j
 class GtfsScheduleParser {
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // strict, so that a date that does not exist, such as 20070230, fails instead of falling on the last of its month
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("uuuuMMdd")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final Map<String, DayOfWeek> DAY_MAPPINGS = Map.of("monday", DayOfWeek.MONDAY, "tuesday",
             DayOfWeek.TUESDAY, "wednesday", DayOfWeek.WEDNESDAY, "thursday", DayOfWeek.THURSDAY, "friday",
             DayOfWeek.FRIDAY, "saturday", DayOfWeek.SATURDAY, "sunday", DayOfWeek.SUNDAY);
@@ -253,7 +256,7 @@ class GtfsScheduleParser {
                 getIdOrNull(record, "from_trip_id"), getIdOrNull(record, "to_trip_id"));
         try {
             // an empty transfer type is a recommended transfer point
-            TransferType type = Utils.parseOrDefault(record, "transfer_type", "0", TransferType::parse);
+            TransferType type = Utils.parseRequiredOrDefault(record, "transfer_type", "0", TransferType::parse);
             String minTransferTime = Utils.getStringFieldOrDefault(record, "min_transfer_time", "");
             Integer minimum = minTransferTime.isEmpty() ? null : Utils.parse("min_transfer_time", minTransferTime,
                     Integer::parseInt);
@@ -351,10 +354,31 @@ class GtfsScheduleParser {
         /**
          * Parses the value of a required field.
          *
-         * @throws InvalidFieldException if the value does not follow the format of the field
+         * @throws InvalidFieldException if the file has no such column, or the value does not follow the format of
+         *                               the field
          */
         private static <T> T parse(CSVRecord record, String fieldName, Function<String, T> parser) {
-            return parse(fieldName, record.get(fieldName), parser);
+            requireColumn(record, fieldName);
+            return parse(fieldName, getStringFieldOrDefault(record, fieldName, ""), parser);
+        }
+
+        /**
+         * Parses the value of a field whose column is required but may be empty, which is its default.
+         *
+         * @throws InvalidFieldException if the file has no such column, or the value does not follow the format of
+         *                               the field
+         */
+        private static <T> T parseRequiredOrDefault(CSVRecord record, String fieldName, String defaultValue,
+                                                    Function<String, T> parser) {
+            requireColumn(record, fieldName);
+            return parseOrDefault(record, fieldName, defaultValue, parser);
+        }
+
+        private static void requireColumn(CSVRecord record, String fieldName) {
+            if (!record.isMapped(fieldName)) {
+                throw new InvalidFieldException(fieldName, "",
+                        new IllegalArgumentException("The file has no column " + fieldName));
+            }
         }
 
         /**

@@ -204,7 +204,10 @@ class GtfsScheduleReaderIT {
             "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:x0:00,6:20:00           | " + "Invalid arrival_time '6:x0:00' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
             "routes.txt         | AB,DTA,10,Airport - Bullfrog,,3, | AB,DTA,10,Airport - Bullfrog,,3.0, | " + "Invalid route_type '3.0' in record 1 of routes.txt (route_id=AB): ",
             "calendar.txt       | FULLW,1,1                    | FULLW,1.0,1                    | " + "Invalid monday '1.0' in record 1 of calendar.txt (service_id=FULLW): ",
-            "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070604,7               | " + "Invalid exception_type '7' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070604): "})
+            "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070604,7               | " + "Invalid exception_type '7' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070604): ",
+            // a date that does not exist, and a time with a part too many
+            "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070230,2               | " + "Invalid date '20070230' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070230): ",
+            "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:20:00:99,6:20:00        | " + "Invalid arrival_time '6:20:00:99' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): "})
     void invalidValue_failsNamingTheFileTheRecordAndTheField(String file, String target, String replacement,
                                                              String message, @TempDir Path tempDir) throws IOException {
         Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();

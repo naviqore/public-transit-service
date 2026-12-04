@@ -185,6 +185,17 @@ class GtfsScheduleReaderTransfersIT {
     }
 
     @Test
+    void withoutTheRequiredColumnOfTheType_failsTheReading(@TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        // an empty type is a recommended transfer point, but the column of the type is required
+        Files.writeString(directory.resolve("transfers.txt"), "from_stop_id,to_stop_id\nEMSI,STAGECOACH\n");
+
+        assertThatThrownBy(() -> read(directory)).isInstanceOf(GtfsFormatException.class)
+                .hasMessage("Invalid transfer_type '' in record 1 of transfers.txt (from_stop_id=EMSI, "
+                        + "to_stop_id=STAGECOACH): The file has no column transfer_type");
+    }
+
+    @Test
     void rowsAtAStopTimeWithoutTimes_areSkipped(@TempDir Path tempDir) throws IOException {
         Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
         // STBA passes NANAA, which has no times and is left out of the trip; CITY2 calls at NANAA at 06:51
