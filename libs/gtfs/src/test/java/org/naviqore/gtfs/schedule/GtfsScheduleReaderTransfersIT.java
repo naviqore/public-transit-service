@@ -191,8 +191,7 @@ class GtfsScheduleReaderTransfersIT {
         Files.writeString(directory.resolve("transfers.txt"), "from_stop_id,to_stop_id\nEMSI,STAGECOACH\n");
 
         assertThatThrownBy(() -> read(directory)).isInstanceOf(GtfsFormatException.class)
-                .hasMessage("Invalid transfer_type '' in record 1 of transfers.txt (from_stop_id=EMSI, "
-                        + "to_stop_id=STAGECOACH): The file has no column transfer_type");
+                .hasMessage("Missing required column transfer_type in transfers.txt");
     }
 
     @Test

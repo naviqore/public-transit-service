@@ -207,7 +207,9 @@ class GtfsScheduleReaderIT {
             "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070604,7               | " + "Invalid exception_type '7' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070604): ",
             // a date that does not exist, and a time with a part too many
             "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070230,2               | " + "Invalid date '20070230' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070230): ",
-            "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:20:00:99,6:20:00        | " + "Invalid arrival_time '6:20:00:99' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): "})
+            "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:20:00:99,6:20:00        | " + "Invalid arrival_time '6:20:00:99' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
+            // an empty id
+            "stop_times.txt     | STBA,6:20:00,6:20:00,BEATTY_AIRPORT | STBA,6:20:00,6:20:00,   | " + "Invalid stop_id '' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): A required field is empty"})
     void invalidValue_failsNamingTheFileTheRecordAndTheField(String file, String target, String replacement,
                                                              String message, @TempDir Path tempDir) throws IOException {
         Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
@@ -216,6 +218,22 @@ class GtfsScheduleReaderIT {
 
         assertThatThrownBy(() -> gtfsScheduleReader.read(directory.toString())).isInstanceOf(GtfsFormatException.class)
                 .hasMessageStartingWith(message);
+    }
+
+    /**
+     * A file that lacks a column the reader requires fails the reading at its header, whatever its records.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"stops.txt | stop_lat | latitude", "stop_times.txt | arrival_time | arrival",
+            "calendar.txt | monday | mon", "routes.txt | route_type | type"})
+    void missingRequiredColumn_failsNamingTheFileAndTheColumn(String file, String column, String renamed,
+                                                              @TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        Path path = directory.resolve(file);
+        Files.writeString(path, Files.readString(path).replaceFirst(column, renamed));
+
+        assertThatThrownBy(() -> gtfsScheduleReader.read(directory.toString())).isInstanceOf(GtfsFormatException.class)
+                .hasMessage("Missing required column " + column + " in " + file);
     }
 
     @Test

@@ -194,7 +194,8 @@ tells whether a time lies within the validity, by its date in the time zone of t
   falls into the window (`StopTimeOnServiceDay`), since a window across midnight holds stop times of two service days.
 - A GTFS stop has its `LocationType`. `GtfsScheduleBuilder.addTransfer` refuses a transfer it cannot apply when it is
   added, with an `IllegalArgumentException`, which the reader logs before it skips the row. A value that does not
-  follow the format of its field fails the reading with a `GtfsFormatException`, in every file.
+  follow the format of its field, and a file that lacks a column the reader requires, fail the reading with a
+  `GtfsFormatException`, in every file.
 
 ### Router
 

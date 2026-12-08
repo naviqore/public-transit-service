@@ -312,10 +312,11 @@ station (`location_type` 1) or one at a boarding area, and a row that names a ca
 a trip at a stop whose stop time has no times and is skipped. The other rows still apply.
 
 A value that does not follow the format GTFS specifies for its field fails the reading of the feed instead, in every
-file: a code written as a decimal such as `1.0`, a code GTFS does not define, or a date, time or number that is not
-one. The `GtfsFormatException` names the file, the number of the record counted from the first after the header, the
-fields that identify it, and the field and its value, such as
-`Invalid location_type '1.0' in record 205 of stops.txt (stop_id=Parent8591059)`.
+file: a code written as a decimal such as `1.0`, a code GTFS does not define, a date, time or number that is not one,
+or an empty id. The `GtfsFormatException` names the file, the number of the record counted from the first after the
+header, the fields that identify it, and the field and its value, such as
+`Invalid location_type '1.0' in record 205 of stops.txt (stop_id=Parent8591059)`. A file that lacks a column the
+reader requires fails at its header, such as `Missing required column transfer_type in transfers.txt`.
 
 ### Optimized travel time
 
