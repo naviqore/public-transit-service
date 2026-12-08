@@ -234,6 +234,11 @@ public class InMemoryTimetable implements Timetable {
                                     ServiceDayTime departure) implements StopTime {
 
         @Override
+        public OptionalInt stopSequence() {
+            return OptionalInt.empty();
+        }
+
+        @Override
         public PickupDropOffType pickupType() {
             return PickupDropOffType.REGULAR;
         }

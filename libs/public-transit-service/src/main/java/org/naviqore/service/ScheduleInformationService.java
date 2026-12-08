@@ -113,7 +113,8 @@ public interface ScheduleInformationService {
     /**
      * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window. With the
      * realtime update of the schedule, the stop times are in the window, and in order, by their expected times where
-     * their trips have them, else by their scheduled times; a canceled trip is listed at its scheduled times.
+     * their trips have them, else by their scheduled times; a canceled trip is listed at its scheduled times, a deleted
+     * one not at all.
      *
      * @param stop         the stop for which to retrieve stop times
      * @param from         the inclusive start datetime
@@ -154,7 +155,7 @@ public interface ScheduleInformationService {
 
     /**
      * Retrieves a trip by its ID. A trip that the realtime update names on the date is retrieved with its update, also
-     * if canceled, see {@link Trip#isCanceled()}.
+     * if canceled, see {@link Trip#isCanceled()}, but not if deleted: then it is not active on the date.
      *
      * @param tripId the ID of the trip to retrieve
      * @param date   the date on which the trip should take place

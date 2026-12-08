@@ -29,8 +29,9 @@ import java.util.*;
  * According to the <a href="https://gtfs.org/documentation/realtime/reference/">GTFS Realtime Reference</a>, a feed is
  * read as a full dataset: the trip updates it holds replace those before, and the trips it does not name run as
  * scheduled. A trip update of a scheduled trip is read into the times the trip is expected at its stops on its service
- * day (see {@link ExpectedStopTimes}), one of a canceled or deleted trip into its cancellation. Trips the feed adds,
- * duplicates or replaces, and its vehicle positions and alerts, are not read.
+ * day (see {@link ExpectedStopTimes}), one of a canceled trip into its cancellation, and one of a deleted trip into its
+ * deletion, a cancellation that is not shown. Trips the feed adds, duplicates or replaces, and its vehicle positions and
+ * alerts, are not read.
  * <p>
  * The service day of a trip update is its start date, on which the trip has to run, and its start time, if given, the
  * first departure of the trip. Some feeds give the calendar date of the start instead, with its time of day: for a trip
@@ -210,7 +211,9 @@ public class GtfsRealtimeReader {
             }
 
             TripUpdate update;
-            if (canceled) {
+            if (relationship == ScheduleRelationship.DELETED) {
+                update = TripUpdate.deleted(trip.getId(), serviceDay);
+            } else if (canceled) {
                 update = TripUpdate.canceled(trip.getId(), serviceDay);
             } else {
                 ExpectedStopTimes expectedStopTimes = new ExpectedStopTimes(trip, serviceDay, timetable.getStops());

@@ -175,6 +175,13 @@ public final class RealtimeTrips {
     }
 
     /**
+     * Checks whether the update of a trip deletes it on a service day: it does not run and is not shown.
+     */
+    public boolean isDeleted(String tripId, LocalDate serviceDay) {
+        return getTripUpdate(tripId, serviceDay).map(TripUpdate::deleted).orElse(false);
+    }
+
+    /**
      * Retrieves the service days the update of a trip changes it on, canceled or not: it does not run as scheduled on
      * them.
      */

@@ -12,18 +12,21 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 /**
  * The times a trip is expected at its stops on a service day, by the stop time updates of a GTFS Realtime trip update.
  * <p>
- * An update names its stop by the stop id, at the stop time of the trip that calls there next after the stop of the
- * update before, or at another stop of the same station if the trip changes its platform; the stop sequence of an
- * update is not read, as the timetable does not keep it, so an update without a stop id, or of a stop the trip does not
- * call at after the one before, is left out and counted.
+ * An update names its stop time by the stop sequence, which tells the visits of a trip to the same stop apart, or else
+ * by the stop id, at the stop time of the trip that calls there next after the stop of the update before, or at another
+ * stop of the same station if the trip changes its platform. The stop id is used as well where the timetable does not
+ * know the stop sequences of the trip. An update of a stop time the trip does not have after the one of the update
+ * before is left out and counted.
  * <p>
  * The delay of an update, given or the difference between the time of an event and its scheduled time, is propagated to
  * the stops after it up to the next update: through a skipped stop, but not past an update without data, from which on
- * the stops are expected as scheduled. A delay of the trip itself applies to the stops before the first update. The
+ * the stops are expected as scheduled and have no data. A delay of the trip itself applies to the stops before the first
+ * update, which otherwise have no data either. The
  * times then may run backward, where a later update expects a smaller delay than the one propagated to the stops before
  * it, or where an early stop is the first one updated: the times of the stops without an update of their own are then
  * moved earlier, as far as needed to keep the times of the trip in order, as a trip cannot leave a stop after it
@@ -32,6 +35,9 @@ import java.util.Map;
  */
 final class ExpectedStopTimes {
 
+    // the timetable does not know the stop sequence of a stop time
+    private static final int UNKNOWN_STOP_SEQUENCES = -2;
+
     private final List<? extends StopTime> stopTimes;
     private final Map<String, ? extends Stop> stops;
     private final long startOfServiceDay;
@@ -39,6 +45,7 @@ final class ExpectedStopTimes {
     private final long[] arrivals;
     private final long[] departures;
     private final boolean[] skipped;
+    private final boolean[] noData;
     // whether the times of a stop are given by an update, else propagated or scheduled
     private final boolean[] updated;
     private int unmatched;
@@ -59,6 +66,7 @@ final class ExpectedStopTimes {
         this.arrivals = new long[size];
         this.departures = new long[size];
         this.skipped = new boolean[size];
+        this.noData = new boolean[size];
         this.updated = new boolean[size];
     }
 
@@ -146,7 +154,7 @@ final class ExpectedStopTimes {
         GtfsRealtime.TripUpdate.@Nullable StopTimeUpdate[] updates = new GtfsRealtime.TripUpdate.StopTimeUpdate[stopTimes.size()];
         int position = 0;
         for (GtfsRealtime.TripUpdate.StopTimeUpdate stopTimeUpdate : stopTimeUpdates) {
-            int index = stopTimeUpdate.hasStopId() ? find(stopTimeUpdate.getStopId(), position) : -1;
+            int index = find(stopTimeUpdate, position);
             if (index < 0) {
                 unmatched++;
                 continue;
@@ -157,8 +165,33 @@ final class ExpectedStopTimes {
         return updates;
     }
 
+    // the stop time of an update from the position on, or -1
+    private int find(GtfsRealtime.TripUpdate.StopTimeUpdate stopTimeUpdate, int position) {
+        if (stopTimeUpdate.hasStopSequence()) {
+            int index = findStopSequence(stopTimeUpdate.getStopSequence(), position);
+            if (index != UNKNOWN_STOP_SEQUENCES) {
+                return index;
+            }
+        }
+        return stopTimeUpdate.hasStopId() ? findStop(stopTimeUpdate.getStopId(), position) : -1;
+    }
+
+    // the stop time from the position on with the stop sequence, or -1, or UNKNOWN_STOP_SEQUENCES
+    private int findStopSequence(int stopSequence, int position) {
+        for (int i = position; i < stopTimes.size(); i++) {
+            OptionalInt sequence = stopTimes.get(i).stopSequence();
+            if (sequence.isEmpty()) {
+                return UNKNOWN_STOP_SEQUENCES;
+            }
+            if (sequence.getAsInt() == stopSequence) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     // the first stop time from the position on at the stop, else at another stop of its station, or -1
-    private int find(String stopId, int position) {
+    private int findStop(String stopId, int position) {
         for (int i = position; i < stopTimes.size(); i++) {
             if (stopTimes.get(i).stop().getId().equals(stopId)) {
                 return i;
@@ -180,6 +213,7 @@ final class ExpectedStopTimes {
     }
 
     private void propagate(int i, @Nullable Long delay) {
+        noData[i] = delay == null;
         long shift = delay == null ? 0 : delay;
         arrivals[i] = stopTimes.get(i).arrival().getTotalSeconds() + shift;
         departures[i] = stopTimes.get(i).departure().getTotalSeconds() + shift;
@@ -256,7 +290,7 @@ final class ExpectedStopTimes {
             }
             stopTimeUpdates.add(
                     new StopTimeUpdate(new ServiceDayTime((int) arrivals[i]), new ServiceDayTime((int) departures[i]),
-                            skipped[i]));
+                            skipped[i], noData[i]));
         }
         return stopTimeUpdates;
     }

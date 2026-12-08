@@ -248,6 +248,7 @@ public class RaptorService implements PublicTransitService {
         return resolver.resolve(stop, scope)
                 .stream()
                 .flatMap(id -> schedule.getStopTimes(id, scheduledFrom, scheduledUntil, scheduleTimeType).stream())
+                .filter(stopTime -> !trips.isDeleted(stopTime.stopTime().trip().getId(), stopTime.serviceDay()))
                 .map(stopTime -> map(stopTime, trips))
                 .filter(stopTime -> isWithin(getTime(stopTime, timeType), from, until))
                 .sorted(Comparator.comparing(stopTime -> getTime(stopTime, timeType)))
@@ -278,8 +279,11 @@ public class RaptorService implements PublicTransitService {
             throw new TripNotFoundException(tripId);
         }
 
-        // a trip the realtime update cancels is given as canceled, not as inactive
+        // a trip the realtime update cancels is given as canceled, not as inactive, unless it deletes it
         Optional<TripUpdate> update = realtimeTrips.getTripUpdate(tripId, date);
+        if (update.isPresent() && update.get().deleted()) {
+            throw new TripNotActiveException(tripId, date);
+        }
         if (update.isPresent()) {
             return TypeMapper.map(trip, date, update.get());
         }

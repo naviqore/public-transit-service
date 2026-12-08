@@ -54,10 +54,12 @@ public final class TypeMapper {
             OffsetDateTime arrival = toOffsetDateTime(stopTime.arrival(), startOfServiceDay, zoneId);
             OffsetDateTime departure = toOffsetDateTime(stopTime.departure(), startOfServiceDay, zoneId);
             if (stopTimeUpdates != null) {
+                // a stop the update has no data for is expected at no times
                 StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
+                boolean expected = !stopTimeUpdate.noData();
                 stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()), arrival, departure,
-                        toOffsetDateTime(stopTimeUpdate.arrival(), startOfServiceDay, zoneId),
-                        toOffsetDateTime(stopTimeUpdate.departure(), startOfServiceDay, zoneId),
+                        expected ? toOffsetDateTime(stopTimeUpdate.arrival(), startOfServiceDay, zoneId) : null,
+                        expected ? toOffsetDateTime(stopTimeUpdate.departure(), startOfServiceDay, zoneId) : null,
                         stopTimeUpdate.skipped()));
             } else {
                 stopTimes.add(new RaptorServiceStopTime(map(stopTime.stop()), arrival, departure, null, null, false));

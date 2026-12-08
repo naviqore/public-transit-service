@@ -15,6 +15,7 @@ import org.naviqore.timetable.realtime.RealtimeUpdate;
 import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.realtime.TripUpdate;
 import org.naviqore.timetable.type.AccessibilityInformation;
+import org.naviqore.timetable.type.PickupDropOffType;
 import org.naviqore.timetable.type.ServiceDayTime;
 import org.slf4j.LoggerFactory;
 
@@ -161,6 +162,14 @@ class GtfsRealtimeReaderTest {
         addTrip(builder, "platform", "daily", "A", "10:00:00", "10:00:00", "S1", "10:10:00", "10:10:00");
         addTrip(builder, "night", "daily", "A", "24:47:00", "24:47:00", "B", "24:57:00", "24:57:00");
         addTrip(builder, "sunday", "sunday", "A", "10:00:00", "10:00:00", "B", "10:10:00", "10:10:00");
+        // calls at A twice, with stop sequences that are not the positions of its stop times
+        builder.addTrip("loop", "route", "daily", "A");
+        List<String> loop = List.of("A", "10:00:00", "B", "10:10:00", "A", "10:20:00", "C", "10:30:00");
+        for (int i = 0; i < loop.size(); i += 2) {
+            ServiceDayTime time = ServiceDayTime.parse(loop.get(i + 1));
+            builder.addStopTime("loop", loop.get(i), (i / 2 + 1) * 10, time, time, PickupDropOffType.REGULAR,
+                    PickupDropOffType.REGULAR);
+        }
         schedule = builder.build();
     }
 
@@ -209,6 +218,8 @@ class GtfsRealtimeReaderTest {
 
         assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:12:00-10:13:00", "10:20:00-10:21:00",
                 "10:30:00-10:30:00");
+        // the stops before the first update have no data either
+        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData).containsExactly(true, false, true, true);
     }
 
     @Test
@@ -236,6 +247,7 @@ class GtfsRealtimeReaderTest {
 
         assertThat(times(update)).containsExactly("10:01:00-10:01:00", "10:11:00-10:12:00", "10:20:00-10:21:00",
                 "10:30:00-10:30:00");
+        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData).containsOnly(false);
     }
 
     @Test
@@ -243,6 +255,29 @@ class GtfsRealtimeReaderTest {
         TripUpdate update = readTrip(tripUpdate("platform").addStopTimeUpdate(stop("S2").setArrival(delay(60)))).get();
 
         assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:11:00-10:11:00");
+    }
+
+    @Test
+    void stopSequence_tellsTheVisitsOfAStopApart() {
+        TripUpdate update = readTrip(tripUpdate("loop").addStopTimeUpdate(skipped("A").setStopSequence(30))).get();
+
+        assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:10:00-10:10:00", "10:20:00-10:20:00x",
+                "10:30:00-10:30:00");
+    }
+
+    @Test
+    void updateWithAStopSequenceOnly_isOfItsStopTime() {
+        TripUpdate update = readTrip(tripUpdate("loop").addStopTimeUpdate(
+                GtfsRealtime.TripUpdate.StopTimeUpdate.newBuilder().setStopSequence(20).setArrival(delay(60)))).get();
+
+        assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:11:00-10:11:00", "10:21:00-10:21:00",
+                "10:31:00-10:31:00");
+    }
+
+    @Test
+    void stopSequenceTheTripDoesNotHave_isLeftOut() {
+        assertThat(readTrip(
+                tripUpdate("loop").addStopTimeUpdate(stop("B").setStopSequence(25).setArrival(delay(60))))).isEmpty();
     }
 
     @Test
@@ -260,11 +295,19 @@ class GtfsRealtimeReaderTest {
     }
 
     @Test
-    void canceledOrDeletedTrip_isCanceled() {
-        assertThat(readTrip(tripUpdate("trip", ScheduleRelationship.CANCELED))).hasValueSatisfying(
-                update -> assertThat(update.canceled()).isTrue());
-        assertThat(readTrip(tripUpdate("trip", ScheduleRelationship.DELETED))).hasValueSatisfying(
-                update -> assertThat(update.canceled()).isTrue());
+    void canceledTrip_isCanceled() {
+        assertThat(readTrip(tripUpdate("trip", ScheduleRelationship.CANCELED))).hasValueSatisfying(update -> {
+            assertThat(update.canceled()).isTrue();
+            assertThat(update.deleted()).isFalse();
+        });
+    }
+
+    @Test
+    void deletedTrip_isCanceledAndDeleted() {
+        assertThat(readTrip(tripUpdate("trip", ScheduleRelationship.DELETED))).hasValueSatisfying(update -> {
+            assertThat(update.canceled()).isTrue();
+            assertThat(update.deleted()).isTrue();
+        });
     }
 
     @Test

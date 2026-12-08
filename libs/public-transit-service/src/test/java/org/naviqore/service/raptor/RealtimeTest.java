@@ -55,6 +55,11 @@ class RealtimeTest {
 
     // the scheduled times of a trip, shifted by a delay in minutes, at its stops from the given index on
     private static TripUpdate delayed(org.naviqore.timetable.model.Trip trip, int from, int minutes) {
+        return delayed(trip, DAY, from, minutes);
+    }
+
+    private static TripUpdate delayed(org.naviqore.timetable.model.Trip trip, LocalDate serviceDay, int from,
+                                      int minutes) {
         List<StopTimeUpdate> stopTimeUpdates = new ArrayList<>();
         for (int i = 0; i < trip.getStopTimes().size(); i++) {
             int shift = i < from ? 0 : minutes * 60;
@@ -62,7 +67,7 @@ class RealtimeTest {
             stopTimeUpdates.add(new StopTimeUpdate(new ServiceDayTime(stopTime.arrival().getTotalSeconds() + shift),
                     new ServiceDayTime(stopTime.departure().getTotalSeconds() + shift), false));
         }
-        return new TripUpdate(trip.getId(), DAY, false, stopTimeUpdates);
+        return new TripUpdate(trip.getId(), serviceDay, false, stopTimeUpdates);
     }
 
     private static Transfer walk(Connection connection) {
@@ -198,6 +203,34 @@ class RealtimeTest {
         assertThat(departures).extracting(stopTime -> stopTime.getTrip().getId(),
                         stopTime -> stopTime.getTrip().isCanceled())
                 .containsExactly(tuple("first", true), tuple("second", false));
+    }
+
+    @Test
+    void deletedTrip_isNeitherRiddenNorShown() throws Exception {
+        tripUpdates.add(TripUpdate.deleted("first", DAY));
+        service = service.withRealtime();
+
+        assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
+        assertThatThrownBy(() -> service.getTripById("first", DAY)).isInstanceOf(TripNotActiveException.class);
+        assertThat(service.getStopTimes(service.getStopById("A"), at(9, 0), at(11, 0), TimeType.DEPARTURE,
+                StopScope.STRICT)).extracting(stopTime -> stopTime.getTrip().getId()).containsExactly("second");
+    }
+
+    @Test
+    void stopTheUpdateHasNoDataFor_hasNoExpectedTimes() throws Exception {
+        // delayed at A and B, and without data at C, where it is expected as scheduled
+        List<StopTimeUpdate> stopTimeUpdates = new ArrayList<>(delayed(trip("first"), 0, 5).stopTimeUpdates());
+        org.naviqore.timetable.model.StopTime last = trip("first").getStopTimes().getLast();
+        stopTimeUpdates.set(2, new StopTimeUpdate(last.arrival(), last.departure(), false, true));
+        tripUpdates.add(new TripUpdate("first", DAY, false, stopTimeUpdates));
+        service = service.withRealtime();
+
+        assertThat(service.getTripById("first", DAY).getStopTimes()).extracting(
+                stopTime -> stopTime.getExpectedArrivalTime().orElse(null)).containsExactly(at(10, 5), at(10, 15), null);
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+        assertThat(ride.getArrival().getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(ride.getArrival().getExpectedArrivalTime()).isEmpty();
     }
 
     @Test
@@ -414,6 +447,39 @@ class RealtimeTest {
         service = service.withRealtime();
 
         Connection connection = connection("A", "C", at(10, 0));
+
+        assertThat(connection.getLegs()).filteredOn(PublicTransitLeg.class::isInstance)
+                .extracting(leg -> ((PublicTransitLeg) leg).getTrip().getId())
+                .containsExactly("feeder", "later");
+    }
+
+    /**
+     * A transfer rule between two trips applies to their realtime trips on different service days, as to the trips:
+     * the feeder arrives after midnight and the refused trip departs on the next service day.
+     */
+    @Test
+    void transferRuleOfDelayedTripsOverMidnight_appliesToTheirRealtimeTrips() throws Exception {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "feeder", "A", "23:50:00", "B", "24:10:00");
+        addTrip(builder, "refused", "B", "00:20:00", "C", "00:30:00");
+        addTrip(builder, "later", "B", "00:40:00", "C", "00:50:00");
+        builder.addTransfer("B", "B", null, null, "feeder", "refused", TransferType.NOT_POSSIBLE, null);
+        schedule = builder.build();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
+                .build()).get();
+        tripUpdates.add(delayed(trip("feeder"), 0, 2));
+        tripUpdates.add(delayed(trip("refused"), DAY.plusDays(1), 0, 2));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(23, 50));
 
         assertThat(connection.getLegs()).filteredOn(PublicTransitLeg.class::isInstance)
                 .extracting(leg -> ((PublicTransitLeg) leg).getTrip().getId())

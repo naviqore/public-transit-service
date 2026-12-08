@@ -25,16 +25,16 @@ public interface StopTime {
     /**
      * Retrieves when the trip arrives at the stop as expected by its realtime update.
      *
-     * @return the expected arrival, or empty if the trip has no realtime update or is canceled, see
-     * {@link Trip#isRealtime()}
+     * @return the expected arrival, or empty if the trip has no realtime update, is canceled or the update has no data
+     * for the stop, see {@link Trip#isRealtime()}
      */
     Optional<OffsetDateTime> getExpectedArrivalTime();
 
     /**
      * Retrieves when the trip departs from the stop as expected by its realtime update.
      *
-     * @return the expected departure, or empty if the trip has no realtime update or is canceled, see
-     * {@link Trip#isRealtime()}
+     * @return the expected departure, or empty if the trip has no realtime update, is canceled or the update has no
+     * data for the stop, see {@link Trip#isRealtime()}
      */
     Optional<OffsetDateTime> getExpectedDepartureTime();
 

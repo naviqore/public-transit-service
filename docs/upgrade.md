@@ -191,8 +191,9 @@ tells whether a time lies within the validity, by its date in the time zone of t
 - `AccessibilityInformation`, `BikeInformation`, `ServiceDayTime`, `TimeType` and `TransferType` moved from
   `org.naviqore.gtfs.schedule.type` to `org.naviqore.timetable.type`, joined by `PickupDropOffType` and `TravelMode`.
   `GtfsRoutePartitioner` is `org.naviqore.timetable.RoutePartitioner`.
-- A stop time has its pickup and drop-off types (`pickupType()`, `dropOffType()`), and a transfer the routes and trips
-  it applies to (`getFromRoute()`, `getToRoute()`, `getFromTrip()`, `getToTrip()`).
+- A stop time has its pickup and drop-off types (`pickupType()`, `dropOffType()`) and its stop sequence
+  (`stopSequence()`), which the reader takes from the `stop_sequence` column that `stop_times.txt` must have, and a
+  transfer the routes and trips it applies to (`getFromRoute()`, `getToRoute()`, `getFromTrip()`, `getToTrip()`).
 - `GtfsSchedule.getStopTimes`, like `Timetable.getStopTimes`, returns each stop time with the service day on which it
   falls into the window (`StopTimeOnServiceDay`), since a window across midnight holds stop times of two service days.
 - A GTFS stop has its `LocationType`. `GtfsScheduleBuilder.addTransfer` refuses a transfer it cannot apply when it is

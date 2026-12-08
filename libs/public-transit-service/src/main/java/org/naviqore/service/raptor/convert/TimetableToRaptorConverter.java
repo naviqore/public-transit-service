@@ -11,7 +11,6 @@ import org.naviqore.timetable.model.*;
 import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.type.TransferType;
 
-import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -28,8 +27,8 @@ import java.util.stream.Stream;
  * <p>
  * The realtime trips of a sub-route (see {@link RealtimeTrips}) are added to a route of their own with its stops, where
  * passengers cannot board or alight at the stops a trip skips. The trip transfers of a trip apply to its realtime trips
- * as well, those of a sub-route to its realtime route: a transfer between two trips connects them on each day, the
- * realtime trip of a trip on the days it has one.
+ * as well, those of a sub-route to its realtime route: a transfer between two trips connects them and their realtime
+ * trips on any service days, as RAPTOR applies it to the trips of the timetable.
  *
  * @author munterfi
  */
@@ -490,43 +489,32 @@ public class TimetableToRaptorConverter {
     }
 
     /**
-     * Gets the pairs of trips in RAPTOR a transfer between two trips stands for, or from or to a trip: the trips
-     * themselves, and on each day either of them has a realtime trip, the realtime trip of each that has one that day.
+     * Gets the pairs of trips in RAPTOR a transfer between two trips stands for, or from or to a trip: each trip runs
+     * as itself and as its realtime trips, and the transfer connects them whatever their service days, as it connects
+     * the trips of the timetable, such as one arriving after midnight and one departing on the next service day.
      */
     private Collection<TripPair> getRaptorTripPairs(@Nullable String fromTripId, @Nullable String toTripId) {
-        TripPair scheduled = new TripPair(fromTripId, toTripId);
-        List<RealtimeTrips.RealtimeTrip> fromRealtimeTrips = getRealtimeTrips(fromTripId);
-        List<RealtimeTrips.RealtimeTrip> toRealtimeTrips = getRealtimeTrips(toTripId);
-        if (fromRealtimeTrips.isEmpty() && toRealtimeTrips.isEmpty()) {
-            return List.of(scheduled);
+        List<String> fromRealtimeTripIds = getRealtimeTripIds(fromTripId);
+        List<String> toRealtimeTripIds = getRealtimeTripIds(toTripId);
+        if (fromRealtimeTripIds.isEmpty() && toRealtimeTripIds.isEmpty()) {
+            return List.of(new TripPair(fromTripId, toTripId));
         }
 
-        Set<LocalDate> serviceDays = new TreeSet<>();
-        fromRealtimeTrips.forEach(trip -> serviceDays.add(trip.serviceDay()));
-        toRealtimeTrips.forEach(trip -> serviceDays.add(trip.serviceDay()));
-
-        Set<TripPair> pairs = new LinkedHashSet<>();
-        pairs.add(scheduled);
-        for (LocalDate serviceDay : serviceDays) {
-            pairs.add(new TripPair(getRaptorTripId(fromTripId, serviceDay), getRaptorTripId(toTripId, serviceDay)));
+        List<TripPair> pairs = new ArrayList<>();
+        pairs.add(new TripPair(fromTripId, toTripId));
+        fromRealtimeTripIds.forEach(from -> pairs.add(new TripPair(from, toTripId)));
+        for (String to : toRealtimeTripIds) {
+            pairs.add(new TripPair(fromTripId, to));
+            fromRealtimeTripIds.forEach(from -> pairs.add(new TripPair(from, to)));
         }
         return pairs;
     }
 
-    private List<RealtimeTrips.RealtimeTrip> getRealtimeTrips(@Nullable String tripId) {
-        return tripId == null ? List.of() : realtimeTrips.getRealtimeTrips(tripId);
-    }
-
-    /**
-     * Gets the trip in RAPTOR a trip runs as on a service day: its realtime trip, if it has one that day.
-     */
-    private @Nullable String getRaptorTripId(@Nullable String tripId, LocalDate serviceDay) {
-        for (RealtimeTrips.RealtimeTrip realtimeTrip : getRealtimeTrips(tripId)) {
-            if (realtimeTrip.serviceDay().equals(serviceDay)) {
-                return realtimeTrip.id();
-            }
+    private List<String> getRealtimeTripIds(@Nullable String tripId) {
+        if (tripId == null) {
+            return List.of();
         }
-        return tripId;
+        return realtimeTrips.getRealtimeTrips(tripId).stream().map(RealtimeTrips.RealtimeTrip::id).toList();
     }
 
     /**

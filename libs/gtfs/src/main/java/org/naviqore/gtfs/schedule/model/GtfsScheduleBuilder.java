@@ -222,6 +222,18 @@ public class GtfsScheduleBuilder {
     public GtfsScheduleBuilder addStopTime(String tripId, String stopId, ServiceDayTime arrival,
                                            ServiceDayTime departure, PickupDropOffType pickupType,
                                            PickupDropOffType dropOffType) {
+        return addStopTime(tripId, stopId, StopTime.NO_STOP_SEQUENCE, arrival, departure, pickupType, dropOffType);
+    }
+
+    /**
+     * Adds a stop time of a trip.
+     *
+     * @param stopSequence the stop sequence, which the schedule does not keep from {@link StopTime#NO_STOP_SEQUENCE}
+     *                     on.
+     */
+    public GtfsScheduleBuilder addStopTime(String tripId, String stopId, int stopSequence, ServiceDayTime arrival,
+                                           ServiceDayTime departure, PickupDropOffType pickupType,
+                                           PickupDropOffType dropOffType) {
         checkNotBuilt();
         Trip trip = trips.get(tripId);
         if (trip == null) {
@@ -233,7 +245,7 @@ public class GtfsScheduleBuilder {
         }
         log.debug("Adding stop time at {} to trip {} ({}-{})", stopId, tripId, arrival, departure);
         StopTime stopTime = new StopTime(stop, trip, serviceDayTimeCache.getOrAdd(arrival),
-                serviceDayTimeCache.getOrAdd(departure), pickupType, dropOffType);
+                serviceDayTimeCache.getOrAdd(departure), pickupType, dropOffType, stopSequence);
         stop.addStopTime(stopTime);
         trip.addStopTime(stopTime);
         return this;

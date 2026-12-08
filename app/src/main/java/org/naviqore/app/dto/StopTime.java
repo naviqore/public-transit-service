@@ -27,12 +27,12 @@ public class StopTime {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime departureTime;
 
-    @Schema(description = "When the trip arrives at the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, or realtimeMode is OFF.")
+    @Schema(description = "When the trip arrives at the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedArrivalTime;
 
-    @Schema(description = "When the trip departs from the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, or realtimeMode is OFF.")
+    @Schema(description = "When the trip departs from the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedDepartureTime;
