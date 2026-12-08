@@ -87,9 +87,9 @@ public class GtfsScheduleReader {
     /**
      * Parses the records of a block and reads them into the values of the schedule, on any thread.
      */
-    private static ReadBlock read(byte[] block, CSVFormat format, GtfsScheduleFile fileType) {
+    private static ReadBlock read(byte[] block, CSVFormat format, Columns columns, GtfsScheduleFile fileType) {
         try (CSVParser csvParser = format.parse(new StringReader(decode(block)))) {
-            return read(csvParser, fileType);
+            return read(csvParser, columns, fileType);
         } catch (IOException e) {
             // given the header, a parser of a string never fails to start or close
             throw new UncheckedIOException(e);
@@ -100,11 +100,11 @@ public class GtfsScheduleReader {
      * Parses the records of a parser and reads them into the values of the schedule, up to a record commons-csv cannot
      * parse.
      */
-    private static ReadBlock read(CSVParser csvParser, GtfsScheduleFile fileType) {
+    private static ReadBlock read(CSVParser csvParser, Columns columns, GtfsScheduleFile fileType) {
         List<ParsedRecord> records = new ArrayList<>();
         try {
             for (CSVRecord record : csvParser) {
-                records.add(GtfsScheduleParser.read(record, fileType));
+                records.add(GtfsScheduleParser.read(record, columns, fileType));
             }
         } catch (UncheckedIOException e) {
             return new ReadBlock(records, csvParser.getCurrentLineNumber(), e);
@@ -198,20 +198,29 @@ public class GtfsScheduleReader {
         InOrder inOrder = new InOrder(recordParser, fileType);
 
         List<String> header = List.of();
+        @Nullable Columns columns = null;
         byte[] block;
-        while (header.isEmpty() && (block = blocks.next()) != null) {
+        while (columns == null && (block = blocks.next()) != null) {
             try (CSVParser csvParser = FORMAT.parse(new StringReader(decode(block)))) {
                 header = csvParser.getHeaderNames();
-                inOrder.add(read(csvParser, fileType));
+                if (header.isEmpty()) {
+                    // a block of empty lines before the header, which only counts its lines
+                    inOrder.add(new ReadBlock(List.of(), csvParser.getCurrentLineNumber(), null));
+                } else {
+                    columns = GtfsScheduleParser.columns(fileType, header);
+                    inOrder.add(read(csvParser, columns, fileType));
+                }
             }
         }
         log.debug("CSV Headers: {}", header);
 
-        if (!header.isEmpty()) {
+        if (columns != null) {
             CSVFormat format = FORMAT.builder().setHeader(header.toArray(String[]::new)).get();
+            Columns fileColumns = columns;
             try (BlocksAhead ahead = new BlocksAhead(blocks, concurrency)) {
                 ahead.stream()
-                        .gather(Gatherers.mapConcurrent(concurrency, bytes -> read(bytes, format, fileType)))
+                        .gather(Gatherers.mapConcurrent(concurrency,
+                                bytes -> read(bytes, format, fileColumns, fileType)))
                         .forEachOrdered(inOrder::add);
             } catch (RuntimeException e) {
                 // mapConcurrent rethrows an error of a block it parsed wrapped in a runtime exception
@@ -267,14 +276,22 @@ public class GtfsScheduleReader {
         private long lines;
 
         /**
-         * Adds the values of the next block. A record commons-csv could not parse fails after the records before it, as
-         * in a file parsed in one piece; commons-csv counts the lines and characters of a block from the start of the
-         * block, so the failure in a block after the first line of the file names the line the block starts at.
+         * Adds the values of the next block. A value that does not follow the format of its field fails with the number
+         * of its record in the file, counted from the first record after the header, whatever the block it is in. A
+         * record commons-csv could not parse fails after the records before it, as in a file parsed in one piece;
+         * commons-csv counts the lines and characters of a block from the start of the block, so the failure in a block
+         * after the first line of the file names the line the block starts at.
          */
         void add(ReadBlock block) {
+            long number = records;
             for (ParsedRecord record : block.records()) {
-                if (!recordParser.add(record)) {
-                    skipped++;
+                number++;
+                try {
+                    if (!recordParser.add(record)) {
+                        skipped++;
+                    }
+                } catch (InvalidFieldException e) {
+                    throw new GtfsFormatException(fileType.getFileName(), number, e);
                 }
             }
             records += block.records().size();
