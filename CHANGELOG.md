@@ -1,5 +1,25 @@
 # Changelog
 
+## [5.0.1](https://github.com/naviqore/public-transit-service/compare/v5.0.0...v5.0.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **gtfs:** fail on a value that does not follow the GTFS format, naming the file, record and field ([48e1c7f](https://github.com/naviqore/public-transit-service/commit/48e1c7f0e35b6d3e81e2e771166dbac006c84c38))
+* **gtfs:** fail on a value that does not follow the GTFS format, naming the file, record and field ([dc60b77](https://github.com/naviqore/public-transit-service/commit/dc60b7700a8be559d1cdc5fe958a052514d0b8cb))
+* **gtfs:** reject dates that do not exist, malformed times and missing required columns ([5d59a0f](https://github.com/naviqore/public-transit-service/commit/5d59a0f2777ee39dd61d322e9ed086665483573d))
+
+
+### Performance Improvements
+
+* **gtfs:** resolve the columns of a file once and read each field by its index ([3572c79](https://github.com/naviqore/public-transit-service/commit/3572c79f8c267ccd1250398aeb2656762d626124))
+
+
+### Documentation
+
+* ask agents to leave attribution lines out of commits and pull requests ([c75659f](https://github.com/naviqore/public-transit-service/commit/c75659f273a2ded4ac82a6b6645484ea77da5171))
+* ask agents to leave attribution lines out of commits and pull requests ([7f2e4bb](https://github.com/naviqore/public-transit-service/commit/7f2e4bbc4f95d40076a6b9cf868dde2c637df63f))
+
 ## [5.0.0](https://github.com/naviqore/public-transit-service/compare/v4.2.1...v5.0.0) (2026-12-03)
 
 
