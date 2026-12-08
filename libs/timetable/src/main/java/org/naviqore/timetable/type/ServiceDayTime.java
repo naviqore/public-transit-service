@@ -50,12 +50,35 @@ public final class ServiceDayTime implements Comparable<ServiceDayTime> {
         this.totalSeconds = seconds + SECONDS_IN_MINUTE * minutes + SECONDS_IN_HOUR * hours;
     }
 
+    /**
+     * Parses a time of the service day as GTFS writes it, HH:MM:SS or H:MM:SS, whose hours may pass 24.
+     *
+     * @throws IllegalArgumentException if the text is not such a time
+     */
     public static ServiceDayTime parse(String timeString) {
-        String[] parts = timeString.split(":");
-        int hours = Integer.parseInt(parts[0]);
-        int minutes = Integer.parseInt(parts[1]);
-        int seconds = Integer.parseInt(parts[2]);
-        return new ServiceDayTime(hours, minutes, seconds);
+        int colon = timeString.indexOf(':');
+        // one to three digits of hours, then two of minutes and two of seconds
+        if (colon < 1 || colon > 3 || timeString.length() != colon + 6 || timeString.charAt(colon + 3) != ':') {
+            throw notATime(timeString);
+        }
+        return new ServiceDayTime(digits(timeString, 0, colon), digits(timeString, colon + 1, colon + 3),
+                digits(timeString, colon + 4, colon + 6));
+    }
+
+    private static int digits(String timeString, int start, int end) {
+        int value = 0;
+        for (int i = start; i < end; i++) {
+            char c = timeString.charAt(i);
+            if (c < '0' || c > '9') {
+                throw notATime(timeString);
+            }
+            value = value * 10 + c - '0';
+        }
+        return value;
+    }
+
+    private static IllegalArgumentException notATime(String timeString) {
+        return new IllegalArgumentException("Time " + timeString + " is not of the form HH:MM:SS");
     }
 
     /**

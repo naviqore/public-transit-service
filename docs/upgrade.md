@@ -71,7 +71,9 @@ them under their new names.
   Swiss feed, which take about 160 MB of heap once the service is built. A row that cannot be applied, invalid or
   naming a stop a trip does not call at, is skipped with a warning instead of failing the reading of the feed, and the
   reader logs how many records of each file it skipped. A station is a stop of `location_type` 1, so a platform with
-  boarding areas stays a stop.
+  boarding areas stays a stop. The reader now reads `location_type`, `pickup_type` and `drop_off_type`, which 4.x
+  left out: a value that does not follow the format GTFS specifies, such as a code written as `1.0` by an export that
+  turned the column into decimals, fails the reading of the feed and names the file, the record and the field.
 
 ### Home page
 
@@ -191,7 +193,9 @@ tells whether a time lies within the validity, by its date in the time zone of t
 - `GtfsSchedule.getStopTimes`, like `Timetable.getStopTimes`, returns each stop time with the service day on which it
   falls into the window (`StopTimeOnServiceDay`), since a window across midnight holds stop times of two service days.
 - A GTFS stop has its `LocationType`. `GtfsScheduleBuilder.addTransfer` refuses a transfer it cannot apply when it is
-  added, with an `IllegalArgumentException`, which the reader logs before it skips the row.
+  added, with an `IllegalArgumentException`, which the reader logs before it skips the row. A value that does not
+  follow the format of its field, and a file that lacks a column the reader requires, fail the reading with a
+  `GtfsFormatException`, in every file.
 
 ### Router
 

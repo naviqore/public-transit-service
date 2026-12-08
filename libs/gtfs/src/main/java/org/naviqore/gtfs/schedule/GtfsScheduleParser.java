@@ -13,31 +13,36 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.Map;
-import java.util.StringJoiner;
+import java.time.format.ResolverStyle;
+import java.util.*;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
  * GTFS CSV records parser, in two steps: a record is read into the values the schedule builder takes, which any thread
  * may do, and they are added to the builder, which the thread building the schedule does, in the order of the records.
  * A record that fails to be read fails, or is skipped with a warning, only when it is added, so that the schedule, its
- * warnings and its failures are those of reading and adding each record in turn. An invalid calendar date, trip, stop
- * time or transfer is skipped, as is a transfer that names a call the schedule does not have, such as one at a stop
- * time skipped for lacking its times.
+ * warnings and its failures are those of reading and adding each record in turn.
+ * <p>
+ * The columns of a file are resolved once from its header (see {@link #columns}), which must have the columns the
+ * parser requires, and a field is read by its index. A value that does not follow the format GTFS specifies for its
+ * field, such as a code written as {@code 1.0}, an unknown code, a time that is not one or an empty id, fails the
+ * reading of the feed in every file, naming the file, the record and the field (see {@link GtfsFormatException}). A
+ * calendar date, trip, stop time or transfer that is well-formed but does not fit the schedule, such as one naming a
+ * trip or stop the schedule does not have, is skipped with a warning, as is a stop time without times and a transfer
+ * that names a call the schedule does not have, such as one at a stop time skipped for lacking its times.
  *
  * @author munterfi
  */
 @Slf4j
 class GtfsScheduleParser {
 
-    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // strict, so that a date that does not exist, such as 20070230, fails instead of falling on the last of its month
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("uuuuMMdd")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final Map<String, DayOfWeek> DAY_MAPPINGS = Map.of("monday", DayOfWeek.MONDAY, "tuesday",
             DayOfWeek.TUESDAY, "wednesday", DayOfWeek.WEDNESDAY, "thursday", DayOfWeek.THURSDAY, "friday",
             DayOfWeek.FRIDAY, "saturday", DayOfWeek.SATURDAY, "sunday", DayOfWeek.SUNDAY);
-    private static final EnumMap<GtfsScheduleFile, Function<CSVRecord, ParsedRecord>> READERS = new EnumMap<>(
+    private static final EnumMap<GtfsScheduleFile, Reader> READERS = new EnumMap<>(
             Map.of(GtfsScheduleFile.AGENCY, GtfsScheduleParser::readAgency, GtfsScheduleFile.CALENDAR,
                     GtfsScheduleParser::readCalendar, GtfsScheduleFile.CALENDAR_DATES,
                     GtfsScheduleParser::readCalendarDate, GtfsScheduleFile.STOPS, GtfsScheduleParser::readStop,
@@ -52,20 +57,54 @@ class GtfsScheduleParser {
     }
 
     /**
+     * Resolves the columns of a file from its header.
+     *
+     * @throws GtfsFormatException if the header lacks a column the parser requires
+     */
+    static Columns columns(GtfsScheduleFile fileType, List<String> header) {
+        return Columns.of(fileType.getFileName(), header, requiredColumns(fileType));
+    }
+
+    /**
+     * The columns the parser requires of a file: those GTFS requires that it reads, and those it reads as if GTFS
+     * required them, such as the agency of a route.
+     */
+    private static List<String> requiredColumns(GtfsScheduleFile fileType) {
+        return switch (fileType) {
+            case AGENCY -> List.of("agency_id", "agency_name", "agency_url", "agency_timezone");
+            case CALENDAR ->
+                    List.of("service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+                            "start_date", "end_date");
+            case CALENDAR_DATES -> List.of("service_id", "date", "exception_type");
+            case STOPS -> List.of("stop_id", "stop_name", "stop_lat", "stop_lon");
+            case ROUTES -> List.of("route_id", "agency_id", "route_short_name", "route_long_name", "route_type");
+            case TRIPS -> List.of("route_id", "service_id", "trip_id");
+            case STOP_TIMES -> List.of("trip_id", "arrival_time", "departure_time", "stop_id");
+            case TRANSFERS -> List.of("transfer_type");
+        };
+    }
+
+    /**
      * Reads a record into the values of the schedule, on any thread.
      *
      * @param record   the record
+     * @param columns  the columns of its file
      * @param fileType the file it is a record of
      * @return the values, to be added with {@link #add(ParsedRecord)}
      * @throws IllegalArgumentException if the file type is not supported
      */
-    static ParsedRecord read(CSVRecord record, GtfsScheduleFile fileType) {
-        Function<CSVRecord, ParsedRecord> reader = READERS.get(fileType);
+    static ParsedRecord read(CSVRecord record, Columns columns, GtfsScheduleFile fileType) {
+        Reader reader = READERS.get(fileType);
         if (reader == null) {
             throw new IllegalArgumentException("Unsupported GTFS file type for parsing: " + fileType);
         }
         try {
-            return reader.apply(record);
+            return reader.read(record, columns);
+        } catch (InvalidFieldException e) {
+            InvalidFieldException invalid = e.of(idOf(record, columns, fileType));
+            return _ -> {
+                throw invalid;
+            };
         } catch (RuntimeException e) {
             // fails where the record is added, as it did when records were read and added in turn
             return _ -> {
@@ -74,164 +113,177 @@ class GtfsScheduleParser {
         }
     }
 
-    private static ParsedRecord readAgency(CSVRecord record) {
-        String id = record.get("agency_id");
-        String name = record.get("agency_name");
-        String url = record.get("agency_url");
-        ZoneId timezone = ZoneId.of(record.get("agency_timezone"));
+    /**
+     * The fields that identify a record, to name it in a failure.
+     */
+    private static String idOf(CSVRecord record, Columns columns, GtfsScheduleFile fileType) {
+        List<String> fields = switch (fileType) {
+            case AGENCY -> List.of("agency_id");
+            case CALENDAR -> List.of("service_id");
+            case CALENDAR_DATES -> List.of("service_id", "date");
+            case STOPS -> List.of("stop_id");
+            case ROUTES -> List.of("route_id");
+            case TRIPS -> List.of("trip_id");
+            case STOP_TIMES -> List.of("trip_id", "stop_sequence");
+            case TRANSFERS ->
+                    List.of("from_stop_id", "to_stop_id", "from_route_id", "to_route_id", "from_trip_id", "to_trip_id");
+        };
+        StringJoiner id = new StringJoiner(", ");
+        for (String field : fields) {
+            String value = columns.get(record, field);
+            if (!value.isEmpty()) {
+                id.add(field + "=" + value);
+            }
+        }
+        return id.toString();
+    }
+
+    private static boolean parseServiceDay(String value) {
+        return switch (value) {
+            case "1" -> true;
+            case "0" -> false;
+            default -> throw new IllegalArgumentException("A service day is 0 or 1");
+        };
+    }
+
+    private static LocalDate parseDate(String value) {
+        return LocalDate.parse(value, DATE_FORMATTER);
+    }
+
+    private static ParsedRecord readAgency(CSVRecord record, Columns columns) {
+        String id = columns.get(record, "agency_id");
+        String name = columns.get(record, "agency_name");
+        String url = columns.get(record, "agency_url");
+        ZoneId timezone = columns.parse(record, "agency_timezone", ZoneId::of);
 
         return added(builder -> builder.addAgency(id, name, url, timezone));
     }
 
-    private static ParsedRecord readCalendar(CSVRecord record) {
+    private static ParsedRecord readCalendar(CSVRecord record, Columns columns) {
         EnumSet<DayOfWeek> serviceDays = EnumSet.noneOf(DayOfWeek.class);
         DAY_MAPPINGS.forEach((key, value) -> {
-            if ("1".equals(record.get(key))) {
+            if (columns.parse(record, key, GtfsScheduleParser::parseServiceDay)) {
                 serviceDays.add(value);
             }
         });
-        String id = record.get("service_id");
-        LocalDate startDate = LocalDate.parse(record.get("start_date"), DATE_FORMATTER);
-        LocalDate endDate = LocalDate.parse(record.get("end_date"), DATE_FORMATTER);
+        String id = columns.required(record, "service_id");
+        LocalDate startDate = columns.parse(record, "start_date", GtfsScheduleParser::parseDate);
+        LocalDate endDate = columns.parse(record, "end_date", GtfsScheduleParser::parseDate);
 
         return added(builder -> builder.addCalendar(id, serviceDays, startDate, endDate));
     }
 
-    private static ParsedRecord readCalendarDate(CSVRecord record) {
-        try {
-            String serviceId = record.get("service_id");
-            String date = record.get("date");
-            LocalDate day = LocalDate.parse(date, DATE_FORMATTER);
-            ExceptionType type = ExceptionType.parse(record.get("exception_type"));
-            return builder -> {
-                try {
-                    builder.addCalendarDate(serviceId, day, type);
-                    return true;
-                } catch (IllegalArgumentException e) {
-                    return warnCalendarDate(date, e);
-                }
-            };
-        } catch (IllegalArgumentException e) {
-            return _ -> warnCalendarDate(record.get("date"), e);
-        }
+    private static ParsedRecord readCalendarDate(CSVRecord record, Columns columns) {
+        String serviceId = columns.required(record, "service_id");
+        String date = columns.get(record, "date");
+        LocalDate day = Columns.parse("date", date, GtfsScheduleParser::parseDate);
+        ExceptionType type = columns.parse(record, "exception_type", ExceptionType::parse);
+        return builder -> {
+            try {
+                builder.addCalendarDate(serviceId, day, type);
+                return true;
+            } catch (IllegalArgumentException e) {
+                log.warn("Skipping invalid calendar date {}: {}", date, e.getMessage());
+                return false;
+            }
+        };
     }
 
-    private static boolean warnCalendarDate(String date, IllegalArgumentException e) {
-        log.warn("Skipping invalid calendar date {}: {}", date, e.getMessage());
-        return false;
-    }
-
-    private static ParsedRecord readStop(CSVRecord record) {
-        String id = record.get("stop_id");
-        String name = record.get("stop_name");
-        double latitude = Double.parseDouble(record.get("stop_lat"));
-        double longitude = Double.parseDouble(record.get("stop_lon"));
-        String parent = Utils.getStringFieldOrDefault(record, "parent_station", "");
-        AccessibilityInformation wheelchairBoarding = AccessibilityInformation.parse(
-                Utils.getIntFieldOrDefault(record, "wheelchair_boarding", 0));
-        LocationType locationType = LocationType.parse(Utils.getStringFieldOrDefault(record, "location_type", ""));
+    private static ParsedRecord readStop(CSVRecord record, Columns columns) {
+        String id = columns.required(record, "stop_id");
+        String name = columns.get(record, "stop_name");
+        double latitude = columns.parse(record, "stop_lat", Double::parseDouble);
+        double longitude = columns.parse(record, "stop_lon", Double::parseDouble);
+        String parent = columns.get(record, "parent_station");
+        AccessibilityInformation wheelchairBoarding = columns.parseOrDefault(record, "wheelchair_boarding", "0",
+                AccessibilityInformation::parse);
+        LocationType locationType = columns.parseOrDefault(record, "location_type", "0", LocationType::parse);
 
         return added(
                 builder -> builder.addStop(id, name, latitude, longitude, parent, wheelchairBoarding, locationType));
     }
 
-    private static ParsedRecord readRoute(CSVRecord record) {
-        String id = record.get("route_id");
-        String agency = record.get("agency_id");
-        String shortName = record.get("route_short_name");
-        String longName = record.get("route_long_name");
-        RouteType type = RouteType.parse(record.get("route_type"));
+    private static ParsedRecord readRoute(CSVRecord record, Columns columns) {
+        String id = columns.required(record, "route_id");
+        String agency = columns.get(record, "agency_id");
+        String shortName = columns.get(record, "route_short_name");
+        String longName = columns.get(record, "route_long_name");
+        RouteType type = columns.parse(record, "route_type", RouteType::parse);
 
         return added(builder -> builder.addRoute(id, agency, shortName, longName, type));
     }
 
-    private static ParsedRecord readTrip(CSVRecord record) {
-        try {
-            String id = record.get("trip_id");
-            String route = record.get("route_id");
-            String service = record.get("service_id");
-            String headSign = Utils.getStringFieldOrDefault(record, "trip_headsign", "");
-            AccessibilityInformation wheelchairAccessible = AccessibilityInformation.parse(
-                    Utils.getIntFieldOrDefault(record, "wheelchair_accessible", 0));
-            BikeInformation bikesAllowed = BikeInformation.parse(
-                    Utils.getIntFieldOrDefault(record, "bikes_allowed", 0));
-            return builder -> {
-                try {
-                    builder.addTrip(id, route, service, headSign, wheelchairAccessible, bikesAllowed);
-                    return true;
-                } catch (IllegalArgumentException e) {
-                    return warnTrip(id, e);
-                }
-            };
-        } catch (IllegalArgumentException e) {
-            return _ -> warnTrip(record.get("trip_id"), e);
-        }
+    private static ParsedRecord readTrip(CSVRecord record, Columns columns) {
+        String id = columns.required(record, "trip_id");
+        String route = columns.required(record, "route_id");
+        String service = columns.required(record, "service_id");
+        String headSign = columns.get(record, "trip_headsign");
+        AccessibilityInformation wheelchairAccessible = columns.parseOrDefault(record, "wheelchair_accessible", "0",
+                AccessibilityInformation::parse);
+        BikeInformation bikesAllowed = columns.parseOrDefault(record, "bikes_allowed", "0", BikeInformation::parse);
+        return builder -> {
+            try {
+                builder.addTrip(id, route, service, headSign, wheelchairAccessible, bikesAllowed);
+                return true;
+            } catch (IllegalArgumentException e) {
+                log.warn("Skipping invalid trip {}: {}", id, e.getMessage());
+                return false;
+            }
+        };
     }
 
-    private static boolean warnTrip(String id, IllegalArgumentException e) {
-        log.warn("Skipping invalid trip {}: {}", id, e.getMessage());
+    private static ParsedRecord readStopTime(CSVRecord record, Columns columns) {
+        String trip = columns.required(record, "trip_id");
+        String stop = columns.required(record, "stop_id");
+        String arrivalTime = columns.get(record, "arrival_time");
+        String departureTime = columns.get(record, "departure_time");
+        // GTFS leaves the times of a stop time between timepoints out, which the schedule cannot place
+        if (arrivalTime.isEmpty() || departureTime.isEmpty()) {
+            return _ -> warnStopTime(trip, stop, "it has no times");
+        }
+        ServiceDayTime arrival = Columns.parse("arrival_time", arrivalTime, ServiceDayTime::parse);
+        ServiceDayTime departure = Columns.parse("departure_time", departureTime, ServiceDayTime::parse);
+        PickupDropOffType pickupType = columns.parseOrDefault(record, "pickup_type", "0", PickupDropOffType::parse);
+        PickupDropOffType dropOffType = columns.parseOrDefault(record, "drop_off_type", "0", PickupDropOffType::parse);
+        return builder -> {
+            try {
+                builder.addStopTime(trip, stop, arrival, departure, pickupType, dropOffType);
+                return true;
+            } catch (IllegalArgumentException e) {
+                return warnStopTime(trip, stop, e.getMessage());
+            }
+        };
+    }
+
+    private static boolean warnStopTime(String trip, String stop, @Nullable String reason) {
+        log.warn("Skipping invalid stop time {}-{}: {}", trip, stop, reason);
         return false;
     }
 
-    private static ParsedRecord readStopTime(CSVRecord record) {
-        try {
-            String trip = record.get("trip_id");
-            String stop = record.get("stop_id");
-            ServiceDayTime arrival = ServiceDayTime.parse(record.get("arrival_time"));
-            ServiceDayTime departure = ServiceDayTime.parse(record.get("departure_time"));
-            PickupDropOffType pickupType = PickupDropOffType.parse(
-                    Utils.getStringFieldOrDefault(record, "pickup_type", ""));
-            PickupDropOffType dropOffType = PickupDropOffType.parse(
-                    Utils.getStringFieldOrDefault(record, "drop_off_type", ""));
-            return builder -> {
-                try {
-                    builder.addStopTime(trip, stop, arrival, departure, pickupType, dropOffType);
-                    return true;
-                } catch (IllegalArgumentException e) {
-                    return warnStopTime(trip, stop, e);
-                }
-            };
-        } catch (IllegalArgumentException e) {
-            return _ -> warnStopTime(record.get("trip_id"), record.get("stop_id"), e);
-        }
+    private static ParsedRecord readTransfer(CSVRecord record, Columns columns) {
+        TransferRow row = new TransferRow(getIdOrNull(record, columns, "from_stop_id"),
+                getIdOrNull(record, columns, "to_stop_id"), getIdOrNull(record, columns, "from_route_id"),
+                getIdOrNull(record, columns, "to_route_id"), getIdOrNull(record, columns, "from_trip_id"),
+                getIdOrNull(record, columns, "to_trip_id"));
+        // an empty transfer type is a recommended transfer point
+        TransferType type = columns.parseOrDefault(record, "transfer_type", "0", TransferType::parse);
+        String minTransferTime = columns.get(record, "min_transfer_time");
+        Integer minimum = minTransferTime.isEmpty() ? null : Columns.parse("min_transfer_time", minTransferTime,
+                Integer::parseInt);
+        return builder -> {
+            try {
+                builder.addTransfer(row.fromStopId(), row.toStopId(), row.fromRouteId(), row.toRouteId(),
+                        row.fromTripId(), row.toTripId(), type, minimum);
+                return true;
+            } catch (IllegalArgumentException e) {
+                log.warn("Skipping invalid transfer {}: {}", row, e.getMessage());
+                return false;
+            }
+        };
     }
 
-    private static boolean warnStopTime(String trip, String stop, IllegalArgumentException e) {
-        log.warn("Skipping invalid stop time {}-{}: {}", trip, stop, e.getMessage());
-        return false;
-    }
-
-    private static ParsedRecord readTransfer(CSVRecord record) {
-        TransferRow row = new TransferRow(getIdOrNull(record, "from_stop_id"), getIdOrNull(record, "to_stop_id"),
-                getIdOrNull(record, "from_route_id"), getIdOrNull(record, "to_route_id"),
-                getIdOrNull(record, "from_trip_id"), getIdOrNull(record, "to_trip_id"));
-        try {
-            // an empty transfer type is a recommended transfer point
-            String transferType = record.get("transfer_type");
-            TransferType type = transferType.isEmpty() ? TransferType.RECOMMENDED : TransferType.parse(transferType);
-            String minTransferTime = Utils.getStringFieldOrDefault(record, "min_transfer_time", "");
-            Integer minimum = minTransferTime.isEmpty() ? null : Integer.parseInt(minTransferTime);
-            return builder -> {
-                try {
-                    builder.addTransfer(row.fromStopId(), row.toStopId(), row.fromRouteId(), row.toRouteId(),
-                            row.fromTripId(), row.toTripId(), type, minimum);
-                    return true;
-                } catch (IllegalArgumentException e) {
-                    return warnTransfer(row, e);
-                }
-            };
-        } catch (IllegalArgumentException e) {
-            return _ -> warnTransfer(row, e);
-        }
-    }
-
-    private static boolean warnTransfer(TransferRow row, IllegalArgumentException e) {
-        log.warn("Skipping invalid transfer {}: {}", row, e.getMessage());
-        return false;
-    }
-
-    private static @Nullable String getIdOrNull(CSVRecord record, String fieldName) {
-        String id = Utils.getStringFieldOrDefault(record, fieldName, "");
+    private static @Nullable String getIdOrNull(CSVRecord record, Columns columns, String fieldName) {
+        String id = columns.get(record, fieldName);
         return id.isEmpty() ? null : id;
     }
 
@@ -252,6 +304,15 @@ class GtfsScheduleParser {
      */
     public boolean add(ParsedRecord record) {
         return record.addTo(builder);
+    }
+
+    /**
+     * Reads a record of a file into the values of the schedule.
+     */
+    @FunctionalInterface
+    private interface Reader {
+
+        ParsedRecord read(CSVRecord record, Columns columns);
     }
 
     /**
@@ -291,21 +352,6 @@ class GtfsScheduleParser {
             add(fields, "to_trip_id", toTripId);
             return fields.toString();
         }
-    }
-
-    // general helpers, whatever default the fields read so far happen to share
-    @SuppressWarnings("SameParameterValue")
-    private static class Utils {
-
-        // a field may be missing from the header, or from a record that leaves out its last, empty fields
-        private static String getStringFieldOrDefault(CSVRecord record, String fieldName, String defaultValue) {
-            return record.isSet(fieldName) ? record.get(fieldName).trim() : defaultValue;
-        }
-
-        private static int getIntFieldOrDefault(CSVRecord record, String fieldName, int defaultValue) {
-            return record.isSet(fieldName) ? Integer.parseInt(record.get(fieldName)) : defaultValue;
-        }
-
     }
 
 }

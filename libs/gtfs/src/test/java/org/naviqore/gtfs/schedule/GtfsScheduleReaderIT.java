@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.naviqore.gtfs.schedule.model.*;
 import org.slf4j.LoggerFactory;
@@ -192,6 +193,71 @@ class GtfsScheduleReaderIT {
                 .hasMessageContaining("Required GTFS CSV file");
     }
 
+    /**
+     * A value that does not follow the format of its field fails the reading of the feed in every file, naming the
+     * file, the record and the field: a code written as a decimal, a code GTFS does not define and a time that is not
+     * one.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "stop_times.txt     | BEATTY_AIRPORT,2,,,,         | BEATTY_AIRPORT,2,,0.0,,        | " + "Invalid pickup_type '0.0' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
+            "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:x0:00,6:20:00           | " + "Invalid arrival_time '6:x0:00' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
+            "routes.txt         | AB,DTA,10,Airport - Bullfrog,,3, | AB,DTA,10,Airport - Bullfrog,,3.0, | " + "Invalid route_type '3.0' in record 1 of routes.txt (route_id=AB): ",
+            "calendar.txt       | FULLW,1,1                    | FULLW,1.0,1                    | " + "Invalid monday '1.0' in record 1 of calendar.txt (service_id=FULLW): ",
+            "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070604,7               | " + "Invalid exception_type '7' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070604): ",
+            // a date that does not exist, and a time with a part too many
+            "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070230,2               | " + "Invalid date '20070230' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070230): ",
+            "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:20:00:99,6:20:00        | " + "Invalid arrival_time '6:20:00:99' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
+            // an empty id
+            "stop_times.txt     | STBA,6:20:00,6:20:00,BEATTY_AIRPORT | STBA,6:20:00,6:20:00,   | " + "Invalid stop_id '' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): A required field is empty"})
+    void invalidValue_failsNamingTheFileTheRecordAndTheField(String file, String target, String replacement,
+                                                             String message, @TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        Path path = directory.resolve(file);
+        Files.writeString(path, Files.readString(path).replace(target, replacement));
+
+        assertThatThrownBy(() -> gtfsScheduleReader.read(directory.toString())).isInstanceOf(GtfsFormatException.class)
+                .hasMessageStartingWith(message);
+    }
+
+    /**
+     * A file that lacks a column the reader requires fails the reading at its header, whatever its records.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"stops.txt | stop_lat | latitude", "stop_times.txt | arrival_time | arrival",
+            "calendar.txt | monday | mon", "routes.txt | route_type | type"})
+    void missingRequiredColumn_failsNamingTheFileAndTheColumn(String file, String column, String renamed,
+                                                              @TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        Path path = directory.resolve(file);
+        Files.writeString(path, Files.readString(path).replaceFirst(column, renamed));
+
+        assertThatThrownBy(() -> gtfsScheduleReader.read(directory.toString())).isInstanceOf(GtfsFormatException.class)
+                .hasMessage("Missing required column " + column + " in " + file);
+    }
+
+    @Test
+    void locationTypeWrittenAsADecimal_failsNamingTheStop(@TempDir Path tempDir) throws IOException {
+        Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
+        // the last field of stops.txt, empty in every record, is their location type
+        Path stops = directory.resolve("stops.txt");
+        Files.writeString(stops, Files.readString(stops)
+                .replace("stop_url", "location_type")
+                .replace("BEATTY_AIRPORT,Nye County Airport (Demo),,36.868446,-116.784582,,",
+                        "BEATTY_AIRPORT,Nye County Airport (Demo),,36.868446,-116.784582,,1.0"));
+
+        assertThatThrownBy(() -> gtfsScheduleReader.read(directory.toString())).isInstanceOf(GtfsFormatException.class)
+                .hasMessage(
+                        "Invalid location_type '1.0' in record 2 of stops.txt (stop_id=BEATTY_AIRPORT): For input " + "string: \"1.0\"")
+                .satisfies(e -> {
+                    GtfsFormatException failure = (GtfsFormatException) e;
+                    assertThat(failure.getFileName()).isEqualTo("stops.txt");
+                    assertThat(failure.getRecordNumber()).isEqualTo(2);
+                    assertThat(failure.getField()).isEqualTo("location_type");
+                    assertThat(failure.getValue()).isEqualTo("1.0");
+                });
+    }
+
     private void assertScheduleSizes(GtfsSchedule schedule) {
         assertScheduleSizes(schedule, true);
     }
@@ -340,12 +406,12 @@ class GtfsScheduleReaderIT {
         void invalidRecords_areSkippedWithTheWarningsOfReadingInOnePiece(int blockSize,
                                                                          @TempDir Path tempDir) throws IOException {
             Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
-            // a stop time of a trip that does not exist, which the builder rejects, one with an invalid time, which
-            // reading its values rejects, and a calendar date with an invalid exception type
+            // a stop time of a trip that does not exist and a calendar date defined twice, which the builder rejects,
+            // and a stop time without times, which reading its values rejects
             Files.writeString(directory.resolve("stop_times.txt"),
-                    "\nUNKNOWN,6:00:00,6:00:00,STAGECOACH,1,,,,\nSTBA,6:x0:00,6:20:00,BEATTY_AIRPORT,3,,,,\n",
+                    "\nUNKNOWN,6:00:00,6:00:00,STAGECOACH,1,,,,\nSTBA,,,BEATTY_AIRPORT,3,,,,\n",
                     StandardOpenOption.APPEND);
-            Files.writeString(directory.resolve("calendar_dates.txt"), "\nFULLW,20070605,7\n",
+            Files.writeString(directory.resolve("calendar_dates.txt"), "\nFULLW,20070604,1\n",
                     StandardOpenOption.APPEND);
 
             List<String> inOnePiece = warningsReading(new GtfsScheduleReader(Integer.MAX_VALUE, 1), directory);
@@ -357,14 +423,18 @@ class GtfsScheduleReaderIT {
 
         @ParameterizedTest(name = "blocks of {0} bytes")
         @ValueSource(ints = {1, 64, Integer.MAX_VALUE})
-        void invalidCoordinate_failsAsInOnePiece(int blockSize, @TempDir Path tempDir) throws IOException {
+        void invalidCoordinate_failsAtTheRecordOfReadingInOnePiece(int blockSize,
+                                                                   @TempDir Path tempDir) throws IOException {
             Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();
             Files.writeString(directory.resolve("stops.txt"), "\nNOT_A_NUMBER,Not a number,,north,-116.8,,\n",
                     StandardOpenOption.APPEND);
 
             assertThatThrownBy(
                     () -> new GtfsScheduleReader(blockSize, CONCURRENCY).read(directory.toString())).isInstanceOf(
-                    NumberFormatException.class).hasMessageContaining("north");
+                            GtfsFormatException.class)
+                    .hasMessage(
+                            "Invalid stop_lat 'north' in record 10 of stops.txt (stop_id=NOT_A_NUMBER): " + "For input string: \"north\"")
+                    .hasCauseInstanceOf(NumberFormatException.class);
         }
 
         @ParameterizedTest(name = "blocks of {0} bytes")

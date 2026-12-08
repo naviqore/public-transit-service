@@ -2,6 +2,8 @@ package org.naviqore.timetable.type;
 
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.*;
 
@@ -58,6 +60,19 @@ class ServiceDayTimeTest {
         void shouldParseTimeStringCorrectly() {
             ServiceDayTime sdt = ServiceDayTime.parse("01:01:01");
             assertEquals(3661, sdt.getTotalSeconds());
+        }
+
+        @Test
+        void shouldParseHoursOfOneDigitAndPastTheDay() {
+            assertEquals(6 * 3600 + 20 * 60, ServiceDayTime.parse("6:20:00").getTotalSeconds());
+            assertEquals(25 * 3600 + 5, ServiceDayTime.parse("25:00:05").getTotalSeconds());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"", "6:20", "6:20:00:99", "6:2:00", "6:20:0", ":20:00", "1000:00:00", "6:x0:00",
+                "+6:20:00", "6:60:00", "6:20:60", "6.0:20:00"})
+        void shouldRejectTextThatIsNotATime(String text) {
+            assertThrows(IllegalArgumentException.class, () -> ServiceDayTime.parse(text));
         }
     }
 
