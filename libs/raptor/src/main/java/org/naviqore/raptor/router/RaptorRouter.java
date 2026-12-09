@@ -56,7 +56,8 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
     private final @Nullable LocalDate lastServiceDay;
 
     /**
-     * For each route a realtime layer asked for, the positions of its trips in its trip mask, in the order of their ids:
+     * For each route a realtime layer asked for, the positions of its trips in its trip mask, in the order of their
+     * ids:
      * the realtime updates come back to most routes, so at most four bytes for each trip of the timetable.
      */
     private final Map<String, int[]> tripPositionsById = new ConcurrentHashMap<>();

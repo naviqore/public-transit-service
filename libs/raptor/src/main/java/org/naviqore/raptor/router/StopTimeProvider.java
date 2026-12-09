@@ -23,8 +23,8 @@ import java.util.Objects;
  * <p>
  * A realtime layer has a provider of its own, whose routes are those of the router and the realtime routes (see
  * {@link RealtimeLayer}): on a date the layer changes, the trips of the date are those of the trip mask but the
- * scheduled trips the layer switches off, and the realtime trips of the date; on another date, those of the router.
- * The layer caches its stop times, so that they go when it goes, which the next realtime update replaces.
+ * scheduled trips the layer switches off, and the realtime trips of the date; on another date, those of the router. The
+ * layer caches its stop times, so that they go when it goes, which the next realtime update replaces.
  */
 class StopTimeProvider {
 

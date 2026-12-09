@@ -16,12 +16,12 @@ import java.util.*;
  * expected times, and without boarding or alighting at a stop it skips. Its scheduled trip does not run that day, nor
  * does a canceled trip.
  * <p>
- * The layer holds the realtime trips of each route of the router in realtime routes, split as the router splits a
- * route whose trips overtake one another or let passengers board and alight at other stops (see {@link RouteBuilder}),
- * and orders them among the routes of the router as the router orders its routes. So it routes as a router built with
- * the realtime trips would, to the order in which it scans routes and so picks among equal journeys: the trip
- * transfers apply to the realtime trips as to their scheduled trips (see {@link TripTransfers#withRealtimeRoutes}), and
- * on the days it changes, the layer has stop times of its own, which it caches, so that they go when it goes (see
+ * The layer holds the realtime trips of each route of the router in realtime routes, split as the router splits a route
+ * whose trips overtake one another or let passengers board and alight at other stops (see {@link RouteBuilder}), and
+ * orders them among the routes of the router as the router orders its routes. So it routes as a router built with the
+ * realtime trips would, to the order in which it scans routes and so picks among equal journeys: the trip transfers
+ * apply to the realtime trips as to their scheduled trips (see {@link TripTransfers#withRealtimeRoutes}), and on the
+ * days it changes, the layer has stop times of its own, which it caches, so that they go when it goes (see
  * {@link StopTimeProvider}). It shares the rest with the router: the stop times of the scheduled trips, the walks, and
  * the rules of the trip transfers of the routes of the router.
  */
@@ -415,8 +415,8 @@ public final class RealtimeLayer {
         }
 
         /**
-         * Builds the stops of the layer, without slots: those of the router, each served by its routes and the
-         * realtime routes that call at it, by their index among the routes of the layer.
+         * Builds the stops of the layer, without slots: those of the router, each served by its routes and the realtime
+         * routes that call at it, by their index among the routes of the layer.
          */
         private StopContext buildStopContext(RouteTraversal routeTraversal, int[] routeIndices) {
             StopContext scheduled = router.getStopContext();

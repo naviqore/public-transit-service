@@ -347,7 +347,8 @@ final class TripTransfers {
         int[][] governedRoutes = new int[governing.size()][];
         Group[][] governingGroups = new Group[governing.size()][];
         for (int slot = 0; slot < governing.size(); slot++) {
-            ToIntFunction<Group> governedRoute = slot < forwardSlots ? group -> group.toRouteIdx : group -> group.fromRouteIdx;
+            boolean forward = slot < forwardSlots;
+            ToIntFunction<Group> governedRoute = forward ? group -> group.toRouteIdx : group -> group.fromRouteIdx;
             Group[] slotGroups = governing.get(slot);
             Arrays.sort(slotGroups, Comparator.comparingInt(governedRoute));
             governingGroups[slot] = slotGroups;
@@ -979,8 +980,9 @@ final class TripTransfers {
                 }
             }
 
-            boolean hasTripRules = !derived.pairMap.isEmpty() || !derived.fromTripRules.isEmpty() || !derived.toTripRules.isEmpty() || !derived.fromTripAnyRules.isEmpty() || !derived.toTripAnyRules.isEmpty();
-            if (routeRule == NO_RULE && !hasTripRules) {
+            boolean hasTripRules = !derived.fromTripRules.isEmpty() || !derived.toTripRules.isEmpty();
+            boolean hasTripAnyRules = !derived.fromTripAnyRules.isEmpty() || !derived.toTripAnyRules.isEmpty();
+            if (routeRule == NO_RULE && derived.pairMap.isEmpty() && !hasTripRules && !hasTripAnyRules) {
                 return null;
             }
             derived.stopTime = stopTime;

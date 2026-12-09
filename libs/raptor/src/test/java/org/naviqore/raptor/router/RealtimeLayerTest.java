@@ -2,12 +2,7 @@ package org.naviqore.raptor.router;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.naviqore.raptor.Connection;
-import org.naviqore.raptor.Leg;
-import org.naviqore.raptor.QueryConfig;
-import org.naviqore.raptor.RaptorAlgorithm;
-import org.naviqore.raptor.TimeType;
-import org.naviqore.raptor.TravelMode;
+import org.naviqore.raptor.*;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -23,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A realtime layer over a router: its realtime trips run in place of their scheduled trips on their service days, the
  * trips it switches off do not run, and the router itself stays as scheduled.
  * <p>
- * Route R calls at A, B and C, its trips t1 at 10:00, 10:10 and 10:20, t2 half an hour later, and night at 23:50,
- * 24:00 and 24:10. Route S calls at C and D, its trips s1 at 10:30 and 10:40, s2 at 11:00 and 11:10.
+ * Route R calls at A, B and C, its trips t1 at 10:00, 10:10 and 10:20, t2 half an hour later, and night at 23:50, 24:00
+ * and 24:10. Route S calls at C and D, its trips s1 at 10:30 and 10:40, s2 at 11:00 and 11:10.
  * <p>
  * The trip transfers of a router apply to the realtime trips of their trips and routes, as to the trips of a router
  * built with them: a router with trip transfers at C has the trips t1 and t2 of route R, and on route S the trips s1 at
@@ -148,8 +143,8 @@ class RealtimeLayerTest {
         return routeId == null ? Collections.singletonList(null) : List.of(routeId, routeId + "@realtime");
     }
 
-    // the trips of the fastest connection from A to C with a layer, where the realtime trip of trip r of route R runs as
-    // fast as the trip of another route, which a router built with the realtime trip takes as well
+    // the trips of the fastest connection from A to C with a layer, where the realtime trip of trip r of route R runs
+    // as fast as the trip of another route, which a router built with the realtime trip takes as well
     private static List<String> tripsOfEquallyFastTrips(String otherRouteId) {
         List<String> stops = List.of("A", "C");
         RaptorRouterBuilder builder = RaptorRouter.builder(RaptorConfig.defaults());
@@ -175,8 +170,13 @@ class RealtimeLayerTest {
     private static String describe(Connection connection) {
         return connection.getLegs()
                 .stream()
-                .map(leg -> leg.getType() + " " + leg.getRouteId() + " " + leg.getTripId() + " " + leg.getFromStopId() + "-" + leg.getToStopId() + " " + leg.getDepartureTime() + "-" + leg.getArrivalTime())
+                .map(RealtimeLayerTest::describeLeg)
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String describeLeg(Leg leg) {
+        return "%s %s %s %s-%s %s-%s".formatted(leg.getType(), leg.getRouteId(), leg.getTripId(), leg.getFromStopId(),
+                leg.getToStopId(), leg.getDepartureTime(), leg.getArrivalTime());
     }
 
     // the answers to departure and arrival queries for connections and isolines, of single times and time windows
@@ -575,8 +575,8 @@ class RealtimeLayerTest {
     }
 
     /**
-     * Runs the trips of a router built with realtime trips: a realtime trip on its service day only, a scheduled trip on
-     * the days it does not run as a realtime trip or switched off.
+     * Runs the trips of a router built with realtime trips: a realtime trip on its service day only, a scheduled trip
+     * on the days it does not run as a realtime trip or switched off.
      */
     private static final class RealtimeTripMasker implements RaptorTripMaskProvider {
 

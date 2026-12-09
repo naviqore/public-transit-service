@@ -34,9 +34,9 @@ import java.util.*;
 /**
  * The public transit service on a timetable, routed by RAPTOR. It answers with the schedule alone or with a realtime
  * update of it, see {@link #withRealtime()}; a service with an update is a service of its own, so that it is replaced
- * as a whole while queries run on the one before. All services of a timetable share its router: an update is a
- * realtime layer over it (see {@link RealtimeLayer}), which the service builds anew unless its update changes the trips
- * as the one before.
+ * as a whole while queries run on the one before. All services of a timetable share its router: an update is a realtime
+ * layer over it (see {@link RealtimeLayer}), which the service builds anew unless its update changes the trips as the
+ * one before.
  */
 @Slf4j
 public class RaptorService implements PublicTransitService {
