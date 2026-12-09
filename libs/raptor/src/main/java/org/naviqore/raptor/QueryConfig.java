@@ -27,8 +27,8 @@ public class QueryConfig {
     private final boolean allowTargetTransfer = true;
 
     /**
-     * Whether the trips run as the realtime update of the trip mask provider expects them, if it has one, or as
-     * scheduled, see {@link org.naviqore.raptor.router.RaptorTripMaskProvider}.
+     * Whether the trips run as the realtime layer of the routing has them, if it has one, or as scheduled, see
+     * {@link org.naviqore.raptor.router.RaptorRouter#withRealtime}.
      */
     @Builder.Default
     private final boolean realtime = true;

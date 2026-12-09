@@ -17,10 +17,10 @@ import java.util.*;
 /**
  * The trips of a timetable that run otherwise than scheduled by a realtime update, as RAPTOR runs them. A trip whose
  * update changes it on a service day, at another time or skipping a stop, runs that day as a trip of its own, its
- * realtime trip, at the expected times; RAPTOR holds the realtime trips of a sub-route in a route beside it (see
- * {@link #getRouteId(String)}), so that the route containers of the scheduled trips stay as they are. Neither the trip
- * itself nor a canceled one runs on the day it is changed. An update that expects a trip as scheduled leaves it running
- * as scheduled, but is kept as well, so that the trip is known to be on time.
+ * realtime trip, at the expected times, in the realtime layer over the router (see
+ * {@link org.naviqore.raptor.router.RealtimeLayer}). Neither the trip itself nor a canceled one runs on the day it is
+ * changed. An update that expects a trip as scheduled leaves it running as scheduled, but is kept as well, so that the
+ * trip is known to be on time.
  * <p>
  * An update of a trip the timetable does not have, or with another number of stop times, is left out.
  */
@@ -123,13 +123,6 @@ public final class RealtimeTrips {
         this.maximumEarliness = earliness;
     }
 
-    /**
-     * Gets the id of the route of RAPTOR that holds the realtime trips of a sub-route.
-     */
-    public static String getRouteId(String subRouteId) {
-        return subRouteId + REALTIME_SUFFIX;
-    }
-
     private static String getTripId(TripUpdate tripUpdate) {
         return tripUpdate.tripId() + REALTIME_SUFFIX + ":" + tripUpdate.serviceDay();
     }
@@ -187,6 +180,14 @@ public final class RealtimeTrips {
      */
     public Set<LocalDate> getChangedServiceDays(String tripId) {
         return changedServiceDays.getOrDefault(tripId, Set.of());
+    }
+
+    /**
+     * Retrieves the trips changed on a service day or more, canceled or not, see
+     * {@link #getChangedServiceDays(String)}.
+     */
+    public Set<String> getChangedTripIds() {
+        return Collections.unmodifiableSet(changedServiceDays.keySet());
     }
 
     /**

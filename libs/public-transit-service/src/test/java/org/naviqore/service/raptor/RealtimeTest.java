@@ -378,7 +378,7 @@ class RealtimeTest {
     }
 
     @Test
-    void newerUpdateChangingTheTripsAsBefore_keepsTheRouter() throws Exception {
+    void newerUpdateChangingTheTripsAsBefore_keepsTheRealtimeLayer() throws Exception {
         tripUpdates.add(delayed(trip("first"), 0, 5));
         RaptorService before = service.withRealtime();
         tripUpdates.add(delayed(trip("second"), 0, 0));
@@ -387,13 +387,14 @@ class RealtimeTest {
         service = before.withRealtime();
 
         assertThat(service.getRaptorRouter()).isSameAs(before.getRaptorRouter());
+        assertThat(service.getRealtimeLayer()).isSameAs(before.getRealtimeLayer());
         assertThat(service.getRealtimeUpdatedAt()).contains(timestamp);
         assertThat(service.getTripById("second", DAY).isRealtime()).isTrue();
         assertThat(ride(connection("A", "C", at(10, 0))).getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
     }
 
     @Test
-    void newerUpdateChangingAnotherTrip_buildsTheRouterAnew() throws Exception {
+    void newerUpdateChangingAnotherTrip_buildsTheRealtimeLayerAnew_overTheSameRouter() throws Exception {
         tripUpdates.add(delayed(trip("first"), 0, 5));
         RaptorService before = service.withRealtime();
         tripUpdates.add(delayed(trip("second"), 0, 5));
@@ -401,7 +402,8 @@ class RealtimeTest {
 
         service = before.withRealtime();
 
-        assertThat(service.getRaptorRouter()).isNotSameAs(before.getRaptorRouter());
+        assertThat(service.getRaptorRouter()).isSameAs(before.getRaptorRouter());
+        assertThat(service.getRealtimeLayer()).isNotSameAs(before.getRealtimeLayer());
         assertThat(ride(connection("A", "C", at(10, 25))).getDeparture().getExpectedDepartureTime()).contains(
                 at(10, 35));
     }

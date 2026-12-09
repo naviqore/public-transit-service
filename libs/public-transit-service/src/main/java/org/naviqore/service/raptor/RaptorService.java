@@ -3,8 +3,8 @@ package org.naviqore.service.raptor;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.router.RaptorRouter;
+import org.naviqore.raptor.router.RealtimeLayer;
 import org.naviqore.service.*;
 import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
@@ -13,10 +13,14 @@ import org.naviqore.service.raptor.convert.RealtimeTrips;
 import org.naviqore.service.raptor.routing.RoutingQueryFacade;
 import org.naviqore.service.repo.RealtimeRepository;
 import org.naviqore.service.walk.WalkCalculator;
+import org.naviqore.timetable.RoutePartitioner;
 import org.naviqore.timetable.model.StopTimeOnServiceDay;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.timetable.realtime.RealtimeUpdate;
+import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.realtime.TripUpdate;
+import org.naviqore.timetable.type.AccessibilityInformation;
+import org.naviqore.timetable.type.BikeInformation;
 import org.naviqore.utils.search.SearchIndex;
 import org.naviqore.utils.spatial.GeoCoordinate;
 import org.naviqore.utils.spatial.index.KDTree;
@@ -30,8 +34,9 @@ import java.util.*;
 /**
  * The public transit service on a timetable, routed by RAPTOR. It answers with the schedule alone or with a realtime
  * update of it, see {@link #withRealtime()}; a service with an update is a service of its own, so that it is replaced
- * as a whole while queries run on the one before, and has a router of its own, unless its update changes the trips as
- * the one before.
+ * as a whole while queries run on the one before. All services of a timetable share its router: an update is a
+ * realtime layer over it (see {@link RealtimeLayer}), which the service builds anew unless its update changes the trips
+ * as the one before.
  */
 @Slf4j
 public class RaptorService implements PublicTransitService {
@@ -53,21 +58,25 @@ public class RaptorService implements PublicTransitService {
     private final RoutingQueryFacade routing;
 
     private final RealtimeTrips realtimeTrips;
-    // builds the router with the realtime update, null if the configuration has no realtime repository
-    private final @Nullable RaptorRouterFactory routerFactory;
+    // the realtime update as a layer over the router
+    @Getter(AccessLevel.PACKAGE)
+    private final RealtimeLayer realtimeLayer;
+    // the sub-routes of the timetable, the routes of the router that the realtime layer names
+    private final RoutePartitioner partitioner;
 
     RaptorService(ServiceConfig serviceConfig, Timetable schedule, Instant scheduleLoadedAt,
                   KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex,
                   SearchIndex<org.naviqore.timetable.model.Stop> stopSearchIndex, WalkCalculator walkCalculator,
-                  RaptorRouter raptorRouter, RealtimeTrips realtimeTrips, @Nullable RaptorRouterFactory routerFactory) {
+                  RaptorRouter raptorRouter, RoutePartitioner partitioner) {
         this.config = serviceConfig;
         this.schedule = schedule;
         this.scheduleLoadedAt = scheduleLoadedAt;
         this.spatialStopIndex = spatialStopIndex;
         this.stopSearchIndex = stopSearchIndex;
         this.walkCalculator = walkCalculator;
-        this.realtimeTrips = realtimeTrips;
-        this.routerFactory = routerFactory;
+        this.realtimeTrips = RealtimeTrips.NONE;
+        this.realtimeLayer = RealtimeLayer.NONE;
+        this.partitioner = partitioner;
         // the schedule is immutable after initialization, so the candidates for random selection can be derived once;
         // they are sorted by id since the iteration order of the immutable schedule map varies between JVM runs, which
         // would otherwise make the selection non-reproducible even for a seeded random instance
@@ -84,8 +93,8 @@ public class RaptorService implements PublicTransitService {
                 realtimeTrips);
     }
 
-    // the service with another router and realtime update, which shares the rest of the service it is built from
-    private RaptorService(RaptorService service, RaptorRouter raptorRouter, RealtimeTrips realtimeTrips) {
+    // the service with another realtime update, which shares the rest of the service it is built from
+    private RaptorService(RaptorService service, RealtimeTrips realtimeTrips, RealtimeLayer realtimeLayer) {
         this.config = service.config;
         this.schedule = service.schedule;
         this.scheduleLoadedAt = service.scheduleLoadedAt;
@@ -95,11 +104,12 @@ public class RaptorService implements PublicTransitService {
         this.stops = service.stops;
         this.walkCalculator = service.walkCalculator;
         this.resolver = service.resolver;
-        this.raptorRouter = raptorRouter;
+        this.raptorRouter = service.raptorRouter;
         this.realtimeTrips = realtimeTrips;
-        this.routerFactory = service.routerFactory;
-        this.routing = new RoutingQueryFacade(config, schedule, spatialStopIndex, walkCalculator, raptorRouter,
-                realtimeTrips);
+        this.realtimeLayer = realtimeLayer;
+        this.partitioner = service.partitioner;
+        this.routing = new RoutingQueryFacade(config, schedule, spatialStopIndex, walkCalculator,
+                raptorRouter.withRealtime(realtimeLayer), realtimeTrips);
     }
 
     /**
@@ -129,7 +139,7 @@ public class RaptorService implements PublicTransitService {
     @Override
     public RaptorService withRealtime() throws IOException, InterruptedException {
         RealtimeRepository realtimeRepository = config.getRealtimeRepository();
-        if (realtimeRepository == null || routerFactory == null) {
+        if (realtimeRepository == null) {
             throw new IllegalStateException("The service is configured without a realtime repository.");
         }
 
@@ -143,16 +153,65 @@ public class RaptorService implements PublicTransitService {
         long start = System.nanoTime();
         RealtimeTrips updatedTrips = new RealtimeTrips(schedule, update);
         if (updatedTrips.hasSameChanges(realtimeTrips)) {
-            log.info("Kept the router with the realtime update of {}, which changes the trips as the one before",
+            log.info("Kept the realtime layer with the realtime update of {}, which changes the trips as before",
                     update.getTimestamp());
-            return new RaptorService(this, raptorRouter, updatedTrips);
+            return new RaptorService(this, updatedTrips, realtimeLayer);
         }
 
-        RaptorRouter updatedRouter = routerFactory.create(updatedTrips);
-        log.info("Built router with the realtime update of {}, of {} trips, in {} ms", update.getTimestamp(),
-                update.getTripUpdates().size(), (System.nanoTime() - start) / 1_000_000);
+        RealtimeLayer updatedLayer = buildRealtimeLayer(updatedTrips);
+        // a query scans the service days around its date, see RaptorConfig#getDaysToScan()
+        Set<LocalDate> serviceDays = new TreeSet<>();
+        for (LocalDate serviceDay : updatedLayer.getServiceDays()) {
+            serviceDays.add(serviceDay.minusDays(1));
+            serviceDays.add(serviceDay);
+            serviceDays.add(serviceDay.plusDays(1));
+        }
+        serviceDays.forEach(serviceDay -> raptorRouter.prepareStopTimesForDate(serviceDay, updatedLayer));
+        log.info("Built the realtime layer with the realtime update of {}, of {} trips, in {} ms",
+                update.getTimestamp(), update.getTripUpdates().size(), (System.nanoTime() - start) / 1_000_000);
 
-        return new RaptorService(this, updatedRouter, updatedTrips);
+        return new RaptorService(this, updatedTrips, updatedLayer);
+    }
+
+    /**
+     * Builds the realtime layer of realtime trips over the router: a canceled trip is switched off on its service day,
+     * a changed one runs that day as its realtime trip, at the stops of its sub-route, and without boarding or
+     * alighting at a stop it skips.
+     */
+    private RealtimeLayer buildRealtimeLayer(RealtimeTrips trips) {
+        RealtimeLayer.Builder builder = raptorRouter.realtimeLayerBuilder();
+        for (String tripId : trips.getChangedTripIds()) {
+            org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(schedule.getTrips().get(tripId));
+            String routeId = Objects.requireNonNull(partitioner.getSubRoute(trip)).getId();
+            for (LocalDate serviceDay : trips.getChangedServiceDays(tripId)) {
+                TripUpdate tripUpdate = trips.getTripUpdate(tripId, serviceDay).orElseThrow();
+                if (tripUpdate.canceled()) {
+                    builder.switchOff(routeId, tripId, serviceDay);
+                }
+            }
+        }
+
+        for (RealtimeTrips.RealtimeTrip realtimeTrip : trips.getRealtimeTrips()) {
+            org.naviqore.timetable.model.Trip trip = realtimeTrip.trip();
+            String routeId = Objects.requireNonNull(partitioner.getSubRoute(trip)).getId();
+            boolean wheelchairAccessible = trip.getWheelchairAccessible() == AccessibilityInformation.ACCESSIBLE;
+            boolean bikeAllowed = trip.getBikesAllowed() == BikeInformation.ALLOWED;
+            builder.addTrip(realtimeTrip.id(), routeId, trip.getId(), realtimeTrip.serviceDay(),
+                    org.naviqore.raptor.TravelMode.valueOf(trip.getRoute().getTravelMode().name()),
+                    wheelchairAccessible, bikeAllowed);
+            List<? extends org.naviqore.timetable.model.StopTime> stopTimes = trip.getStopTimes();
+            List<StopTimeUpdate> stopTimeUpdates = realtimeTrip.update().stopTimeUpdates();
+            for (int i = 0; i < stopTimes.size(); i++) {
+                org.naviqore.timetable.model.StopTime stopTime = stopTimes.get(i);
+                StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
+                boolean served = !stopTimeUpdate.skipped();
+                builder.addStopTime(realtimeTrip.id(), stopTime.stop().getId(),
+                        stopTimeUpdate.arrival().getTotalSeconds(), stopTimeUpdate.departure().getTotalSeconds(),
+                        served && stopTime.pickupType().isPossible(), served && stopTime.dropOffType().isPossible());
+            }
+        }
+
+        return builder.build();
     }
 
     @Override
