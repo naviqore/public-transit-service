@@ -27,7 +27,8 @@ Usage: benchmark/bench.sh COMMAND [ARGUMENTS] [OPTIONS]
   jfr RECORDING [METHOD...]      the hot methods of a recording, or the samples inside methods
 
 A version is a git reference (a branch, a tag or a commit); without one, the working tree.
-Options:     --feed DATASET|ZIP  --workloads NAME,...  --rounds N  --warmups N  --runs N  --output DIRECTORY
+Options:     --feed DATASET|ZIP  --realtime FILE,...  --workloads NAME,...  --rounds N  --warmups N  --runs N
+             --output DIRECTORY
 Environment: JAVA_HOME (a JDK 25), BENCHMARK_HEAP (default 14g), MAVEN_ARGS (e.g. -o to build offline)
 EOF
     exit 1

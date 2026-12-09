@@ -51,7 +51,9 @@ public class AnswerComparison {
         Version baseline = arguments.version(0);
         Version candidate = arguments.version(1);
         baseline.build(feed.path());
+        Instant realtime = baseline.applyRealtime(arguments.realtime()).orElse(null);
         candidate.build(feed.path());
+        candidate.applyRealtime(arguments.realtime());
 
         // outcomes in the order of their kind, each with its number of queries and a few examples
         Map<Outcome, Integer> counts = new TreeMap<>();
@@ -60,7 +62,7 @@ public class AnswerComparison {
                 LocalDateTime.now(ZoneId.systemDefault()), "compare", "workload", "query", "outcome", "difference")) {
             for (String name : arguments.workloads(List.of(Workloads.ANSWERS))) {
                 // the queries are drawn from the baseline, so that a candidate drawing other stops changes nothing
-                Workload workload = Workloads.of(name, baseline.subject());
+                Workload workload = Workloads.of(name, baseline.subject(), realtime);
                 log.info("Comparing the answers to the {} queries of workload {}", workload.queries().size(), name);
                 for (Query query : workload.queries()) {
                     Comparison comparison = compare(query, baseline.answer(query), candidate.answer(query));

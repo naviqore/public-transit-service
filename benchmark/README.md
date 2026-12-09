@@ -37,8 +37,8 @@ Run offline with `MAVEN_ARGS=-o`, and on a small feed with `--feed SAMPLE_FEED_1
 A version is a git reference: a branch, a tag or a commit. Without one, it is the working tree, which is also the
 default candidate.
 
-Options: `--feed DATASET|ZIP`, `--workloads NAME,...`, `--rounds N`, `--warmups N` (2), `--runs N`,
-`--output DIRECTORY` (`benchmark/output`). Environment: `JAVA_HOME`, `BENCHMARK_HEAP` (14g), `MAVEN_ARGS`.
+Options: `--feed DATASET|ZIP`, `--realtime FILE,...`, `--workloads NAME,...`, `--rounds N`, `--warmups N` (2),
+`--runs N`, `--output DIRECTORY` (`benchmark/output`). Environment: `JAVA_HOME`, `BENCHMARK_HEAP` (14g), `MAVEN_ARGS`.
 
 ## Feeds
 
@@ -47,6 +47,19 @@ Options: `--feed DATASET|ZIP`, `--workloads NAME,...`, `--rounds N`, `--warmups 
 `benchmark/input/<name>.zip`; delete the file to get a newer one. `--feed` also takes the path of any GTFS ZIP file.
 The remote datasets always serve the latest feed, so to compare measurements across weeks, keep a file and pass its
 path.
+
+## Realtime updates
+
+`--realtime` takes GTFS Realtime feeds, files of trip updates in the protocol buffer format, separated by commas. Each
+version applies them to its service after building it, one after the other, as an application does on each update,
+and the log shows how long each update took; `load` also shows the heap after each. The workloads then query the day
+of the last update, in the hours after it (see below), and the answers show the expected times. A feed refers to the
+trips of the static feed it was published with: pass that one with `--feed`.
+
+```bash
+benchmark/bench.sh compare feat/gtfs-realtime --feed switzerland.zip --realtime feed-1.pb
+benchmark/bench.sh load --feed switzerland.zip --realtime feed-1.pb,feed-2.pb,feed-3.pb
+```
 
 ## Workloads
 
@@ -62,6 +75,10 @@ the same queries: dates from its validity, hubs found by name and stops drawn at
 | `window-connections` | 48 connections with a time window of 60 minutes between hubs and between random stops, departing and arriving                                                                                                                                            |
 
 The hubs are stations of the Swiss feed; on another feed, a name no stop has draws a random stop.
+
+With a realtime update, the queries are on the day of its timestamp, counted from the half hour it falls in: connections
+depart 15, 60 and 105 minutes later, isolines 30 minutes later, and queries over a time window depart 15 or 30 minutes
+later or arrive 150 minutes later. `answers` then has the queries of that day alone.
 
 ## How it measures
 

@@ -14,6 +14,7 @@ import org.naviqore.benchmark.workload.Workloads;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -40,9 +41,10 @@ public class Profiling {
         Feed feed = arguments.feed();
         Version version = arguments.version(0);
         version.build(feed.path());
+        Instant realtime = version.applyRealtime(arguments.realtime()).orElse(null);
         List<Workload> workloads = arguments.workloads(DEFAULT_WORKLOADS)
                 .stream()
-                .map(name -> Workloads.of(name, version.subject()))
+                .map(name -> Workloads.of(name, version.subject(), realtime))
                 .toList();
         int rounds = arguments.number("rounds", DEFAULT_ROUNDS);
 
