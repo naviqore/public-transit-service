@@ -138,6 +138,12 @@ public final class TypeMapper {
             legs.addLast(lastMile);
         }
 
+        // without a ride with a realtime update, nothing is expected otherwise than scheduled; an isoline maps tens of
+        // thousands of connections, mostly without one
+        if (!hasRealtimeRide(legs)) {
+            return new RaptorServiceConnection(legs, departureTime, arrivalTime, null, null);
+        }
+
         PublicTransitLeg firstRide = getRide(legs, 0, true);
         PublicTransitLeg lastRide = getRide(legs, legs.size() - 1, false);
         Duration departureShift = firstRide == null ? null : getDepartureShift(firstRide);
@@ -152,6 +158,15 @@ public final class TypeMapper {
                 departureShift == null ? departureTime : departureTime.minus(departureShift),
                 arrivalShift == null ? arrivalTime : arrivalTime.minus(arrivalShift),
                 departureShift == null ? null : departureTime, arrivalShift == null ? null : arrivalTime);
+    }
+
+    private static boolean hasRealtimeRide(List<Leg> legs) {
+        for (Leg leg : legs) {
+            if (leg instanceof PublicTransitLeg ride && ride.getTrip().isRealtime()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
