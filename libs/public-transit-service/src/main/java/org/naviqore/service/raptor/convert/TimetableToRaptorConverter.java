@@ -8,10 +8,12 @@ import org.naviqore.raptor.router.RaptorRouterBuilder;
 import org.naviqore.raptor.router.TripTransfer;
 import org.naviqore.timetable.RoutePartitioner;
 import org.naviqore.timetable.model.*;
+import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.type.TransferType;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Maps timetable to RAPTOR
@@ -22,6 +24,11 @@ import java.util.stream.Collectors;
  * and a transfer that is not possible refuses them. The transfers for particular routes or trips become trip transfers
  * of RAPTOR between the sub-routes of their routes (see {@link TripTransfer}). A transfer for a station applies to its
  * stops, unless one for the stops themselves does.
+ * <p>
+ * The realtime trips of a sub-route (see {@link RealtimeTrips}) are added to a route of their own with its stops, where
+ * passengers cannot board or alight at the stops a trip skips. The trip transfers of a trip apply to its realtime trips
+ * as well, those of a sub-route to its realtime route: a transfer between two trips connects them and their realtime
+ * trips on any service days, as RAPTOR applies it to the trips of the timetable.
  *
  * @author munterfi
  */
@@ -29,8 +36,10 @@ import java.util.stream.Collectors;
 public class TimetableToRaptorConverter {
 
     private final Set<Stop> addedStops = new HashSet<>();
+    private final Set<String> realtimeSubRoutes = new HashSet<>();
     private final Timetable schedule;
     private final List<TransferGenerator> transferGenerators;
+    private final RealtimeTrips realtimeTrips;
 
     private final RoutePartitioner partitioner;
     private final RaptorRouterBuilder builder;
@@ -41,9 +50,22 @@ public class TimetableToRaptorConverter {
 
     public TimetableToRaptorConverter(RaptorConfig config, Timetable schedule,
                                       List<TransferGenerator> transferGenerators) {
+        this(config, schedule, new RoutePartitioner(schedule), transferGenerators, RealtimeTrips.NONE);
+    }
+
+    /**
+     * @param config             the configuration of the router, whose mask provider knows the realtime trips.
+     * @param schedule           the timetable.
+     * @param partitioner        the sub-routes of the timetable.
+     * @param transferGenerators the generators of the walks between stops, by their priority.
+     * @param realtimeTrips      the realtime trips to add beside the trips of the timetable.
+     */
+    public TimetableToRaptorConverter(RaptorConfig config, Timetable schedule, RoutePartitioner partitioner,
+                                      List<TransferGenerator> transferGenerators, RealtimeTrips realtimeTrips) {
         this.schedule = schedule;
         this.transferGenerators = transferGenerators;
-        this.partitioner = new RoutePartitioner(schedule);
+        this.realtimeTrips = realtimeTrips;
+        this.partitioner = partitioner;
         this.builder = RaptorRouter.builder(config);
     }
 
@@ -92,6 +114,7 @@ public class TimetableToRaptorConverter {
                 addRoute(subRoute);
             }
         }
+        addRealtimeRoutes();
 
         processAllTransfers();
         refuseTransfers();
@@ -126,6 +149,47 @@ public class TimetableToRaptorConverter {
                         stopTime.pickupType().isPossible(), stopTime.dropOffType().isPossible());
             }
         }
+    }
+
+    /**
+     * Adds the realtime trips, each to the realtime route of the sub-route of its trip, whose stops are added already.
+     */
+    private void addRealtimeRoutes() {
+        if (realtimeTrips.isEmpty()) {
+            return;
+        }
+
+        Map<RoutePartitioner.SubRoute, List<RealtimeTrips.RealtimeTrip>> subRouteTrips = new HashMap<>();
+        for (RealtimeTrips.RealtimeTrip realtimeTrip : realtimeTrips.getRealtimeTrips()) {
+            RoutePartitioner.SubRoute subRoute = Objects.requireNonNull(partitioner.getSubRoute(realtimeTrip.trip()));
+            subRouteTrips.computeIfAbsent(subRoute, _ -> new ArrayList<>()).add(realtimeTrip);
+        }
+
+        for (Map.Entry<RoutePartitioner.SubRoute, List<RealtimeTrips.RealtimeTrip>> entry : subRouteTrips.entrySet()) {
+            RoutePartitioner.SubRoute subRoute = entry.getKey();
+            String routeId = RealtimeTrips.getRouteId(subRoute.getId());
+            builder.addRoute(routeId, subRoute.getRoute().getAgency().timezone(),
+                    subRoute.getStopsSequence().stream().map(Stop::getId).toList());
+            realtimeSubRoutes.add(subRoute.getId());
+
+            for (RealtimeTrips.RealtimeTrip realtimeTrip : entry.getValue()) {
+                builder.addTrip(realtimeTrip.id(), routeId);
+                List<? extends StopTime> stopTimes = realtimeTrip.trip().getStopTimes();
+                List<StopTimeUpdate> stopTimeUpdates = realtimeTrip.update().stopTimeUpdates();
+                for (int i = 0; i < stopTimes.size(); i++) {
+                    StopTime stopTime = stopTimes.get(i);
+                    StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
+                    boolean served = !stopTimeUpdate.skipped();
+                    builder.addStopTime(routeId, realtimeTrip.id(), i, stopTime.stop().getId(),
+                            stopTimeUpdate.arrival().getTotalSeconds(), stopTimeUpdate.departure().getTotalSeconds(),
+                            served && stopTime.pickupType().isPossible(),
+                            served && stopTime.dropOffType().isPossible());
+                }
+            }
+        }
+
+        log.info("Added {} realtime trips of {} sub-routes", realtimeTrips.getRealtimeTrips().size(),
+                subRouteTrips.size());
     }
 
     /**
@@ -389,10 +453,12 @@ public class TimetableToRaptorConverter {
                                 fromStop)) {
                             for (String toRouteId : getRaptorRouteIds(transfer.getToRoute().orElse(null), toTripId,
                                     toStop)) {
-                                builder.addTripTransfer(
-                                        new TripTransfer(fromStop.getId(), fromRouteId, fromTripId, toStop.getId(),
-                                                toRouteId, toTripId, type, duration));
-                                count++;
+                                for (TripPair trips : getRaptorTripPairs(fromTripId, toTripId)) {
+                                    builder.addTripTransfer(
+                                            new TripTransfer(fromStop.getId(), fromRouteId, trips.fromTripId(),
+                                                    toStop.getId(), toRouteId, trips.toTripId(), type, duration));
+                                    count++;
+                                }
                             }
                         }
                     }
@@ -404,7 +470,7 @@ public class TimetableToRaptorConverter {
 
     /**
      * Gets the routes in RAPTOR a side of a transfer names at a stop: none for a trip, whose route RAPTOR knows, or for
-     * no route; else the sub-routes of the route that call at the stop.
+     * no route; else the sub-routes of the route that call at the stop, and the routes of their realtime trips.
      */
     private List<@Nullable String> getRaptorRouteIds(@Nullable Route route, @Nullable String tripId, Stop stop) {
         if (tripId != null || route == null) {
@@ -413,8 +479,48 @@ public class TimetableToRaptorConverter {
         return partitioner.getSubRoutes(route)
                 .stream()
                 .filter(subRoute -> subRoute.getStopsSequence().contains(stop))
-                .<@Nullable String>map(RoutePartitioner.SubRoute::getId)
+                .<@Nullable String>flatMap(this::getRaptorRouteIds)
                 .toList();
+    }
+
+    private Stream<String> getRaptorRouteIds(RoutePartitioner.SubRoute subRoute) {
+        String id = subRoute.getId();
+        return realtimeSubRoutes.contains(id) ? Stream.of(id, RealtimeTrips.getRouteId(id)) : Stream.of(id);
+    }
+
+    /**
+     * Gets the pairs of trips in RAPTOR a transfer between two trips stands for, or from or to a trip: each trip runs
+     * as itself and as its realtime trips, and the transfer connects them whatever their service days, as it connects
+     * the trips of the timetable, such as one arriving after midnight and one departing on the next service day.
+     */
+    private Collection<TripPair> getRaptorTripPairs(@Nullable String fromTripId, @Nullable String toTripId) {
+        List<String> fromRealtimeTripIds = getRealtimeTripIds(fromTripId);
+        List<String> toRealtimeTripIds = getRealtimeTripIds(toTripId);
+        if (fromRealtimeTripIds.isEmpty() && toRealtimeTripIds.isEmpty()) {
+            return List.of(new TripPair(fromTripId, toTripId));
+        }
+
+        List<TripPair> pairs = new ArrayList<>();
+        pairs.add(new TripPair(fromTripId, toTripId));
+        fromRealtimeTripIds.forEach(from -> pairs.add(new TripPair(from, toTripId)));
+        for (String to : toRealtimeTripIds) {
+            pairs.add(new TripPair(fromTripId, to));
+            fromRealtimeTripIds.forEach(from -> pairs.add(new TripPair(from, to)));
+        }
+        return pairs;
+    }
+
+    private List<String> getRealtimeTripIds(@Nullable String tripId) {
+        if (tripId == null) {
+            return List.of();
+        }
+        return realtimeTrips.getRealtimeTrips(tripId).stream().map(RealtimeTrips.RealtimeTrip::id).toList();
+    }
+
+    /**
+     * The trips in RAPTOR that a trip transfer names, either may be null.
+     */
+    private record TripPair(@Nullable String fromTripId, @Nullable String toTripId) {
     }
 
 }

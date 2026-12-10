@@ -1,0 +1,586 @@
+package org.naviqore.service.raptor;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.naviqore.gtfs.schedule.model.GtfsSchedule;
+import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
+import org.naviqore.gtfs.schedule.type.RouteType;
+import org.naviqore.service.*;
+import org.naviqore.service.config.ConnectionQueryConfig;
+import org.naviqore.service.config.ServiceConfig;
+import org.naviqore.service.exception.TripNotActiveException;
+import org.naviqore.service.exception.TripNotFoundException;
+import org.naviqore.timetable.realtime.RealtimeUpdate;
+import org.naviqore.timetable.realtime.StopTimeUpdate;
+import org.naviqore.timetable.realtime.TripUpdate;
+import org.naviqore.timetable.type.ServiceDayTime;
+import org.naviqore.timetable.type.TransferType;
+import org.naviqore.utils.spatial.GeoCoordinate;
+
+import java.io.IOException;
+import java.time.*;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.*;
+
+/**
+ * The service with a realtime update: it routes at the expected times, and answers with the scheduled times and the
+ * expected times beside them, unless a query is answered as scheduled.
+ */
+class RealtimeTest {
+
+    private static final ZoneId ZONE_ID = ZoneId.of("Europe/Zurich");
+    private static final LocalDate DAY = LocalDate.of(2026, Month.DECEMBER, 14);
+    private static final Instant TIMESTAMP = DAY.atTime(9, 0).atZone(ZONE_ID).toInstant();
+
+    private GtfsSchedule schedule;
+    private Instant timestamp;
+    private List<TripUpdate> tripUpdates;
+    private RaptorService service;
+
+    private static OffsetDateTime at(int hour, int minute) {
+        return DAY.atTime(hour, minute).atZone(ZONE_ID).toOffsetDateTime();
+    }
+
+    private static void addTrip(GtfsScheduleBuilder builder, String id, String... stopsAndTimes) {
+        builder.addTrip(id, "route", "daily", "C");
+        for (int i = 0; i < stopsAndTimes.length; i += 2) {
+            ServiceDayTime time = ServiceDayTime.parse(stopsAndTimes[i + 1]);
+            builder.addStopTime(id, stopsAndTimes[i], time, time);
+        }
+    }
+
+    // the scheduled times of a trip, shifted by a delay in minutes, at its stops from the given index on
+    private static TripUpdate delayed(org.naviqore.timetable.model.Trip trip, int from, int minutes) {
+        return delayed(trip, DAY, from, minutes);
+    }
+
+    private static TripUpdate delayed(org.naviqore.timetable.model.Trip trip, LocalDate serviceDay, int from,
+                                      int minutes) {
+        List<StopTimeUpdate> stopTimeUpdates = new ArrayList<>();
+        for (int i = 0; i < trip.getStopTimes().size(); i++) {
+            int shift = i < from ? 0 : minutes * 60;
+            org.naviqore.timetable.model.StopTime stopTime = trip.getStopTimes().get(i);
+            stopTimeUpdates.add(new StopTimeUpdate(new ServiceDayTime(stopTime.arrival().getTotalSeconds() + shift),
+                    new ServiceDayTime(stopTime.departure().getTotalSeconds() + shift), false));
+        }
+        return new TripUpdate(trip.getId(), serviceDay, false, stopTimeUpdates);
+    }
+
+    private static Transfer walk(Connection connection) {
+        assertThat(connection.getLegs()).hasSize(3);
+        return (Transfer) connection.getLegs().get(1);
+    }
+
+    @BeforeEach
+    void setUp() throws IOException, InterruptedException {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "first", "A", "10:00:00", "B", "10:10:00", "C", "10:20:00");
+        addTrip(builder, "second", "A", "10:30:00", "B", "10:40:00", "C", "10:50:00");
+        schedule = builder.build();
+
+        timestamp = TIMESTAMP;
+        tripUpdates = new ArrayList<>();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(timestamp, tripUpdates))
+                .build()).get();
+    }
+
+    private org.naviqore.timetable.model.Trip trip(String id) {
+        return schedule.getTrips().get(id);
+    }
+
+    private Connection connection(String from, String to, OffsetDateTime time) throws Exception {
+        return connection(from, to, time, TimeType.DEPARTURE, RealtimeMode.REALTIME);
+    }
+
+    private Connection connection(String from, String to, OffsetDateTime time, TimeType timeType,
+                                  RealtimeMode realtimeMode) throws Exception {
+        List<Connection> connections = service.getConnections(service.getStopById(from), service.getStopById(to), time,
+                timeType, ConnectionQueryConfig.builder().realtimeMode(realtimeMode).build());
+        assertThat(connections).hasSize(1);
+        return connections.getFirst();
+    }
+
+    private PublicTransitLeg ride(Connection connection) {
+        assertThat(connection.getLegs()).hasSize(1);
+        return (PublicTransitLeg) connection.getLegs().getFirst();
+    }
+
+    /**
+     * Sets up a feeder from A to B, a walk from B to D nearby, and a connecting trip from D to C.
+     */
+    private void setUpWalkBetweenTrips() throws IOException, InterruptedException {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("D", "D", 47.101, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "feeder", "A", "10:00:00", "B", "10:10:00");
+        addTrip(builder, "connecting", "D", "10:20:00", "C", "10:30:00");
+        schedule = builder.build();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
+                .build()).get();
+    }
+
+    @Test
+    void delayedTrip_isRiddenAtItsExpectedTimes_givenBesideItsScheduledTimes() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 0));
+        PublicTransitLeg ride = ride(connection);
+
+        assertThat(ride.getTrip().getId()).isEqualTo("first");
+        assertThat(ride.getTrip().isRealtime()).isTrue();
+        assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(10, 0));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+        assertThat(ride.getArrival().getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(ride.getArrival().getExpectedArrivalTime()).contains(at(10, 25));
+        assertThat(connection.getDepartureTime()).isEqualTo(at(10, 0));
+        assertThat(connection.getExpectedDepartureTime()).contains(at(10, 5));
+        assertThat(connection.getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(connection.getExpectedArrivalTime()).contains(at(10, 25));
+        assertThat(service.getRealtimeUpdatedAt()).contains(TIMESTAMP);
+    }
+
+    @Test
+    void tripWithoutUpdate_hasNoExpectedTimes() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 25));
+        PublicTransitLeg ride = ride(connection);
+
+        assertThat(ride.getTrip().getId()).isEqualTo("second");
+        assertThat(ride.getTrip().isRealtime()).isFalse();
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).isEmpty();
+        assertThat(ride.getArrival().getExpectedArrivalTime()).isEmpty();
+        assertThat(connection.getExpectedDepartureTime()).isEmpty();
+        assertThat(connection.getExpectedArrivalTime()).isEmpty();
+    }
+
+    @Test
+    void delayedTrip_isMissedWhereItLeftEarlierThanExpected() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 1, 5));
+        service = service.withRealtime();
+
+        // the trip leaves B at 10:15 instead of 10:10
+        assertThat(ride(connection("B", "C", at(10, 12))).getTrip().getId()).isEqualTo("first");
+        assertThat(ride(connection("B", "C", at(10, 16))).getTrip().getId()).isEqualTo("second");
+    }
+
+    @Test
+    void canceledTrip_isNotRidden_butGivenAsCanceled() throws Exception {
+        tripUpdates.add(TripUpdate.canceled("first", DAY));
+        service = service.withRealtime();
+
+        assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
+
+        Trip trip = service.getTripById("first", DAY);
+        assertThat(trip.isCanceled()).isTrue();
+        assertThat(trip.getStopTimes().getFirst().getDepartureTime()).isEqualTo(at(10, 0));
+        assertThat(trip.getStopTimes()).allSatisfy(
+                stopTime -> assertThat(stopTime.getExpectedDepartureTime()).isEmpty());
+
+        List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(9, 0), at(11, 0),
+                TimeType.DEPARTURE, StopScope.STRICT);
+        assertThat(departures).extracting(stopTime -> stopTime.getTrip().getId(),
+                        stopTime -> stopTime.getTrip().isCanceled())
+                .containsExactly(tuple("first", true), tuple("second", false));
+    }
+
+    @Test
+    void deletedTrip_isNeitherRiddenNorShown() throws Exception {
+        tripUpdates.add(TripUpdate.deleted("first", DAY));
+        service = service.withRealtime();
+
+        assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
+        assertThatThrownBy(() -> service.getTripById("first", DAY)).isInstanceOf(TripNotActiveException.class);
+        assertThat(service.getStopTimes(service.getStopById("A"), at(9, 0), at(11, 0), TimeType.DEPARTURE,
+                StopScope.STRICT)).extracting(stopTime -> stopTime.getTrip().getId()).containsExactly("second");
+    }
+
+    @Test
+    void stopTheUpdateHasNoDataFor_hasNoExpectedTimes() throws Exception {
+        // delayed at A and B, and without data at C, where it is expected as scheduled
+        List<StopTimeUpdate> stopTimeUpdates = new ArrayList<>(delayed(trip("first"), 0, 5).stopTimeUpdates());
+        org.naviqore.timetable.model.StopTime last = trip("first").getStopTimes().getLast();
+        stopTimeUpdates.set(2, new StopTimeUpdate(last.arrival(), last.departure(), false, true));
+        tripUpdates.add(new TripUpdate("first", DAY, false, stopTimeUpdates));
+        service = service.withRealtime();
+
+        assertThat(service.getTripById("first", DAY).getStopTimes()).extracting(
+                stopTime -> stopTime.getExpectedArrivalTime().orElse(null)).containsExactly(at(10, 5), at(10, 15), null);
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+        assertThat(ride.getArrival().getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(ride.getArrival().getExpectedArrivalTime()).isEmpty();
+    }
+
+    @Test
+    void skippedStop_isNeitherBoardedNorLeft() throws Exception {
+        List<StopTimeUpdate> scheduled = trip("first").getStopTimes()
+                .stream()
+                .map(stopTime -> new StopTimeUpdate(stopTime.arrival(), stopTime.departure(),
+                        stopTime.stop().getId().equals("B")))
+                .toList();
+        tripUpdates.add(new TripUpdate("first", DAY, false, scheduled));
+        service = service.withRealtime();
+
+        assertThat(ride(connection("B", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
+        assertThat(ride(connection("A", "B", at(10, 0))).getTrip().getId()).isEqualTo("second");
+        assertThat(service.getTripById("first", DAY).getStopTimes()).extracting(StopTime::isSkipped)
+                .containsExactly(false, true, false);
+    }
+
+    @Test
+    void stopTimesOfAStop_areThoseExpectedInTheWindow() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 20));
+        service = service.withRealtime();
+        Stop stop = service.getStopById("A");
+
+        List<StopTime> beforeDelay = service.getStopTimes(stop, at(9, 55), at(10, 5), TimeType.DEPARTURE,
+                StopScope.STRICT);
+        List<StopTime> afterDelay = service.getStopTimes(stop, at(10, 15), at(10, 35), TimeType.DEPARTURE,
+                StopScope.STRICT);
+
+        assertThat(beforeDelay).isEmpty();
+        assertThat(afterDelay).extracting(StopTime::getDepartureTime).containsExactly(at(10, 0), at(10, 30));
+        assertThat(afterDelay).extracting(stopTime -> stopTime.getExpectedDepartureTime().orElse(null))
+                .containsExactly(at(10, 20), null);
+    }
+
+    @Test
+    void stopTimesOfAStop_areInTheOrderOfTheirExpectedTimes() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 40));
+        service = service.withRealtime();
+
+        List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(10, 0), at(11, 0),
+                TimeType.DEPARTURE, StopScope.STRICT);
+
+        assertThat(departures).extracting(stopTime -> stopTime.getTrip().getId()).containsExactly("second", "first");
+    }
+
+    @Test
+    void stopTimesOfAStop_withRealtimeOff_areThoseScheduledInTheWindow() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 20));
+        tripUpdates.add(TripUpdate.canceled("second", DAY));
+        service = service.withRealtime();
+
+        List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(9, 55), at(10, 35),
+                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.OFF);
+
+        assertThat(departures).extracting(StopTime::getDepartureTime).containsExactly(at(10, 0), at(10, 30));
+        assertThat(departures).allSatisfy(stopTime -> {
+            assertThat(stopTime.getExpectedDepartureTime()).isEmpty();
+            assertThat(stopTime.getTrip().isRealtime()).isFalse();
+            assertThat(stopTime.getTrip().isCanceled()).isFalse();
+        });
+    }
+
+    @Test
+    void connection_withRealtimeOff_isRoutedAsScheduled() throws Exception {
+        tripUpdates.add(TripUpdate.canceled("first", DAY));
+        tripUpdates.add(delayed(trip("second"), 0, 5));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 0), TimeType.DEPARTURE, RealtimeMode.OFF);
+        PublicTransitLeg ride = ride(connection);
+
+        assertThat(ride.getTrip().getId()).isEqualTo("first");
+        assertThat(ride.getTrip().isRealtime()).isFalse();
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).isEmpty();
+        assertThat(connection.getExpectedDepartureTime()).isEmpty();
+        assertThat(connection.getExpectedArrivalTime()).isEmpty();
+        // the same day with the realtime update, whose stop times the router keeps apart
+        assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
+        PublicTransitLeg scheduledRide = ride(connection("A", "C", at(10, 25), TimeType.DEPARTURE, RealtimeMode.OFF));
+        assertThat(scheduledRide.getDeparture().getDepartureTime()).isEqualTo(at(10, 30));
+        assertThat(scheduledRide.getDeparture().getExpectedDepartureTime()).isEmpty();
+    }
+
+    @Test
+    void connection_withRealtimeWithoutUpdate_isRoutedAsScheduled() throws Exception {
+        Connection connection = connection("A", "C", at(10, 0));
+
+        assertThat(ride(connection).getTrip().getId()).isEqualTo("first");
+        assertThat(connection.getExpectedDepartureTime()).isEmpty();
+        assertThat(service.getRealtimeUpdatedAt()).isEmpty();
+    }
+
+    @Test
+    void isoline_givesTheExpectedTimesOfTheConnectionToAStop() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        service = service.withRealtime();
+
+        Map<Stop, Connection> isolines = service.getIsolines(service.getStopById("A"), at(10, 0), TimeType.DEPARTURE,
+                ConnectionQueryConfig.builder().build());
+        Connection toC = isolines.get(service.getStopById("C"));
+
+        assertThat(toC.getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(toC.getExpectedArrivalTime()).contains(at(10, 25));
+        // the stops are in the order they are reached as expected
+        assertThat(isolines.keySet()).extracting(Stop::getId).containsExactly("B", "C");
+    }
+
+    @Test
+    void updateExpectingTheSchedule_givesTheTripAsRealtime_atItsScheduledTimes() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 0));
+        service = service.withRealtime();
+
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+
+        assertThat(ride.getTrip().isRealtime()).isTrue();
+        assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(10, 0));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 0));
+        assertThat(ride.getArrival().getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(ride.getArrival().getExpectedArrivalTime()).contains(at(10, 20));
+    }
+
+    @Test
+    void laterUpdate_replacesTheUpdateBefore() throws Exception {
+        tripUpdates.add(TripUpdate.canceled("first", DAY));
+        RaptorService canceled = service.withRealtime();
+        tripUpdates.clear();
+        timestamp = TIMESTAMP.plusSeconds(60);
+        service = canceled.withRealtime();
+
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+
+        assertThat(ride.getTrip().getId()).isEqualTo("first");
+        assertThat(ride.getTrip().isRealtime()).isFalse();
+        assertThat(canceled.getTripById("first", DAY).isCanceled()).isTrue();
+    }
+
+    @Test
+    void updateNotNewer_leavesTheService() throws Exception {
+        tripUpdates.add(TripUpdate.canceled("first", DAY));
+        RaptorService canceled = service.withRealtime();
+        tripUpdates.clear();
+
+        assertThat(canceled.withRealtime()).isSameAs(canceled);
+    }
+
+    @Test
+    void newerUpdateChangingTheTripsAsBefore_keepsTheRouter() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        RaptorService before = service.withRealtime();
+        tripUpdates.add(delayed(trip("second"), 0, 0));
+        timestamp = TIMESTAMP.plusSeconds(60);
+
+        service = before.withRealtime();
+
+        assertThat(service.getRaptorRouter()).isSameAs(before.getRaptorRouter());
+        assertThat(service.getRealtimeUpdatedAt()).contains(timestamp);
+        assertThat(service.getTripById("second", DAY).isRealtime()).isTrue();
+        assertThat(ride(connection("A", "C", at(10, 0))).getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+    }
+
+    @Test
+    void newerUpdateChangingAnotherTrip_buildsTheRouterAnew() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        RaptorService before = service.withRealtime();
+        tripUpdates.add(delayed(trip("second"), 0, 5));
+        timestamp = TIMESTAMP.plusSeconds(60);
+
+        service = before.withRealtime();
+
+        assertThat(service.getRaptorRouter()).isNotSameAs(before.getRaptorRouter());
+        assertThat(ride(connection("A", "C", at(10, 25))).getDeparture().getExpectedDepartureTime()).contains(
+                at(10, 35));
+    }
+
+    @Test
+    void tripWithoutUpdate_isNotActiveWhereItDoesNotRun() {
+        assertThatThrownBy(() -> service.getTripById("first", DAY.plusDays(30))).isInstanceOf(
+                TripNotActiveException.class);
+    }
+
+    @Test
+    void serviceWithoutRealtimeRepository_refusesARealtimeUpdate() throws IOException, InterruptedException {
+        PublicTransitService scheduleOnly = new RaptorServiceInitializer(
+                ServiceConfig.builder().timetableRepository(() -> schedule).build()).get();
+
+        assertThat(scheduleOnly.getRealtimeUpdatedAt()).isEmpty();
+        assertThatThrownBy(scheduleOnly::withRealtime).isInstanceOf(IllegalStateException.class);
+    }
+
+    /**
+     * A transfer rule of a trip applies to its realtime trip: a transfer that is not possible stays so when the trip is
+     * delayed.
+     */
+    @Test
+    void transferRuleOfADelayedTrip_appliesToItsRealtimeTrip() throws Exception {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "feeder", "A", "10:00:00", "B", "10:10:00");
+        addTrip(builder, "refused", "B", "10:20:00", "C", "10:30:00");
+        addTrip(builder, "later", "B", "10:40:00", "C", "10:50:00");
+        builder.addTransfer("B", "B", null, null, "feeder", "refused", TransferType.NOT_POSSIBLE, null);
+        schedule = builder.build();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
+                .build()).get();
+        tripUpdates.add(delayed(trip("feeder"), 0, 2));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 0));
+
+        assertThat(connection.getLegs()).filteredOn(PublicTransitLeg.class::isInstance)
+                .extracting(leg -> ((PublicTransitLeg) leg).getTrip().getId())
+                .containsExactly("feeder", "later");
+    }
+
+    /**
+     * A transfer rule between two trips applies to their realtime trips on different service days, as to the trips:
+     * the feeder arrives after midnight and the refused trip departs on the next service day.
+     */
+    @Test
+    void transferRuleOfDelayedTripsOverMidnight_appliesToTheirRealtimeTrips() throws Exception {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "feeder", "A", "23:50:00", "B", "24:10:00");
+        addTrip(builder, "refused", "B", "00:20:00", "C", "00:30:00");
+        addTrip(builder, "later", "B", "00:40:00", "C", "00:50:00");
+        builder.addTransfer("B", "B", null, null, "feeder", "refused", TransferType.NOT_POSSIBLE, null);
+        schedule = builder.build();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
+                .build()).get();
+        tripUpdates.add(delayed(trip("feeder"), 0, 2));
+        tripUpdates.add(delayed(trip("refused"), DAY.plusDays(1), 0, 2));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(23, 50));
+
+        assertThat(connection.getLegs()).filteredOn(PublicTransitLeg.class::isInstance)
+                .extracting(leg -> ((PublicTransitLeg) leg).getTrip().getId())
+                .containsExactly("feeder", "later");
+    }
+
+    @Test
+    void walkAfterADelayedRide_isShiftedAsTheRide() throws Exception {
+        setUpWalkBetweenTrips();
+        tripUpdates.add(delayed(trip("feeder"), 0, 3));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 0));
+        Transfer walk = walk(connection);
+
+        assertThat(walk.getDepartureTime()).isEqualTo(at(10, 10));
+        assertThat(walk.getExpectedDepartureTime()).contains(at(10, 13));
+        assertThat(Duration.between(walk.getDepartureTime(), walk.getArrivalTime())).isEqualTo(
+                Duration.between(walk.getExpectedDepartureTime().orElseThrow(),
+                        walk.getExpectedArrivalTime().orElseThrow()));
+        assertThat(connection.getExpectedDepartureTime()).contains(at(10, 3));
+        assertThat(connection.getArrivalTime()).isEqualTo(at(10, 30));
+        assertThat(connection.getExpectedArrivalTime()).isEmpty();
+    }
+
+    @Test
+    void walkAfterARideWithoutUpdate_hasNoExpectedTimes() throws Exception {
+        setUpWalkBetweenTrips();
+        tripUpdates.add(delayed(trip("connecting"), 0, 3));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", at(10, 0));
+        Transfer walk = walk(connection);
+
+        assertThat(walk.getDepartureTime()).isEqualTo(at(10, 10));
+        assertThat(walk.getExpectedDepartureTime()).isEmpty();
+        assertThat(walk.getExpectedArrivalTime()).isEmpty();
+        assertThat(connection.getExpectedDepartureTime()).isEmpty();
+        assertThat(connection.getExpectedArrivalTime()).contains(at(10, 33));
+    }
+
+    @Test
+    void walkReachingADelayedRide_isShiftedAsTheRide() throws Exception {
+        setUpWalkBetweenTrips();
+        tripUpdates.add(delayed(trip("connecting"), 0, 3));
+        service = service.withRealtime();
+
+        // routed backward over a time window, the walk reaches the connecting trip as it departs
+        List<Connection> connections = service.getConnections(service.getStopById("A"), service.getStopById("C"),
+                at(10, 40), TimeType.ARRIVAL, ConnectionQueryConfig.builder().timeWindowDuration(600).build());
+        assertThat(connections).hasSize(1);
+        Transfer walk = walk(connections.getFirst());
+
+        assertThat(walk.getArrivalTime()).isEqualTo(at(10, 20));
+        assertThat(walk.getExpectedArrivalTime()).contains(at(10, 23));
+    }
+
+    @Test
+    void firstMileToADelayedRide_isShiftedAsTheRide() throws Exception {
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        service = service.withRealtime();
+
+        List<Connection> connections = service.getConnections(new GeoCoordinate(47.002, 8.0), service.getStopById("C"),
+                at(9, 55), TimeType.DEPARTURE, ConnectionQueryConfig.builder().build());
+        assertThat(connections).hasSize(1);
+        Connection connection = connections.getFirst();
+        Walk firstMile = (Walk) connection.getLegs().getFirst();
+
+        assertThat(firstMile.getArrivalTime()).isEqualTo(at(10, 0));
+        assertThat(firstMile.getExpectedArrivalTime()).contains(at(10, 5));
+        assertThat(connection.getDepartureTime()).isEqualTo(firstMile.getDepartureTime());
+        assertThat(connection.getExpectedDepartureTime()).isEqualTo(firstMile.getExpectedDepartureTime());
+    }
+
+    @Test
+    void scheduleVersionAndLoadingTime_areThoseOfTheSchedule() throws Exception {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.setFeedVersion("2026-12-14");
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addRoute("route", "agency", "1", "A - B", RouteType.parse(3));
+        addTrip(builder, "first", "A", "10:00:00", "B", "10:10:00");
+        GtfsSchedule versioned = builder.build();
+        Instant before = Instant.now();
+
+        RaptorService versionedService = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> versioned)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, List.of(TripUpdate.canceled("first", DAY))))
+                .build()).get();
+
+        assertThat(versionedService.getScheduleVersion()).contains("2026-12-14");
+        assertThat(versionedService.getScheduleLoadedAt()).isBetween(before, Instant.now());
+        assertThat(versionedService.withRealtime().getScheduleLoadedAt()).isEqualTo(
+                versionedService.getScheduleLoadedAt());
+        assertThat(service.getScheduleVersion()).isEmpty();
+    }
+
+    @Test
+    void tripOfAnUnknownId_isNotFound() {
+        assertThatThrownBy(() -> service.getTripById("unknown", DAY)).isInstanceOf(TripNotFoundException.class);
+    }
+}

@@ -129,7 +129,7 @@ class ConnectionGeoToGeo extends ConnectionQueryTemplate<GeoCoordinate, GeoCoord
         RoutingQueryUtils.Mile lastMile = endStop == null ? utils.createLastWalk(end, connection.getToStopId(),
                 arrivalTime) : utils.createLastWalkTransfer(endStop, connection.getToStopId(), arrivalTime);
 
-        return utils.composeConnection(firstMile, connection, lastMile);
+        return compose(firstMile, connection, lastMile);
     }
 
     @Override

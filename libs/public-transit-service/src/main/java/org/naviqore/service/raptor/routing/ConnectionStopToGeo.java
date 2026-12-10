@@ -43,7 +43,7 @@ class ConnectionStopToGeo extends ConnectionQueryTemplate<Stop, GeoCoordinate> {
                                                         GeoCoordinate target) {
         RoutingQueryUtils.Mile lastMile = utils.createLastWalk(target, connection.getToStopId(),
                 connection.getArrivalTime());
-        return utils.composeConnection(RoutingQueryUtils.Mile.NONE, connection, lastMile);
+        return compose(RoutingQueryUtils.Mile.NONE, connection, lastMile);
     }
 
     @Override
@@ -51,7 +51,7 @@ class ConnectionStopToGeo extends ConnectionQueryTemplate<Stop, GeoCoordinate> {
                                                       GeoCoordinate target) {
         RoutingQueryUtils.Mile firstMile = utils.createFirstWalk(target, connection.getFromStopId(),
                 connection.getDepartureTime());
-        return utils.composeConnection(firstMile, connection, RoutingQueryUtils.Mile.NONE);
+        return compose(firstMile, connection, RoutingQueryUtils.Mile.NONE);
     }
 
     @Override

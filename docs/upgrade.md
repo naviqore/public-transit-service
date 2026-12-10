@@ -1,3 +1,51 @@
+# Upgrading from 5.0 to 5.1
+
+Version 5.1 adds GTFS Realtime trip updates: the service routes with the expected times of a realtime feed and answers
+with them beside the planned times. Without a realtime feed, which is the default, the application and the libraries
+answer as in 5.0. How the service applies an update is described in [routing.md](routing.md#realtime).
+
+## Application
+
+Three properties configure the realtime feed; without `naviqore.gtfs.realtime.uri`, the application has no realtime
+updates.
+
+| 5.1 property                           | 5.1 variable                           | Default                              |
+|----------------------------------------|----------------------------------------|--------------------------------------|
+| `naviqore.gtfs.realtime.uri`           | `NAVIQORE_GTFS_REALTIME_URI`           | empty, no realtime updates           |
+| `naviqore.gtfs.realtime.authorization` | `NAVIQORE_GTFS_REALTIME_AUTHORIZATION` | empty, no `Authorization` header     |
+| `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute          |
+
+The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
+with values that are not negative: a feed without it is refused.
+
+## REST API
+
+Not breaking: an answer without realtime data is the same as in 5.0.
+
+- Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
+  their trip has realtime data; a trip tells whether it has an update and whether it is canceled, and a stop time
+  whether its trip skips the stop.
+- Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `OFF`.
+- `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`.
+
+## Libraries
+
+Compatible with 5.0: the constructors and methods of 5.0 stay, and a method added to an interface has a default for
+implementations of 5.0, which have no realtime data. Two classes of the service changed beyond that:
+`RaptorServiceInitializer` lost the constructor Lombok generated from its fields, as it now builds its router itself, so
+it is built from a `ServiceConfig`; and `TypeMapper.map` of a connection takes the realtime trips.
+
+- `org.naviqore.timetable.realtime` holds a realtime update of a timetable (`RealtimeUpdate`, `TripUpdate`,
+  `StopTimeUpdate`), which `GtfsRealtimeReader` of `naviqore-gtfs` reads from a feed.
+- The service takes a `RealtimeRepository` in its `ServiceConfig` and builds itself anew with the current update by
+  `PublicTransitService.withRealtime()`. `ScheduleInformationService` gives the version of the schedule, when it was
+  loaded and when the realtime feed created the update the service answers with.
+- Stop times, legs, connections, walks and transfers of the service have expected times (`getExpected...()`, as
+  `Optional`), a stop time `isSkipped()`, a trip `isRealtime()` and `isCanceled()`. `ConnectionQueryConfig` has
+  `realtimeMode`, and `getStopTimes` takes a `RealtimeMode`; its signature of 5.0 means `REALTIME`.
+- A stop time of the timetable has its stop sequence (`stopSequence()`), which a GTFS stop time keeps up to 65 534, and
+  a timetable its version (`getVersion()`). The router's `QueryConfig` has `realtime`.
+
 # Upgrading from 4.x to 5.0
 
 Version 5.0 builds the service on a format-neutral timetable, reworks the router around the queries of the RAPTOR

@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 import org.naviqore.service.*;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
@@ -19,6 +20,10 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
     private final WalkType walkType;
     private final OffsetDateTime departureTime;
     private final OffsetDateTime arrivalTime;
+    @Getter(AccessLevel.NONE)
+    private final @Nullable OffsetDateTime expectedDepartureTime;
+    @Getter(AccessLevel.NONE)
+    private final @Nullable OffsetDateTime expectedArrivalTime;
     private final GeoCoordinate sourceLocation;
     private final GeoCoordinate targetLocation;
     @Getter(AccessLevel.NONE)
@@ -31,10 +36,20 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
     RaptorServiceWalk(int distance, int duration, WalkType walkType, OffsetDateTime departureTime,
                       OffsetDateTime arrivalTime, GeoCoordinate sourceLocation, GeoCoordinate targetLocation,
                       @Nullable Stop stop) {
+        this(distance, duration, walkType, departureTime, arrivalTime, null, null, sourceLocation, targetLocation,
+                stop);
+    }
+
+    private RaptorServiceWalk(int distance, int duration, WalkType walkType, OffsetDateTime departureTime,
+                              OffsetDateTime arrivalTime, @Nullable OffsetDateTime expectedDepartureTime,
+                              @Nullable OffsetDateTime expectedArrivalTime, GeoCoordinate sourceLocation,
+                              GeoCoordinate targetLocation, @Nullable Stop stop) {
         super(LegType.WALK, distance, duration);
         this.walkType = walkType;
         this.departureTime = departureTime;
         this.arrivalTime = arrivalTime;
+        this.expectedDepartureTime = expectedDepartureTime;
+        this.expectedArrivalTime = expectedArrivalTime;
         this.sourceLocation = sourceLocation;
         this.targetLocation = targetLocation;
         this.stop = stop;
@@ -48,6 +63,15 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
         this(distance, duration, WalkType.DIRECT, departureTime, arrivalTime, sourceLocation, targetLocation, null);
     }
 
+    /**
+     * Gets the walk at its expected times, which are its times, and at its scheduled times, which are as much earlier
+     * as the ride that times it is expected later.
+     */
+    RaptorServiceWalk expectedLaterBy(Duration shift) {
+        return new RaptorServiceWalk(getDistance(), getDuration(), walkType, departureTime.minus(shift),
+                arrivalTime.minus(shift), departureTime, arrivalTime, sourceLocation, targetLocation, stop);
+    }
+
     @Override
     public <T> T accept(LegVisitor<T> visitor) {
         return visitor.visit(this);
@@ -56,6 +80,16 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
     @Override
     public Optional<Stop> getStop() {
         return Optional.ofNullable(stop);
+    }
+
+    @Override
+    public Optional<OffsetDateTime> getExpectedDepartureTime() {
+        return Optional.ofNullable(expectedDepartureTime);
+    }
+
+    @Override
+    public Optional<OffsetDateTime> getExpectedArrivalTime() {
+        return Optional.ofNullable(expectedArrivalTime);
     }
 
 }
