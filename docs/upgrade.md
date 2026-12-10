@@ -9,11 +9,11 @@ answer as in 5.0. How the service applies an update is described in [routing.md]
 Three properties configure the realtime feed; without `naviqore.gtfs.realtime.uri`, the application has no realtime
 updates.
 
-| 5.1 property                           | 5.1 variable                           | Default                              |
-|----------------------------------------|----------------------------------------|--------------------------------------|
-| `naviqore.gtfs.realtime.uri`           | `NAVIQORE_GTFS_REALTIME_URI`           | empty, no realtime updates           |
-| `naviqore.gtfs.realtime.authorization` | `NAVIQORE_GTFS_REALTIME_AUTHORIZATION` | empty, no `Authorization` header     |
-| `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute          |
+| 5.1 property                           | 5.1 variable                           | Default                          |
+|----------------------------------------|----------------------------------------|----------------------------------|
+| `naviqore.gtfs.realtime.uri`           | `NAVIQORE_GTFS_REALTIME_URI`           | empty, no realtime updates       |
+| `naviqore.gtfs.realtime.authorization` | `NAVIQORE_GTFS_REALTIME_AUTHORIZATION` | empty, no `Authorization` header |
+| `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute      |
 
 The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
 with values that are not negative: a feed without it is refused.

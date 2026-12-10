@@ -30,8 +30,8 @@ import java.util.*;
  * read as a full dataset: the trip updates it holds replace those before, and the trips it does not name run as
  * scheduled. A trip update of a scheduled trip is read into the times the trip is expected at its stops on its service
  * day (see {@link ExpectedStopTimes}), one of a canceled trip into its cancellation, and one of a deleted trip into its
- * deletion, a cancellation that is not shown. Trips the feed adds, duplicates or replaces, and its vehicle positions and
- * alerts, are not read.
+ * deletion, a cancellation that is not shown. Trips the feed adds, duplicates or replaces, and its vehicle positions
+ * and alerts, are not read.
  * <p>
  * The service day of a trip update is its start date, on which the trip has to run, and its start time, if given, the
  * first departure of the trip. Some feeds give the calendar date of the start instead, with its time of day: for a trip
@@ -152,8 +152,7 @@ public class GtfsRealtimeReader {
         boolean otherVersion = scheduleVersion.isPresent() && !scheduleVersion.get().equals(header.getFeedVersion());
         if (header.hasFeedVersion() && otherVersion) {
             throw new IllegalArgumentException(
-                    "The feed refers to version '" + header.getFeedVersion() + "' of the GTFS schedule, but the " +
-                            "timetable is version '" + scheduleVersion.get() + "'.");
+                    "The feed refers to version '" + header.getFeedVersion() + "' of the GTFS schedule, but the " + "timetable is version '" + scheduleVersion.get() + "'.");
         }
         Instant timestamp = header.hasTimestamp() ? Instant.ofEpochSecond(header.getTimestamp()) : Instant.now();
 
@@ -277,7 +276,6 @@ public class GtfsRealtimeReader {
             log.info(
                     "Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of " + "their trip, {} trips with times that run backward",
                     total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
-
 
             int unknown = outcomes.getOrDefault(Outcome.UNKNOWN_TRIP, 0);
             if (unknown > total / 2) {
