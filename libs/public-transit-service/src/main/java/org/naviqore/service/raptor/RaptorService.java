@@ -292,6 +292,12 @@ public class RaptorService implements PublicTransitService {
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime until, TimeType timeType,
+                                       StopScope scope) {
+        return getStopTimes(stop, from, until, timeType, scope, RealtimeMode.REALTIME);
+    }
+
+    @Override
+    public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime until, TimeType timeType,
                                        StopScope scope, RealtimeMode realtimeMode) {
         log.info("Querying {} for stop '{}' with scope '{}', from '{}', until '{}', realtime mode '{}'",
                 timeType == TimeType.DEPARTURE ? "departures" : "arrivals", stop.getId(), scope, from, until,

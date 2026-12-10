@@ -31,6 +31,21 @@ public record StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayT
     }
 
     /**
+     * A stop time without its stop sequence, as before the record had it.
+     */
+    public StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayTime departure, byte pickupAndDropOff) {
+        this(stop, trip, arrival, departure, pickupAndDropOff, NO_STOP_SEQUENCE);
+    }
+
+    /**
+     * A stop time without its stop sequence, as before the record had it.
+     */
+    public StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayTime departure,
+                    PickupDropOffType pickupType, PickupDropOffType dropOffType) {
+        this(stop, trip, arrival, departure, pickupType, dropOffType, NO_STOP_SEQUENCE);
+    }
+
+    /**
      * @param stopSequence the stop sequence, which is unknown from {@link #NO_STOP_SEQUENCE} on.
      */
     public StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayTime departure,

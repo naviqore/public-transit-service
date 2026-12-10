@@ -28,7 +28,9 @@ public interface StopTime {
      * @return the expected arrival, or empty if the trip has no realtime update, is canceled or the update has no data
      * for the stop, see {@link Trip#isRealtime()}
      */
-    Optional<OffsetDateTime> getExpectedArrivalTime();
+    default Optional<OffsetDateTime> getExpectedArrivalTime() {
+        return Optional.empty();
+    }
 
     /**
      * Retrieves when the trip departs from the stop as expected by its realtime update.
@@ -36,13 +38,17 @@ public interface StopTime {
      * @return the expected departure, or empty if the trip has no realtime update, is canceled or the update has no
      * data for the stop, see {@link Trip#isRealtime()}
      */
-    Optional<OffsetDateTime> getExpectedDepartureTime();
+    default Optional<OffsetDateTime> getExpectedDepartureTime() {
+        return Optional.empty();
+    }
 
     /**
      * Checks if the trip skips the stop by its realtime update: passengers can neither board nor alight there.
      *
      * @return true if the trip skips the stop, false otherwise
      */
-    boolean isSkipped();
+    default boolean isSkipped() {
+        return false;
+    }
 
 }

@@ -130,16 +130,30 @@ public class GtfsRealtimeReader {
      * @param timetable the timetable the feed refers to.
      * @return the realtime update of the timetable.
      * @throws IOException              if the feed cannot be read.
-     * @throws IllegalArgumentException if the feed is differential, which only updates the feed before.
+     * @throws IllegalArgumentException if the feed is differential, which only updates the feed before, or refers to
+     *                                  another version of the schedule than the timetable, see
+     *                                  {@link #read(GtfsRealtime.FeedMessage, Timetable)}.
      */
     public RealtimeUpdate read(InputStream feed, Timetable timetable) throws IOException {
         return read(GtfsRealtime.FeedMessage.parseFrom(feed), timetable);
     }
 
+    /**
+     * Reads a feed message. A feed that names another version of the schedule than the timetable is refused, as the ids
+     * of the trips it names may be those of other trips in the timetable; a feed or a timetable without a version is
+     * read.
+     */
     RealtimeUpdate read(GtfsRealtime.FeedMessage feed, Timetable timetable) {
         GtfsRealtime.FeedHeader header = feed.getHeader();
         if (header.getIncrementality() != GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET) {
             throw new IllegalArgumentException("Feed is differential, only full datasets are supported.");
+        }
+        Optional<String> scheduleVersion = timetable.getVersion();
+        boolean otherVersion = scheduleVersion.isPresent() && !scheduleVersion.get().equals(header.getFeedVersion());
+        if (header.hasFeedVersion() && otherVersion) {
+            throw new IllegalArgumentException(
+                    "The feed refers to version '" + header.getFeedVersion() + "' of the GTFS schedule, but the " +
+                            "timetable is version '" + scheduleVersion.get() + "'.");
         }
         Instant timestamp = header.hasTimestamp() ? Instant.ofEpochSecond(header.getTimestamp()) : Instant.now();
 
@@ -264,12 +278,6 @@ public class GtfsRealtimeReader {
                     "Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of " + "their trip, {} trips with times that run backward",
                     total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
 
-            Optional<String> scheduleVersion = timetable.getVersion();
-            if (header.hasFeedVersion() && scheduleVersion.isPresent() && !scheduleVersion.get()
-                    .equals(header.getFeedVersion())) {
-                log.warn("The feed refers to version '{}' of the GTFS schedule, but the timetable is version '{}'",
-                        header.getFeedVersion(), scheduleVersion.get());
-            }
 
             int unknown = outcomes.getOrDefault(Outcome.UNKNOWN_TRIP, 0);
             if (unknown > total / 2) {

@@ -22,14 +22,18 @@ public interface Walk extends Leg {
      *
      * @return the expected start, or empty if that ride has no realtime update or there is none
      */
-    Optional<OffsetDateTime> getExpectedDepartureTime();
+    default Optional<OffsetDateTime> getExpectedDepartureTime() {
+        return Optional.empty();
+    }
 
     /**
      * Retrieves when the walk ends as expected: shifted as the ride that times it, see {@link Connection}.
      *
      * @return the expected end, or empty if that ride has no realtime update or there is none
      */
-    Optional<OffsetDateTime> getExpectedArrivalTime();
+    default Optional<OffsetDateTime> getExpectedArrivalTime() {
+        return Optional.empty();
+    }
 
     GeoCoordinate getSourceLocation();
 

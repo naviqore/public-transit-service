@@ -26,12 +26,12 @@ import java.util.OptionalInt;
  * The delay of an update, given or the difference between the time of an event and its scheduled time, is propagated to
  * the stops after it up to the next update: through a skipped stop, but not past an update without data, from which on
  * the stops are expected as scheduled and have no data. A delay of the trip itself applies to the stops before the first
- * update, which otherwise have no data either. The
- * times then may run backward, where a later update expects a smaller delay than the one propagated to the stops before
- * it, or where an early stop is the first one updated: the times of the stops without an update of their own are then
- * moved earlier, as far as needed to keep the times of the trip in order, as a trip cannot leave a stop after it
- * arrives at the next. If the updates themselves run backward, the later times are moved later, and the trip counts as
- * clamped.
+ * update, which otherwise have no data either. The times then may run backward, where a later update expects a smaller
+ * delay than the one propagated to the stops before it, or where an early stop is the first one updated: the times of
+ * the stops without an update of their own are then moved earlier, as far as needed to keep the times of the trip in
+ * order, as a trip cannot leave a stop after it arrives at the next. If the updates themselves run backward, the later
+ * times are moved later, and the trip counts as clamped. A stop without data whose times are moved has them as its
+ * expected times, as the trip is routed at them, so that no answer gives it at its scheduled times.
  */
 final class ExpectedStopTimes {
 
@@ -288,9 +288,12 @@ final class ExpectedStopTimes {
                 invalid = true;
                 return null;
             }
+            StopTime stopTime = stopTimes.get(i);
+            boolean arrivalMoved = arrivals[i] != stopTime.arrival().getTotalSeconds();
+            boolean departureMoved = departures[i] != stopTime.departure().getTotalSeconds();
             stopTimeUpdates.add(
                     new StopTimeUpdate(new ServiceDayTime((int) arrivals[i]), new ServiceDayTime((int) departures[i]),
-                            skipped[i], noData[i]));
+                            skipped[i], noData[i] && !arrivalMoved && !departureMoved));
         }
         return stopTimeUpdates;
     }

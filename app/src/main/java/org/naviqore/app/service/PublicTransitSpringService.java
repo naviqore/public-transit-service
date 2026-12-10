@@ -148,6 +148,12 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
+                                       StopScope stopScope) {
+        return delegate.getStopTimes(stop, from, to, timeType, stopScope);
+    }
+
+    @Override
+    public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
                                        StopScope stopScope, RealtimeMode realtimeMode) {
         return delegate.getStopTimes(stop, from, to, timeType, stopScope, realtimeMode);
     }
