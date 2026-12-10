@@ -32,7 +32,7 @@ class StopTimeProvider {
      * The cache for the stop times. The stop times of a date are mapped to its service id, because multiple dates may
      * have the same service id.
      */
-    private final EvictionCache<String, DayStopTimes> stopTimeCache;
+    private final EvictionCache<StopTimesKey, DayStopTimes> stopTimeCache;
 
     private final RaptorData data;
     private final RaptorTripMaskProvider tripMaskProvider;
@@ -151,19 +151,20 @@ class StopTimeProvider {
      * @return the stop times of the date.
      */
     DayStopTimes getStopTimesForDate(LocalDate date, QueryConfig queryConfig) {
-        String stopTimesKey = getCacheKeyForStopTimes(date, queryConfig);
+        String services = getCacheKeyForStopTimes(date, queryConfig);
         if (realtimeRoutes == null || scheduled == null) {
-            return stopTimeCache.computeIfAbsent(stopTimesKey, () -> createStopTimesForDate(date, queryConfig));
+            return stopTimeCache.computeIfAbsent(new StopTimesKey(services, null),
+                    () -> createStopTimesForDate(date, queryConfig));
         }
 
         // the layer changes trips by date, so a day it changes does not share its stop times with days with the same
         // services; the other days have those of the router, which they share as in the router
         if (realtimeRoutes.changes(date)) {
-            return stopTimeCache.computeIfAbsent(date + "|" + stopTimesKey,
+            return stopTimeCache.computeIfAbsent(new StopTimesKey(services, date),
                     () -> createStopTimesForDate(date, queryConfig));
         }
         StopTimeProvider router = scheduled;
-        return stopTimeCache.computeIfAbsent(stopTimesKey,
+        return stopTimeCache.computeIfAbsent(new StopTimesKey(services, null),
                 () -> withRealtimeRoutes(router.getStopTimesForDate(date, queryConfig)));
     }
 
@@ -416,5 +417,13 @@ class StopTimeProvider {
          * Whether the trip at a position of its RAPTOR route runs.
          */
         boolean test(int tripOffset);
+    }
+
+    /**
+     * The key of the stop times of a date in the cache: the services of the date with the filters of the query config,
+     * which days with the same services share, and the date itself where the realtime layer changes it. The date is a
+     * component of its own, as a service id may hold anything, also a date.
+     */
+    private record StopTimesKey(String services, @Nullable LocalDate changedDate) {
     }
 }

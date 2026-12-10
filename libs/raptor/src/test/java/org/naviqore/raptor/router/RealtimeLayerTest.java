@@ -306,6 +306,38 @@ class RealtimeLayerTest {
         assertThat(trips(fastest(raptor, "A", "C", at(10, 0)))).containsExactly("t1");
     }
 
+    // the router runs t1 and t2 on the reference day, whose services are 'weekday', and on the day after, whose
+    // services have the id of the reference date and 'weekday'; the layer switches t1 off on the reference day
+    private static RaptorAlgorithm switchedOffOnADayWhoseDatePrefixesTheServicesOfTheNext() {
+        RaptorConfig config = RaptorConfig.builder()
+                .daysToScan(1)
+                .maskProvider(new ServicesByDate(Map.of(DAY, "weekday", DAY.plusDays(1), DAY + "|weekday")))
+                .build();
+        RaptorRouterBuilder builder = RaptorRouter.builder(config);
+        Stream.of("A", "B", "C").forEach(builder::addStop);
+        builder.addRoute("R", ZONE_ID, ROUTE_R);
+        addTrip(builder, "R", "t1", ROUTE_R, 600, 610, 620);
+        addTrip(builder, "R", "t2", ROUTE_R, 630, 640, 650);
+        RaptorRouter router = builder.build();
+        return router.withRealtime(router.realtimeLayerBuilder().switchOff("R", "t1", DAY).build());
+    }
+
+    @Test
+    void dayTheLayerChanges_isCachedApartFromADayOfServicesNamedAfterItsDate() {
+        RaptorAlgorithm raptor = switchedOffOnADayWhoseDatePrefixesTheServicesOfTheNext();
+
+        assertThat(trips(fastest(raptor, "A", "C", at(10, 0)))).containsExactly("t2");
+        assertThat(trips(fastest(raptor, "A", "C", at(10, 0).plusDays(1)))).containsExactly("t1");
+    }
+
+    @Test
+    void dayOfServicesNamedAfterTheDateOfADayTheLayerChanges_isCachedApartFromIt() {
+        RaptorAlgorithm raptor = switchedOffOnADayWhoseDatePrefixesTheServicesOfTheNext();
+
+        assertThat(trips(fastest(raptor, "A", "C", at(10, 0).plusDays(1)))).containsExactly("t1");
+        assertThat(trips(fastest(raptor, "A", "C", at(10, 0)))).containsExactly("t2");
+    }
+
     @Test
     void skippedStop_isNeitherBoardedNorLeft() {
         RealtimeLayer.Builder layer = router.realtimeLayerBuilder();
@@ -608,6 +640,40 @@ class RealtimeLayerTest {
                     tripMask[i] = realtimeTrips.contains(trips[i]) ? serviceDayOf(trips[i]).equals(
                             date) : !daysOff.getOrDefault(trips[i], Set.of()).contains(date);
                 }
+                tripMasks.put(routeId, new RouteTripMask(tripMask));
+            });
+            return new DayTripMask(getServiceIdForDate(date), date, tripMasks);
+        }
+    }
+
+    /**
+     * Runs all trips on the dates it has a service id for, and none on other dates.
+     */
+    private static final class ServicesByDate implements RaptorTripMaskProvider {
+
+        private final Map<LocalDate, String> serviceIds;
+        private Map<String, String[]> tripIds = Map.of();
+
+        private ServicesByDate(Map<LocalDate, String> serviceIds) {
+            this.serviceIds = serviceIds;
+        }
+
+        @Override
+        public void setTripIds(Map<String, String[]> routeTripIds) {
+            this.tripIds = routeTripIds;
+        }
+
+        @Override
+        public String getServiceIdForDate(LocalDate date) {
+            return serviceIds.getOrDefault(date, "none");
+        }
+
+        @Override
+        public DayTripMask getDayTripMask(LocalDate date, QueryConfig queryConfig) {
+            Map<String, RouteTripMask> tripMasks = new HashMap<>();
+            tripIds.forEach((routeId, trips) -> {
+                boolean[] tripMask = new boolean[trips.length];
+                Arrays.fill(tripMask, serviceIds.containsKey(date));
                 tripMasks.put(routeId, new RouteTripMask(tripMask));
             });
             return new DayTripMask(getServiceIdForDate(date), date, tripMasks);
