@@ -135,6 +135,12 @@ class RouteBuilder {
      */
     private static boolean keepsOrderOverDays(StopTime[] stopTimes, Collection<StopTime[]> earlierTrips,
                                               int[] dayLengths) {
+        // a trip of a single stop goes nowhere and is never boarded: none of its times counts, so every trip of any
+        // later day would be before it at every stop, and the days below would never end
+        if (stopTimes.length < 2) {
+            return true;
+        }
+
         // later by a day of each length, then by whole days more: the distances of two service days in ascending order
         for (int i = 0; ; i++) {
             int shift = dayLengths[i % dayLengths.length] + i / dayLengths.length * SECONDS_IN_DAY;
