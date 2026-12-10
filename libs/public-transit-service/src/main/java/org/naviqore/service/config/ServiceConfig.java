@@ -86,6 +86,20 @@ public class ServiceConfig {
     @Builder.Default
     CacheEvictionStrategy raptorStopTimeCacheStrategy = DEFAULT_RAPTOR_STOP_TIME_CACHE_STRATEGY;
 
+    /**
+     * A configuration of a service that answers with the schedule alone, as before realtime updates.
+     */
+    public ServiceConfig(TimetableRepository timetableRepository, int transferDurationBetweenStopsMinimum,
+                         int transferDurationAccessEgress, int walkSearchRadius, WalkCalculatorType walkCalculatorType,
+                         double walkSpeed, int walkDurationMinimum, boolean optimizeTravelTime, int raptorDaysToScan,
+                         int raptorSameStopTransferDurationDefault, int raptorStopTimeCacheSize,
+                         CacheEvictionStrategy raptorStopTimeCacheStrategy) {
+        this(timetableRepository, null, transferDurationBetweenStopsMinimum, transferDurationAccessEgress,
+                walkSearchRadius, walkCalculatorType, walkSpeed, walkDurationMinimum, optimizeTravelTime,
+                raptorDaysToScan, raptorSameStopTransferDurationDefault, raptorStopTimeCacheSize,
+                raptorStopTimeCacheStrategy);
+    }
+
     public ServiceConfig(TimetableRepository timetableRepository, @Nullable RealtimeRepository realtimeRepository,
                          int transferDurationBetweenStopsMinimum, int transferDurationAccessEgress,
                          int walkSearchRadius, WalkCalculatorType walkCalculatorType, double walkSpeed,

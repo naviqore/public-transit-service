@@ -20,8 +20,11 @@ public interface PublicTransitService extends ScheduleInformationService, Connec
      * newer leaves the service as it is.
      *
      * @return the service with the realtime update, or this service if the update is not newer.
-     * @throws IllegalStateException if the service is configured without a realtime repository.
+     * @throws IllegalStateException         if the service is configured without a realtime repository.
+     * @throws UnsupportedOperationException by default, for a service without realtime updates.
      */
-    PublicTransitService withRealtime() throws IOException, InterruptedException;
+    default PublicTransitService withRealtime() throws IOException, InterruptedException {
+        throw new UnsupportedOperationException("The service does not support realtime updates.");
+    }
 
 }

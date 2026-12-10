@@ -27,13 +27,17 @@ public interface Trip {
      *
      * @return true if the trip has a realtime update, false if it runs as scheduled
      */
-    boolean isRealtime();
+    default boolean isRealtime() {
+        return false;
+    }
 
     /**
      * Checks if the trip is canceled on its service day by its realtime update.
      *
      * @return true if the trip does not run, false otherwise
      */
-    boolean isCanceled();
+    default boolean isCanceled() {
+        return false;
+    }
 
 }

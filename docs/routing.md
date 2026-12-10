@@ -148,21 +148,22 @@ A trip transfer is a rule for particular routes or trips: from the trips of a ro
 the trips of a route, or a trip, departing from the same stop or another one. It allows the transfer in a time of its
 own, refuses it, or lets the rider stay on board while the vehicle continues as the departing trip. Of the rules for a
 pair of trips, the most specific applies, as GTFS ranks them: the one naming both trips, a trip and the other route, a
-trip, both routes, a route; where none applies, the transfers of the stops do. At one stop, the time of a rule is a
-same stop transfer time, at least the minimum transfer duration of the query; between two stops it is a walk, no
-longer than the longest walk of the query, to which that duration is added. Staying on board takes no time and no
-minimum, but is a ride of its own, so a transfer. It needs no pickup or drop-off where the vehicle continues, as the
-rider neither alights nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there
-to change or walk from, and the departing trip is boarded there only by staying on board. Where the departing trip
-leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
-the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
-the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
-of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The router
-tells that a trip leaves earlier in the day by its leaving less than 24 hours after the vehicle arrives, which differs
-only in the night of a change of time, for a trip leaving 23 to 25 hours after the arrival: GTFS has a linked trip leave
-close to the arrival. The vehicle continues from the last call of the arriving trip at the stop as the departing trip
-from its first call there, as trips are linked from the last stop of one to the first stop of the next; at the other
-calls of a route that calls at the stop twice, the next most specific rule applies too.
+trip, both routes, a route; where none applies, the transfers of the stops do. At one stop, the time of a rule is a same
+stop transfer time, at least the minimum transfer duration of the query; between two stops it is a walk, no longer than
+the longest walk of the query, to which that duration is added. Staying on board takes no time and no minimum, but is a
+ride of its own, so a transfer. It needs no pickup or drop-off where the vehicle continues, as the rider neither alights
+nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there to change or walk from,
+and the departing trip is boarded there only by staying on board. Where the departing trip leaves from another stop than
+the arriving one ends at, staying on board is no walk either: the connection goes on with the ride of the departing trip
+from its stop. A vehicle continues as the trip of the same service day, or as that of the next service day if it leaves
+earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip of another day is another vehicle,
+however soon it leaves, so the next most specific rule applies to it. The router tells that a trip leaves earlier in the
+day by its leaving less than 12 hours after the vehicle arrives: GTFS has a linked trip leave close to the arrival, and
+a trip of the next day leaving about a day later is another vehicle, also when a realtime update has the vehicle arrive
+later than that trip leaves, as when the trip of its own day is canceled. The vehicle continues from the last call of
+the arriving trip at the stop as the departing trip from its first call there, as trips are linked from the last stop of
+one to the first stop of the next; at the other calls of a route that calls at the stop twice, the next most specific
+rule applies too.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
@@ -377,13 +378,19 @@ feed. An update holds the whole realtime state, not the changes since the one be
   `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java.
 - **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
   format, as a full dataset. An update names its stop time by its `stop_sequence`, which tells the visits of a trip to
-  the same stop apart, or else by its `stop_id`. A delay is propagated to the following stops up to the next update,
-  through a skipped stop but not past one without data; the stops from there on, and those before the first update
-  unless the trip has a delay of its own, have no data: the trip is routed there as scheduled, without expected times.
-  The times without an update of their own are moved earlier where needed to keep them in order. Trips the feed adds,
-  duplicates or replaces are not read; the reader logs how many updates it left out for which reason. The feed has to
-  refer to the version of the static feed the service is built from, since it names its trips by their ids; the reader
-  warns if the header of the feed names another `feed_version` than the schedule.
+  the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, and an update of a
+  higher one is matched by its `stop_id`, if it names one. A delay is propagated to the following stops up to the next
+  update, through a skipped stop but not past one without data; the stops from there on, and those before the first
+  update unless the trip has a delay of its own, have no data: the trip is routed there as scheduled, without expected
+  times. The times without an update of their own are moved earlier where needed to keep them in order, and the times of
+  updates that run backward later; a stop without data whose times are moved has them as expected times, as the trip is
+  routed at them, so that its stop times, its connections and the stop times of its stops agree. An update of another
+  stop of the same station, such as another platform, or with an `assigned_stop_id`, updates the times at the scheduled
+  stop: the trip is routed and shown at its scheduled stops. Trips the feed adds, duplicates or replaces are not read;
+  the reader logs how many updates it left out for which reason. The feed has to refer to the version of the static feed
+  the service is built from, since it names its trips by their ids: a feed whose header names another `feed_version`
+  than the schedule is refused, so that the service keeps the update before, and a feed or schedule without a version is
+  read.
 - **Cost.** An update builds the router again, as the realtime trips change its routes and trip transfers: the routes
   of the timetable and the walks between stops are kept, the rest takes about as long as building the router from the
   timetable. Until the new service replaces the old one, both are held in memory. So only an update with new

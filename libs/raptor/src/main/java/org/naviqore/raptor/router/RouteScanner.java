@@ -192,9 +192,10 @@ class RouteScanner {
      * Whether the vehicle of a known trip continues as another trip that a trip transfer links it to, as GTFS links
      * trips: as the trip of the same service day, or as that of the next service day if it leaves earlier in the day
      * than the vehicle arrives. The trip of another day is another vehicle, however soon it leaves, so the next rule
-     * applies to it, see {@link #rule}. Leaving earlier in the day is told by leaving less than 24 hours after the
-     * vehicle arrives, which differs only in the night of a change of time, for a trip leaving 23 to 25 hours after the
-     * arrival: GTFS has a linked trip leave close to the arrival.
+     * applies to it, see {@link #rule}. Leaving earlier in the day is told by leaving less than 12 hours after the
+     * vehicle arrives: GTFS has a linked trip leave close to the arrival, and a trip of the next day leaving about a
+     * day later is another vehicle, also when a realtime update has the vehicle arrive later than that trip leaves, as
+     * when the trip of its own day is canceled.
      *
      * @param time      the time the known trip reaches (routing backward: leaves) its stop.
      * @param tripTime  the time the other trip leaves (routing backward: reaches) its stop.
@@ -202,7 +203,7 @@ class RouteScanner {
      *                  of the search.
      */
     private static boolean isSameVehicle(int time, int tripTime, int daysApart) {
-        return daysApart == 0 || (daysApart == 1 && Math.abs(tripTime - time) < SECONDS_IN_DAY);
+        return daysApart == 0 || (daysApart == 1 && Math.abs(tripTime - time) < SECONDS_IN_DAY / 2);
     }
 
     /**

@@ -227,7 +227,7 @@ class FakePublicTransitService implements PublicTransitService {
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                       StopScope stopScope, RealtimeMode realtimeMode) {
+                                       StopScope stopScope) {
         return List.of();
     }
 

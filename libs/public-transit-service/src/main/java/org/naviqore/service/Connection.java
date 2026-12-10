@@ -37,13 +37,17 @@ public interface Connection {
      *
      * @return the expected time, or empty if its first ride has no realtime update or it has no ride
      */
-    Optional<OffsetDateTime> getExpectedDepartureTime();
+    default Optional<OffsetDateTime> getExpectedDepartureTime() {
+        return Optional.empty();
+    }
 
     /**
      * The time the connection reaches its destination as expected: shifted as its last ride arrives.
      *
      * @return the expected time, or empty if its last ride has no realtime update or it has no ride
      */
-    Optional<OffsetDateTime> getExpectedArrivalTime();
+    default Optional<OffsetDateTime> getExpectedArrivalTime() {
+        return Optional.empty();
+    }
 
 }
