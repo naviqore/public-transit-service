@@ -13,6 +13,7 @@ import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.timetable.realtime.RealtimeUpdate;
 import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.realtime.TripUpdate;
+import org.naviqore.timetable.type.PickupDropOffType;
 import org.naviqore.timetable.type.ServiceDayTime;
 import org.naviqore.timetable.type.TransferType;
 import org.naviqore.utils.spatial.GeoCoordinate;
@@ -87,6 +88,12 @@ class RealtimeTest {
         builder.addStop("C", "C", 47.2, 8.0);
         builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
         return builder;
+    }
+
+    private static void addStopTime(GtfsScheduleBuilder builder, String tripId, String stopId, String time,
+                                    PickupDropOffType pickupType, PickupDropOffType dropOffType) {
+        ServiceDayTime serviceDayTime = ServiceDayTime.parse(time);
+        builder.addStopTime(tripId, stopId, serviceDayTime, serviceDayTime, pickupType, dropOffType);
     }
 
     @BeforeEach
@@ -272,6 +279,42 @@ class RealtimeTest {
         assertThat(ride.getDeparture().isSkipped()).isFalse();
         assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(10, 10));
         assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 10));
+    }
+
+    /**
+     * A bus is at X twice, first letting no one board, and late so that it leaves X at 08:10 both times. It lets no one
+     * alight at its last stop H, where it continues as the onward trip: a rider from X to Z boards at its second call.
+     */
+    @Test
+    void rideStayingOnBoardAtItsEnd_startsAtACallThatServesItsStart() throws Exception {
+        GtfsScheduleBuilder builder = scheduleBuilder();
+        builder.addStop("X", "X", 47.05, 8.0);
+        builder.addStop("H", "H", 47.15, 8.0);
+        builder.addTrip("bus", "route", "daily", "H");
+        addStopTime(builder, "bus", "A", "08:00:00", PickupDropOffType.REGULAR, PickupDropOffType.REGULAR);
+        addStopTime(builder, "bus", "X", "08:05:00", PickupDropOffType.NOT_AVAILABLE, PickupDropOffType.REGULAR);
+        addStopTime(builder, "bus", "B", "08:08:00", PickupDropOffType.REGULAR, PickupDropOffType.REGULAR);
+        addStopTime(builder, "bus", "X", "08:10:00", PickupDropOffType.REGULAR, PickupDropOffType.REGULAR);
+        addStopTime(builder, "bus", "H", "08:15:00", PickupDropOffType.REGULAR, PickupDropOffType.NOT_AVAILABLE);
+        addTrip(builder, "onward", "H", "08:20:00", "C", "08:30:00");
+        builder.addTransfer("H", "H", null, null, "bus", "onward", TransferType.IN_SEAT, null);
+        setUp(builder);
+        ServiceDayTime eight = ServiceDayTime.parse("08:00:00");
+        ServiceDayTime tenPast = ServiceDayTime.parse("08:10:00");
+        ServiceDayTime quarterPast = ServiceDayTime.parse("08:15:00");
+        tripUpdates.add(new TripUpdate("bus", DAY, false,
+                List.of(new StopTimeUpdate(eight, eight, false), new StopTimeUpdate(tenPast, tenPast, false),
+                        new StopTimeUpdate(tenPast, tenPast, false), new StopTimeUpdate(tenPast, tenPast, false),
+                        new StopTimeUpdate(quarterPast, quarterPast, false))));
+        service = service.withRealtime();
+
+        Connection connection = connection("X", "C", at(8, 10));
+        PublicTransitLeg ride = (PublicTransitLeg) connection.getLegs().getFirst();
+
+        assertThat(ride.getTrip().getId()).isEqualTo("bus");
+        assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(8, 10));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(8, 10));
+        assertThat(connection.getArrivalTime()).isEqualTo(at(8, 30));
     }
 
     @Test

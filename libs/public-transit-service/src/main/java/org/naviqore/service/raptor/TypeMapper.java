@@ -388,11 +388,12 @@ public final class TypeMapper {
             update = realtimeTrip.update();
         }
         // a trip calling at a stop twice may be there at the same time twice, as a realtime update may have it at a
-        // stop it skips; the ride then is between calls that serve its stops, else calls the trip does not skip, as
-        // staying on board a trip that picks up no one at its first stop rides from there, else any calls
-        for (Calls calls : Calls.values()) {
+        // stop it skips; the ride then is between calls that serve its stops, else it ends or starts at a call the trip
+        // does not skip, as staying on board into the next trip of the vehicle rides on from a call that lets no one
+        // alight, and staying on board from the trip before rides on from one that picks up no one; else any calls
+        for (RideCalls calls : RideCalls.IN_ORDER) {
             PublicTransitLeg ride = createPublicTransitLeg(leg, realtimeTrips, distance, trips, timetableTrip, update,
-                    calls);
+                    calls.boarding(), calls.alighting());
             if (ride != null) {
                 return ride;
             }
@@ -404,24 +405,25 @@ public final class TypeMapper {
     }
 
     /**
-     * Creates the ride of a leg between calls of its trip of a kind, or null if the trip has no such calls at the times
-     * of the leg: the departure is a call at the from stop that departs at the departure time of the leg on some
-     * service day, the arrival the first later call at the to stop that arrives the duration of the leg later. Times
-     * are compared as instants, since on the day of a DST change the time of a stop time is not the time on the clock.
-     * A realtime trip runs on its service day at the times of its update.
+     * Creates the ride of a leg from a call of its trip of a kind to a call of a kind, or null if the trip has no such
+     * calls at the times of the leg: the departure is a call at the from stop that departs at the departure time of the
+     * leg on some service day, the arrival the first later call at the to stop that arrives the duration of the leg
+     * later. Times are compared as instants, since on the day of a DST change the time of a stop time is not the time
+     * on the clock. A realtime trip runs on its service day at the times of its update.
      */
     private static @Nullable PublicTransitLeg createPublicTransitLeg(org.naviqore.raptor.Leg leg,
                                                                      RealtimeTrips realtimeTrips, int distance,
                                                                      Trips trips,
                                                                      org.naviqore.timetable.model.Trip timetableTrip,
-                                                                     @Nullable TripUpdate update, Calls calls) {
+                                                                     @Nullable TripUpdate update, Calls boarding,
+                                                                     Calls alighting) {
         List<? extends org.naviqore.timetable.model.StopTime> stopTimes = timetableTrip.getStopTimes();
         ZoneId zoneId = timetableTrip.getRoute().getAgency().timezone();
         Instant departureTime = leg.getDepartureTime().toInstant();
         int duration = (int) Duration.between(leg.getDepartureTime(), leg.getArrivalTime()).toSeconds();
 
         for (int departureIdx = 0; departureIdx < stopTimes.size(); departureIdx++) {
-            if (!stopTimes.get(departureIdx).stop().getId().equals(leg.getFromStopId()) || !calls.boards(stopTimes,
+            if (!stopTimes.get(departureIdx).stop().getId().equals(leg.getFromStopId()) || !boarding.boards(stopTimes,
                     update, departureIdx)) {
                 continue;
             }
@@ -436,8 +438,8 @@ public final class TypeMapper {
                 boolean atToStop = stopTimes.get(arrivalIdx).stop().getId().equals(leg.getToStopId());
                 // both times count the seconds from the start of the service day, so they differ by the duration
                 ServiceDayTime arrival = getArrival(stopTimes, update, arrivalIdx);
-                if (atToStop && arrival.getTotalSeconds() - departure.getTotalSeconds() == duration && calls.alights(
-                        stopTimes, update, arrivalIdx)) {
+                boolean afterDuration = arrival.getTotalSeconds() - departure.getTotalSeconds() == duration;
+                if (atToStop && afterDuration && alighting.alights(stopTimes, update, arrivalIdx)) {
                     // a trip of the timetable may have an update that expects it as scheduled
                     Trip trip = trips.get(timetableTrip, serviceDay,
                             realtimeTrips.getTripUpdate(timetableTrip.getId(), serviceDay).orElse(null));
@@ -476,7 +478,7 @@ public final class TypeMapper {
     }
 
     /**
-     * The calls of a trip a ride may start and end at, from the calls that serve the stop to any call.
+     * The calls of a trip a ride may start or end at, from the calls that serve the stop to any call.
      */
     private enum Calls {
 
@@ -505,6 +507,17 @@ public final class TypeMapper {
                 case ANY -> true;
             };
         }
+    }
+
+    /**
+     * The calls a ride may start at and those it may end at, in the order they are tried in.
+     */
+    private record RideCalls(Calls boarding, Calls alighting) {
+
+        private static final List<RideCalls> IN_ORDER = List.of(new RideCalls(Calls.SERVED, Calls.SERVED),
+                new RideCalls(Calls.SERVED, Calls.NOT_SKIPPED), new RideCalls(Calls.NOT_SKIPPED, Calls.SERVED),
+                new RideCalls(Calls.NOT_SKIPPED, Calls.NOT_SKIPPED), new RideCalls(Calls.ANY, Calls.ANY));
+
     }
 
     /**
