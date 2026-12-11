@@ -339,9 +339,11 @@ The service answers with its schedule alone, or with a realtime update of it. `P
 builds the service anew with the current update, which the realtime repository of `ServiceConfig` reads, such as a GTFS
 Realtime feed; the service itself does not change, so it answers until the new one replaces it. The application builds
 the service with the current update when it starts and after each update of the static feed, and updates it by
-`naviqore.gtfs.realtime.update-cron`. If the feed cannot be read, or is older than the newest feed read before, such as
-from a cache, the application reads that one again, for the schedule of the service: the service answers as before, also
-after an update of the static feed. Only if that feed names another `feed_version` than a new schedule, or there is none
+`naviqore.gtfs.realtime.update-cron`; the realtime updates go on while an update of the static feed builds the service.
+It downloads the feed within 30 s, so at the start, a feed that does not answer delays the first answer by up to 30 s.
+If the feed cannot be read, or is older than the newest feed read before, such as from a cache, the application reads
+that one again, for the schedule of the service: the service answers as before, also after an update of the static
+feed. Only if that feed names another `feed_version` than a new schedule, or there is none
 yet at the start, does the service answer as scheduled until an update succeeds. An update holds the whole realtime
 state, not the changes since the one before. It does not expire: the service answers with it until a newer one replaces
 it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /schedule`.

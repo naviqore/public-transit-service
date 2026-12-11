@@ -5,14 +5,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.naviqore.app.config.NaviqoreProperties;
 import org.naviqore.gtfs.schedule.GtfsScheduleDataset;
+import org.naviqore.service.config.ServiceConfig;
+import org.naviqore.service.repo.TimetableRepository;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,8 +35,8 @@ class PublicTransitSpringServiceIT {
         }
     }
 
-    private static PublicTransitSpringService service(Path tempDir,
-                                                      GtfsRealtime.FeedHeader.Builder header) throws IOException {
+    private static NaviqoreProperties properties(Path tempDir,
+                                                 GtfsRealtime.FeedHeader.Builder header) throws IOException {
         write(tempDir, GtfsRealtime.FeedMessage.newBuilder().setHeader(header));
         Path feed = tempDir.resolve("feed.pb");
         NaviqoreProperties properties = new NaviqoreProperties();
@@ -37,7 +44,33 @@ class PublicTransitSpringServiceIT {
                 .getStaticFeed()
                 .setUri(GtfsScheduleDataset.SAMPLE_FEED_1.getZip(tempDir).getAbsolutePath());
         properties.getGtfs().getRealtime().setUri(feed.toString());
+        return properties;
+    }
+
+    private static PublicTransitSpringService service(Path tempDir,
+                                                      GtfsRealtime.FeedHeader.Builder header) throws IOException {
+        NaviqoreProperties properties = properties(tempDir, header);
         return new PublicTransitSpringService(new ServiceConfigParser(properties), properties);
+    }
+
+    /**
+     * Creates the service with a static feed read by a repository wrapping that of the properties.
+     */
+    private static PublicTransitSpringService service(Path tempDir, GtfsRealtime.FeedHeader.Builder header,
+                                                      UnaryOperator<TimetableRepository> wrap) throws IOException {
+        NaviqoreProperties properties = properties(tempDir, header);
+        ServiceConfig parsed = new ServiceConfigParser(properties).getServiceConfig();
+        ServiceConfig config = ServiceConfig.builder()
+                .timetableRepository(wrap.apply(parsed.getTimetableRepository()))
+                .realtimeRepository(parsed.getRealtimeRepository())
+                .build();
+        ServiceConfigParser parser = new ServiceConfigParser(properties) {
+            @Override
+            public ServiceConfig getServiceConfig() {
+                return config;
+            }
+        };
+        return new PublicTransitSpringService(parser, properties);
     }
 
     private static GtfsRealtime.FeedHeader.Builder header() {
@@ -100,5 +133,41 @@ class PublicTransitSpringServiceIT {
         service.updateStaticScheduleTask();
         assertEquals(Optional.of(CREATED_AT.plusSeconds(30)), service.getRealtimeUpdatedAt());
         assertFalse(service.getTripById("AB1", DAY).isCanceled());
+    }
+
+    /**
+     * A realtime update goes on while an update of the static feed reads the feed, which here waits until the realtime
+     * update is done.
+     */
+    @Test
+    void realtimeUpdate_goesOnWhileTheStaticFeedIsRead(@TempDir Path tempDir) throws Exception {
+        AtomicBoolean hold = new AtomicBoolean();
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        PublicTransitSpringService service = service(tempDir,
+                header().setTimestamp(CREATED_AT.minusSeconds(60).getEpochSecond()), repository -> () -> {
+                    if (hold.get()) {
+                        reading.countDown();
+                        release.await();
+                    }
+                    return repository.get();
+                });
+        Instant loadedAt = service.getScheduleLoadedAt();
+
+        hold.set(true);
+        Thread staticUpdate = Thread.ofPlatform().start(service::updateStaticScheduleTask);
+        try {
+            assertTrue(reading.await(10, TimeUnit.SECONDS));
+            write(tempDir, GtfsRealtime.FeedMessage.newBuilder()
+                    .setHeader(header().setTimestamp(CREATED_AT.getEpochSecond())));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), service::updateRealtimeTask);
+            assertEquals(Optional.of(CREATED_AT), service.getRealtimeUpdatedAt());
+        } finally {
+            release.countDown();
+            staticUpdate.join();
+        }
+
+        assertTrue(service.getScheduleLoadedAt().isAfter(loadedAt));
+        assertEquals(Optional.of(CREATED_AT), service.getRealtimeUpdatedAt());
     }
 }

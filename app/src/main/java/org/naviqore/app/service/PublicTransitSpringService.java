@@ -42,8 +42,8 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     /**
      * Schedules the updates of the static GTFS feed, and of the realtime feed if there is one, by the cron expressions
-     * of the bound properties, which also hold their defaults. The updates run one at a time, also with a scheduler of
-     * several threads, so that an update never replaces the delegate another update builds on.
+     * of the bound properties, which also hold their defaults. The scheduler has a thread for each (see
+     * spring.task.scheduling.pool.size), so that an update of the static feed does not hold up the realtime updates.
      */
     @Override
     public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
@@ -53,11 +53,20 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
         }
     }
 
-    public synchronized void updateStaticScheduleTask() {
+    /**
+     * Updates the service with the static feed. The new service is built outside the lock, as that takes long, such as
+     * to download the feed, so that the realtime updates of the service before go on meanwhile; only its realtime
+     * update and the replacement run one at a time with the realtime updates, so that no update replaces the service
+     * another one builds on.
+     */
+    public void updateStaticScheduleTask() {
         log.info("Updating public transit service with static GTFS");
         try {
-            // no need to synchronize; the service operates on the old delegate until its reference is set to the new one
-            delegate = createDelegate();
+            PublicTransitService service = createService();
+            // the queries go on with the service before until it is replaced
+            synchronized (this) {
+                delegate = applyRealtime(service);
+            }
             log.info("Successfully updated public transit service with static GTFS");
         } catch (Exception e) {
             log.error("Failed to update public transit service", e);
@@ -88,19 +97,24 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
      * answers as scheduled until the next realtime update succeeds.
      */
     private PublicTransitService createDelegate() {
-        PublicTransitService service;
+        return applyRealtime(createService());
+    }
+
+    private PublicTransitService createService() {
         try {
-            service = new PublicTransitServiceFactory(config).create();
-            if (config.getRealtimeRepository() == null) {
-                return service;
-            }
+            return new PublicTransitServiceFactory(config).create();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to create public transit service", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while creating public transit service", e);
         }
+    }
 
+    private PublicTransitService applyRealtime(PublicTransitService service) {
+        if (config.getRealtimeRepository() == null) {
+            return service;
+        }
         try {
             return service.withRealtime();
         } catch (InterruptedException e) {
