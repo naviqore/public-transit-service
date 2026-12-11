@@ -33,12 +33,12 @@ public class Connection {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime arrivalTime;
 
-    @Schema(description = "When the connection leaves its origin as expected, shifted as its first ride is expected to depart, as an ISO-8601 date-time with offset; absent if that ride has no realtime data or realtimeMode is OFF.")
+    @Schema(description = "When the connection leaves its origin as expected, shifted as its first ride is expected to depart, as an ISO-8601 date-time with offset; absent if that ride has no expected departure time, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedDepartureTime;
 
-    @Schema(description = "When the connection reaches its destination as expected, shifted as its last ride is expected to arrive, as an ISO-8601 date-time with offset; absent if that ride has no realtime data or realtimeMode is OFF.")
+    @Schema(description = "When the connection reaches its destination as expected, shifted as its last ride is expected to arrive, as an ISO-8601 date-time with offset; absent if that ride has no expected arrival time, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedArrivalTime;

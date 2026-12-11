@@ -144,7 +144,8 @@ public class DtoMapper {
 
     /**
      * Prepares the connecting leg for a departure connection (i.e. builds a leg from the second last to the last stop
-     * in the connection).
+     * in the connection). The second last stop is the last one before that the trip does not skip, as it is not there
+     * at the stops it skips.
      */
     private static Leg prepareDepartureConnectingLeg(org.naviqore.service.Connection serviceConnection) {
         Leg legDto = DtoMapper.map(serviceConnection.getLegs().getLast());
@@ -157,8 +158,12 @@ public class DtoMapper {
         int stopTimeIndex = findStopTimeIndexInTrip(legDto.getTrip(), legDto.getToStop(), legDto.getArrivalTime(),
                 org.naviqore.service.TimeType.ARRIVAL);
 
-        assert legDto.getTrip().getStopTimes() != null;
-        StopTime sourceStopTime = legDto.getTrip().getStopTimes().get(stopTimeIndex - 1);
+        List<StopTime> stopTimes = Objects.requireNonNull(legDto.getTrip().getStopTimes());
+        int sourceIndex = stopTimeIndex - 1;
+        while (sourceIndex > 0 && stopTimes.get(sourceIndex).isSkipped()) {
+            sourceIndex--;
+        }
+        StopTime sourceStopTime = stopTimes.get(sourceIndex);
 
         return new Leg(legDto.getType(), sourceStopTime.getStop().getCoordinates(), legDto.getTo(),
                 sourceStopTime.getStop(), legDto.getToStop(), sourceStopTime.getDepartureTime(),
@@ -168,7 +173,7 @@ public class DtoMapper {
 
     /**
      * Prepares the connecting leg for an arrival connection (i.e. builds a leg from the first to the second stop in the
-     * connection).
+     * connection). The second stop is the first one after that the trip does not skip.
      */
     private static Leg prepareArrivalConnectingLeg(org.naviqore.service.Connection serviceConnection) {
         Leg legDto = DtoMapper.map(serviceConnection.getLegs().getFirst());
@@ -181,8 +186,12 @@ public class DtoMapper {
         int stopTimeIndex = findStopTimeIndexInTrip(legDto.getTrip(), legDto.getFromStop(), legDto.getDepartureTime(),
                 org.naviqore.service.TimeType.DEPARTURE);
 
-        assert legDto.getTrip().getStopTimes() != null;
-        StopTime targetStopTime = legDto.getTrip().getStopTimes().get(stopTimeIndex + 1);
+        List<StopTime> stopTimes = Objects.requireNonNull(legDto.getTrip().getStopTimes());
+        int targetIndex = stopTimeIndex + 1;
+        while (targetIndex < stopTimes.size() - 1 && stopTimes.get(targetIndex).isSkipped()) {
+            targetIndex++;
+        }
+        StopTime targetStopTime = stopTimes.get(targetIndex);
 
         return new Leg(legDto.getType(), legDto.getFrom(), targetStopTime.getStop().getCoordinates(),
                 legDto.getFromStop(), targetStopTime.getStop(), legDto.getDepartureTime(),

@@ -16,7 +16,7 @@ import java.time.OffsetDateTime;
 @Schema(description = "The times a trip calls at a stop: as scheduled, and as expected if the trip has realtime data (see realtime of the trip).")
 public class StopTime {
 
-    @Schema(description = "The stop.")
+    @Schema(description = "The stop as scheduled, also where the realtime data has the trip call at another stop of its station, such as another platform.")
     private final Stop stop;
 
     @Schema(description = "When the trip arrives at the stop as scheduled, as an ISO-8601 date-time with offset.")
@@ -27,12 +27,12 @@ public class StopTime {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime departureTime;
 
-    @Schema(description = "When the trip arrives at the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop, or realtimeMode is OFF.")
+    @Schema(description = "When the trip arrives at the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop and does not move its times later to keep them in order, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedArrivalTime;
 
-    @Schema(description = "When the trip departs from the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop, or realtimeMode is OFF.")
+    @Schema(description = "When the trip departs from the stop as expected by its realtime data, as an ISO-8601 date-time with offset; absent if the trip has none, is canceled, its realtime data has nothing on the stop and does not move its times later to keep them in order, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedDepartureTime;

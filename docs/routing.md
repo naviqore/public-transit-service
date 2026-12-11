@@ -337,9 +337,12 @@ It is switched by `ServiceConfig.optimizeTravelTime`, `naviqore.service.optimize
 
 The service answers with its schedule alone, or with a realtime update of it. `PublicTransitService.withRealtime()`
 builds the service anew with the current update, which the realtime repository of `ServiceConfig` reads, such as a GTFS
-Realtime feed; the service itself does not change, so it answers until the new one replaces it. The application does so
-by `naviqore.gtfs.realtime.update-cron`, and after an update of the static feed with the next update of the realtime
-feed. An update holds the whole realtime state, not the changes since the one before.
+Realtime feed; the service itself does not change, so it answers until the new one replaces it. The application builds
+the service with the current update when it starts and after each update of the static feed, and updates it by
+`naviqore.gtfs.realtime.update-cron`; if the feed cannot be read, the service answers as before, at the start as
+scheduled, until an update succeeds. An update holds the whole realtime state, not the changes since the one before. It
+does not expire: the service answers with it until a newer one replaces it, however old it gets, so a monitor should
+check `realtimeUpdatedAt` of `GET /schedule`.
 
 - **Trips of an update.** An update names trips of the timetable on a service day: canceled, deleted, or expected at
   each of their stops at a time, or skipping a stop. A deleted trip is canceled and not shown, such as one replaced by
@@ -375,26 +378,32 @@ feed. An update holds the whole realtime state, not the changes since the one be
 - **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
   format, as a full dataset. An update names its stop time by its `stop_sequence`, which tells the visits of a trip to
   the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, and an update of a
-  higher one is matched by its `stop_id`, if it names one. A delay is propagated to the following stops up to the next
-  update, through a skipped stop but not past one without data; the stops from there on, and those before the first
-  update unless the trip has a delay of its own, have no data: the trip is routed there as scheduled, without expected
-  times. The times without an update of their own are moved earlier where needed to keep them in order, and the times of
-  updates that run backward later; a stop without data whose times are moved has them as expected times, as the trip is
-  routed at them, so that its stop times, its connections and the stop times of its stops agree. An update of another
-  stop of the same station, such as another platform, or with an `assigned_stop_id`, updates the times at the scheduled
-  stop: the trip is routed and shown at its scheduled stops. Trips the feed adds, duplicates or replaces are not read;
-  the reader logs how many updates it left out for which reason. The feed has to refer to the version of the static feed
-  the service is built from, since it names its trips by their ids: a feed whose header names another `feed_version`
-  than the schedule is refused, so that the service keeps the update before, and a feed or schedule without a version is
-  read.
+  higher one is matched by its `stop_id`, if it names one, though not to a stop time whose stop sequence the schedule
+  keeps as another. A delay is propagated to the following stops up to the next update, through a skipped stop but not
+  past one without data; the stops from there on, and those before the first update unless the trip has a delay of its
+  own, have no data: the trip is routed there as scheduled, without expected times. The times without an update of their
+  own are moved earlier where needed to keep them in order, the times of updates that run backward later, and a time
+  before the start of the service day, such as that of a trip expected early that leaves just after it, to the start; a
+  stop without data whose times are moved has them as expected times, as the trip is routed at them, so that its stop
+  times, its connections and the stop times of its stops agree. An update of another stop of the same station, such as
+  another platform, or with an `assigned_stop_id`, updates the times at the scheduled stop: the trip is routed and shown
+  at its scheduled stops. Trips the feed adds, duplicates or replaces are not read; the reader logs how many updates it
+  left out for which reason. The feed has to refer to the version of the static feed the service is built from, since it
+  names its trips by their ids: a feed whose header names another `feed_version` than the schedule is refused, so that
+  the service keeps the update before, and a feed or schedule without a version is read. A feed without the `timestamp`
+  of its header is refused too, as the service tells by it whether an update is newer and how old it is. A trip update
+  without `start_date` is of the service day on which the trip runs closest to the time of the feed, as GTFS Realtime
+  suggests; a feed with updates of trips more than 12 hours ahead should give their `start_date`.
 - **Cost.** An update does not build the router again, which takes seconds on a large feed, but a realtime layer over it
   (`RealtimeLayer` of `naviqore-raptor`): the layer holds the realtime trips in realtime routes beside the routes of
   their scheduled trips, numbered and ordered among the routes of the router as a router built with them would, so that
   a query routes as with such a router; it has the trip transfers of the realtime trips and the stop times of the days
   it changes, which it caches, and shares the rest with the router, which all services of a timetable share. On the
-  Swiss feed, a layer of about 14 000 realtime trips is built in about 0.5 s and takes about 75 MB. Only an update with
-  new information builds a layer: one that is not newer than the update of the service leaves the service as it is, and
-  one that changes the trips as the one before, differing only in the trips it expects as scheduled, keeps the layer.
+  Swiss feed, a layer of about 14 000 realtime trips is built in about 0.5 s and takes about 75 MB; with reading the
+  feed and the stop times of the days the queries take, an update takes about 0.8 s, the first one about 2 s, and the
+  service about 185 MB more heap than without realtime data. Only an update with new information builds a layer: one
+  that is not newer than the update of the service leaves the service as it is, and one that changes the trips as the
+  one before, differing only in the trips it expects as scheduled, keeps the layer.
 
 ## Options
 

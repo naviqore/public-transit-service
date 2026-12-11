@@ -80,14 +80,33 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
         }
     }
 
+    /**
+     * Creates the service with the current realtime update, if there is a realtime feed, so that it answers with the
+     * update from the start, and after an update of the static feed with no gap until the next realtime update. If the
+     * realtime feed cannot be read, the service answers as scheduled until the next realtime update succeeds.
+     */
     private PublicTransitService createDelegate() {
+        PublicTransitService service;
         try {
-            return new PublicTransitServiceFactory(config).create();
+            service = new PublicTransitServiceFactory(config).create();
+            if (config.getRealtimeRepository() == null) {
+                return service;
+            }
         } catch (IOException e) {
             throw new IllegalStateException("Failed to create public transit service", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while creating public transit service", e);
+        }
+
+        try {
+            return service.withRealtime();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while creating public transit service", e);
+        } catch (Exception e) {
+            log.error("Failed to update the new public transit service with GTFS Realtime", e);
+            return service;
         }
     }
 

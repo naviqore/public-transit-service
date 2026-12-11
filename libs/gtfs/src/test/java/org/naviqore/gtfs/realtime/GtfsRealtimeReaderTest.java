@@ -147,6 +147,7 @@ class GtfsRealtimeReaderTest {
                 "10:21:00", "D", "10:30:00", "10:30:00");
         addTrip(builder, "platform", "daily", "A", "10:00:00", "10:00:00", "S1", "10:10:00", "10:10:00");
         addTrip(builder, "night", "daily", "A", "24:47:00", "24:47:00", "B", "24:57:00", "24:57:00");
+        addTrip(builder, "early", "daily", "A", "00:01:00", "00:01:00", "B", "00:11:00", "00:11:00");
         addTrip(builder, "sunday", "sunday", "A", "10:00:00", "10:00:00", "B", "10:10:00", "10:10:00");
         // calls at A twice, with stop sequences that are not the positions of its stop times
         builder.addTrip("loop", "route", "daily", "A");
@@ -154,6 +155,15 @@ class GtfsRealtimeReaderTest {
         for (int i = 0; i < loop.size(); i += 2) {
             ServiceDayTime time = ServiceDayTime.parse(loop.get(i + 1));
             builder.addStopTime("loop", loop.get(i), (i / 2 + 1) * 10, time, time, PickupDropOffType.REGULAR,
+                    PickupDropOffType.REGULAR);
+        }
+        // calls at A twice, with a stop sequence too high to keep at its second call
+        builder.addTrip("high", "route", "daily", "A");
+        List<String> high = List.of("A", "10:00:00", "B", "10:10:00", "A", "10:20:00", "C", "10:30:00");
+        for (int i = 0; i < high.size(); i += 2) {
+            ServiceDayTime time = ServiceDayTime.parse(high.get(i + 1));
+            int stopSequence = i < 4 ? i / 2 + 1 : 70_000 + i / 2;
+            builder.addStopTime("high", high.get(i), stopSequence, time, time, PickupDropOffType.REGULAR,
                     PickupDropOffType.REGULAR);
         }
         schedule = builder.build();
@@ -236,7 +246,8 @@ class GtfsRealtimeReaderTest {
         assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:12:00-10:13:00", "10:20:00-10:21:00",
                 "10:30:00-10:30:00");
         // the stops before the first update have no data either
-        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData).containsExactly(true, false, true, true);
+        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData)
+                .containsExactly(true, false, true, true);
     }
 
     @Test
@@ -303,6 +314,14 @@ class GtfsRealtimeReaderTest {
 
         assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:11:00-10:11:00", "10:21:00-10:21:00",
                 "10:31:00-10:31:00");
+    }
+
+    @Test
+    void stopSequenceTheTimetableDoesNotKeep_isOfAStopTimeOfTheStopWithoutAnotherStopSequence() {
+        TripUpdate update = readTrip(tripUpdate("high").addStopTimeUpdate(skipped("A").setStopSequence(70_002))).get();
+
+        assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:10:00-10:10:00", "10:20:00-10:20:00x",
+                "10:30:00-10:30:00");
     }
 
     @Test
@@ -413,8 +432,10 @@ class GtfsRealtimeReaderTest {
     }
 
     @Test
-    void timeBeforeTheServiceDay_isLeftOut() {
-        assertThat(readTrip(tripUpdate("trip").addStopTimeUpdate(stop("A").setDeparture(delay(-11 * 3600))))).isEmpty();
+    void timeBeforeTheServiceDay_isMovedToItsStart() {
+        TripUpdate update = readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-120)))).get();
+
+        assertThat(times(update)).containsExactly("00:00:00-00:00:00", "00:09:00-00:09:00");
     }
 
     @Test
@@ -427,6 +448,16 @@ class GtfsRealtimeReaderTest {
     void feedOfTheVersionOfTheSchedule_orWithoutOne_isRead() {
         assertThat(readVersioned("1", "1").getTripUpdates()).hasSize(1);
         assertThat(readVersioned("", "1").getTripUpdates()).hasSize(1);
+    }
+
+    @Test
+    void feedWithoutTheTimeOfItsHeader_isRefused() {
+        GtfsRealtime.FeedMessage.Builder feed = feed(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET).toBuilder();
+        feed.getHeaderBuilder().clearTimestamp();
+
+        assertThatThrownBy(() -> new GtfsRealtimeReader().read(feed.build(), schedule)).isInstanceOf(
+                        IllegalArgumentException.class)
+                .hasMessage("The feed does not tell the time it was created at in its header.");
     }
 
     @Test

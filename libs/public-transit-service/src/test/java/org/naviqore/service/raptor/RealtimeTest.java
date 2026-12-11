@@ -226,7 +226,8 @@ class RealtimeTest {
         service = service.withRealtime();
 
         assertThat(service.getTripById("first", DAY).getStopTimes()).extracting(
-                stopTime -> stopTime.getExpectedArrivalTime().orElse(null)).containsExactly(at(10, 5), at(10, 15), null);
+                        stopTime -> stopTime.getExpectedArrivalTime().orElse(null))
+                .containsExactly(at(10, 5), at(10, 15), null);
         PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
         assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
         assertThat(ride.getArrival().getArrivalTime()).isEqualTo(at(10, 20));
@@ -247,6 +248,36 @@ class RealtimeTest {
         assertThat(ride(connection("A", "B", at(10, 0))).getTrip().getId()).isEqualTo("second");
         assertThat(service.getTripById("first", DAY).getStopTimes()).extracting(StopTime::isSkipped)
                 .containsExactly(false, true, false);
+    }
+
+    @Test
+    void tripAtAStopTwiceAtTheSameTime_isRiddenFromTheCallItDoesNotSkip() throws Exception {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "loop", "A", "10:00:00", "B", "10:05:00", "A", "10:10:00", "C", "10:20:00");
+        schedule = builder.build();
+        service = new RaptorServiceInitializer(ServiceConfig.builder()
+                .timetableRepository(() -> schedule)
+                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
+                .build()).get();
+        // late, the trip skips its first call at A and B, so that it is at A at 10:10 twice
+        ServiceDayTime late = ServiceDayTime.parse("10:10:00");
+        ServiceDayTime end = ServiceDayTime.parse("10:20:00");
+        tripUpdates.add(new TripUpdate("loop", DAY, false,
+                List.of(new StopTimeUpdate(late, late, true), new StopTimeUpdate(late, late, true),
+                        new StopTimeUpdate(late, late, false), new StopTimeUpdate(end, end, false))));
+        service = service.withRealtime();
+
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+
+        assertThat(ride.getDeparture().isSkipped()).isFalse();
+        assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(10, 10));
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 10));
     }
 
     @Test
@@ -456,8 +487,8 @@ class RealtimeTest {
     }
 
     /**
-     * A transfer rule between two trips applies to their realtime trips on different service days, as to the trips:
-     * the feeder arrives after midnight and the refused trip departs on the next service day.
+     * A transfer rule between two trips applies to their realtime trips on different service days, as to the trips: the
+     * feeder arrives after midnight and the refused trip departs on the next service day.
      */
     @Test
     void transferRuleOfDelayedTripsOverMidnight_appliesToTheirRealtimeTrips() throws Exception {

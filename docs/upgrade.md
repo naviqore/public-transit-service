@@ -2,7 +2,17 @@
 
 Version 5.1 adds GTFS Realtime trip updates: the service routes with the expected times of a realtime feed and answers
 with them beside the planned times. Without a realtime feed, which is the default, the application and the libraries
-answer as in 5.0. How the service applies an update is described in [routing.md](routing.md#realtime).
+answer as in 5.0, except for linked trips over midnight, see Routing below. How the service applies an update is
+described in [routing.md](routing.md#realtime).
+
+## Routing
+
+A vehicle continues as the linked trip of the next service day, by an in-seat transfer (`transfer_type` 4), only if that
+trip leaves less than 12 hours after the vehicle arrives; 5.0 took it up to 24 hours later. GTFS has a linked trip leave
+close to the arrival, so the trip of the next day leaving about a day later is another vehicle, also when a realtime
+update has the vehicle arrive later than that trip leaves, as when the trip of its own day is canceled. A linked trip of
+the next day that leaves 12 hours or more after the arrival is changed to by the next transfer rule, see
+[routing.md](routing.md#transfer-rules).
 
 ## Application
 
@@ -20,7 +30,9 @@ with values that are not negative: a feed without it is refused.
 
 ## REST API
 
-Not breaking: an answer without realtime data is the same as in 5.0.
+Not breaking: an answer without realtime data has the fields of 5.0 with the same values, and the fields 5.1 adds: a
+trip has `realtime` and `canceled`, a stop time `skipped`, all false, the expected times are absent, and `GET /schedule`
+has `scheduleLoadedAt` and, if the static feed has a version, `scheduleVersion`.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data; a trip tells whether it has an update and whether it is canceled, and a stop time
@@ -31,9 +43,9 @@ Not breaking: an answer without realtime data is the same as in 5.0.
 ## Libraries
 
 Compatible with 5.0: the constructors and methods of 5.0 stay, and a method added to an interface has a default for
-implementations of 5.0, which have no realtime data. Two classes of the service changed beyond that:
+implementations of 5.0, which have no realtime data. One class of the service changed beyond that:
 `RaptorServiceInitializer` lost the constructor Lombok generated from its fields, as it now builds its router itself, so
-it is built from a `ServiceConfig`; and `TypeMapper.map` of a connection takes the realtime trips.
+it is built from a `ServiceConfig`.
 
 - `org.naviqore.timetable.realtime` holds a realtime update of a timetable (`RealtimeUpdate`, `TripUpdate`,
   `StopTimeUpdate`), which `GtfsRealtimeReader` of `naviqore-gtfs` reads from a feed.

@@ -114,6 +114,15 @@ public final class TypeMapper {
     }
 
     /**
+     * Maps a connection whose rides have no realtime update, as a service without realtime updates routes them.
+     */
+    public static Connection map(org.naviqore.raptor.Connection connection, @Nullable Leg firstMile,
+                                 @Nullable Leg lastMile, OffsetDateTime departureTime, OffsetDateTime arrivalTime,
+                                 Timetable schedule, Trips trips) {
+        return map(connection, firstMile, lastMile, departureTime, arrivalTime, schedule, RealtimeTrips.NONE, trips);
+    }
+
+    /**
      * Maps a connection between its departure and arrival time, with a first and a last mile leg if any, whose rides
      * take their trips from the given trips, which the connections of one query share.
      * <p>
@@ -378,18 +387,42 @@ public final class TypeMapper {
             timetableTrip = realtimeTrip.trip();
             update = realtimeTrip.update();
         }
+        // a trip calling at a stop twice may be there at the same time twice, as a realtime update may have it at a
+        // stop it skips; the ride then is between calls that serve its stops, else calls the trip does not skip, as
+        // staying on board a trip that picks up no one at its first stop rides from there, else any calls
+        for (Calls calls : Calls.values()) {
+            PublicTransitLeg ride = createPublicTransitLeg(leg, realtimeTrips, distance, trips, timetableTrip, update,
+                    calls);
+            if (ride != null) {
+                return ride;
+            }
+        }
+
+        throw new IllegalStateException(
+                String.format("Trip %s does not run from stop %s at %s to stop %s at %s", leg.getTripId(),
+                        leg.getFromStopId(), leg.getDepartureTime(), leg.getToStopId(), leg.getArrivalTime()));
+    }
+
+    /**
+     * Creates the ride of a leg between calls of its trip of a kind, or null if the trip has no such calls at the times
+     * of the leg: the departure is a call at the from stop that departs at the departure time of the leg on some
+     * service day, the arrival the first later call at the to stop that arrives the duration of the leg later. Times
+     * are compared as instants, since on the day of a DST change the time of a stop time is not the time on the clock.
+     * A realtime trip runs on its service day at the times of its update.
+     */
+    private static @Nullable PublicTransitLeg createPublicTransitLeg(org.naviqore.raptor.Leg leg,
+                                                                     RealtimeTrips realtimeTrips, int distance,
+                                                                     Trips trips,
+                                                                     org.naviqore.timetable.model.Trip timetableTrip,
+                                                                     @Nullable TripUpdate update, Calls calls) {
         List<? extends org.naviqore.timetable.model.StopTime> stopTimes = timetableTrip.getStopTimes();
         ZoneId zoneId = timetableTrip.getRoute().getAgency().timezone();
         Instant departureTime = leg.getDepartureTime().toInstant();
         int duration = (int) Duration.between(leg.getDepartureTime(), leg.getArrivalTime()).toSeconds();
 
-        // find departure and arrival stop time in stop sequence of trip: the departure is a stop time at the from stop
-        // that departs at the departure time of the leg on some service day, the arrival the first later stop time at
-        // the to stop that arrives the duration of the leg later. Times are compared as instants, since on the day of a
-        // DST change the time of a stop time is not the time on the clock. A realtime trip runs on its service day at
-        // the times of its update.
         for (int departureIdx = 0; departureIdx < stopTimes.size(); departureIdx++) {
-            if (!stopTimes.get(departureIdx).stop().getId().equals(leg.getFromStopId())) {
+            if (!stopTimes.get(departureIdx).stop().getId().equals(leg.getFromStopId()) || !calls.boards(stopTimes,
+                    update, departureIdx)) {
                 continue;
             }
 
@@ -403,7 +436,8 @@ public final class TypeMapper {
                 boolean atToStop = stopTimes.get(arrivalIdx).stop().getId().equals(leg.getToStopId());
                 // both times count the seconds from the start of the service day, so they differ by the duration
                 ServiceDayTime arrival = getArrival(stopTimes, update, arrivalIdx);
-                if (atToStop && arrival.getTotalSeconds() - departure.getTotalSeconds() == duration) {
+                if (atToStop && arrival.getTotalSeconds() - departure.getTotalSeconds() == duration && calls.alights(
+                        stopTimes, update, arrivalIdx)) {
                     // a trip of the timetable may have an update that expects it as scheduled
                     Trip trip = trips.get(timetableTrip, serviceDay,
                             realtimeTrips.getTripUpdate(timetableTrip.getId(), serviceDay).orElse(null));
@@ -413,9 +447,7 @@ public final class TypeMapper {
             }
         }
 
-        throw new IllegalStateException(
-                String.format("Trip %s does not run from stop %s at %s to stop %s at %s", leg.getTripId(),
-                        leg.getFromStopId(), leg.getDepartureTime(), leg.getToStopId(), leg.getArrivalTime()));
+        return null;
     }
 
     private static ServiceDayTime getDeparture(List<? extends org.naviqore.timetable.model.StopTime> stopTimes,
@@ -441,6 +473,38 @@ public final class TypeMapper {
      */
     private static LocalDate getServiceDay(ServiceDayTime time, Instant instant, ZoneId zoneId) {
         return instant.minusSeconds(time.getTotalSeconds()).atZone(zoneId).plusHours(12).toLocalDate();
+    }
+
+    /**
+     * The calls of a trip a ride may start and end at, from the calls that serve the stop to any call.
+     */
+    private enum Calls {
+
+        SERVED,
+        NOT_SKIPPED,
+        ANY;
+
+        private static boolean isSkipped(@Nullable TripUpdate update, int position) {
+            return update != null && update.stopTimeUpdates().get(position).skipped();
+        }
+
+        boolean boards(List<? extends org.naviqore.timetable.model.StopTime> stopTimes, @Nullable TripUpdate update,
+                       int position) {
+            return switch (this) {
+                case SERVED -> !isSkipped(update, position) && stopTimes.get(position).pickupType().isPossible();
+                case NOT_SKIPPED -> !isSkipped(update, position);
+                case ANY -> true;
+            };
+        }
+
+        boolean alights(List<? extends org.naviqore.timetable.model.StopTime> stopTimes, @Nullable TripUpdate update,
+                        int position) {
+            return switch (this) {
+                case SERVED -> !isSkipped(update, position) && stopTimes.get(position).dropOffType().isPossible();
+                case NOT_SKIPPED -> !isSkipped(update, position);
+                case ANY -> true;
+            };
+        }
     }
 
     /**

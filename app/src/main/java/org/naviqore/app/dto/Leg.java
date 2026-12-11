@@ -40,12 +40,12 @@ public class Leg {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime arrivalTime;
 
-    @Schema(description = "When the leg starts as expected, as an ISO-8601 date-time with offset: a ride as its trip is expected to depart, a walk shifted as the ride that times it: the ride it leaves from as that arrives, else the ride it reaches as that departs, else the nearest ride before it, else the one after it. Absent if that ride has no realtime data or realtimeMode is OFF.")
+    @Schema(description = "When the leg starts as expected, as an ISO-8601 date-time with offset: a ride as its trip is expected to depart, a walk shifted as the ride that times it: the ride it leaves from as that arrives, else the ride it reaches as that departs, else the nearest ride before it, else the one after it. Absent if that ride has no expected time at its stop, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedDepartureTime;
 
-    @Schema(description = "When the leg ends as expected, as an ISO-8601 date-time with offset: a ride as its trip is expected to arrive, a walk shifted as the ride that times it: the ride it leaves from as that arrives, else the ride it reaches as that departs, else the nearest ride before it, else the one after it. Absent if that ride has no realtime data or realtimeMode is OFF.")
+    @Schema(description = "When the leg ends as expected, as an ISO-8601 date-time with offset: a ride as its trip is expected to arrive, a walk shifted as the ride that times it: the ride it leaves from as that arrives, else the ride it reaches as that departs, else the nearest ride before it, else the one after it. Absent if that ride has no expected time at its stop, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Nullable
     private final OffsetDateTime expectedArrivalTime;

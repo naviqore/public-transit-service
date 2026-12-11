@@ -41,8 +41,9 @@ import java.util.*;
  * <p>
  * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, is
  * left out, and the reader logs how many were left out for which reason. If most trip updates name trips the timetable
- * does not have, the feed likely refers to another version of the GTFS schedule; the reader warns of that, and of a
- * feed whose header names another version than the feed_version of the timetable.
+ * does not have, the feed likely refers to another version of the GTFS schedule, and the reader warns of that; a feed
+ * whose header names another version than the feed_version of the timetable it refuses, as it does a feed without the
+ * time of its header.
  */
 @Slf4j
 public class GtfsRealtimeReader {
@@ -141,7 +142,9 @@ public class GtfsRealtimeReader {
     /**
      * Reads a feed message. A feed that names another version of the schedule than the timetable is refused, as the ids
      * of the trips it names may be those of other trips in the timetable; a feed or a timetable without a version is
-     * read.
+     * read. A feed without the time it was created at is refused too, as GTFS Realtime requires the time: an update is
+     * taken only if it is newer than the one before, so one without its time could neither be told apart from an older
+     * one nor be followed by the next.
      */
     RealtimeUpdate read(GtfsRealtime.FeedMessage feed, Timetable timetable) {
         GtfsRealtime.FeedHeader header = feed.getHeader();
@@ -151,10 +154,14 @@ public class GtfsRealtimeReader {
         Optional<String> scheduleVersion = timetable.getVersion();
         boolean otherVersion = scheduleVersion.isPresent() && !scheduleVersion.get().equals(header.getFeedVersion());
         if (header.hasFeedVersion() && otherVersion) {
-            throw new IllegalArgumentException(
-                    "The feed refers to version '" + header.getFeedVersion() + "' of the GTFS schedule, but the " + "timetable is version '" + scheduleVersion.get() + "'.");
+            throw new IllegalArgumentException(String.format(
+                    "The feed refers to version '%s' of the GTFS schedule, but the timetable is version '%s'.",
+                    header.getFeedVersion(), scheduleVersion.get()));
         }
-        Instant timestamp = header.hasTimestamp() ? Instant.ofEpochSecond(header.getTimestamp()) : Instant.now();
+        if (!header.hasTimestamp()) {
+            throw new IllegalArgumentException("The feed does not tell the time it was created at in its header.");
+        }
+        Instant timestamp = Instant.ofEpochSecond(header.getTimestamp());
 
         Reading reading = new Reading(timetable, timestamp);
         for (GtfsRealtime.FeedEntity entity : feed.getEntityList()) {
@@ -273,15 +280,17 @@ public class GtfsRealtimeReader {
                 count(update.update().canceled() ? Outcome.CANCELED : Outcome.UPDATED);
             }
             int total = outcomes.values().stream().mapToInt(Integer::intValue).sum();
-            log.info(
-                    "Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of " + "their trip, {} trips with times that run backward",
-                    total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
+            String message = """
+                    Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of \
+                    their trip, {} trips with times moved later""";
+            log.info(message, total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
 
             int unknown = outcomes.getOrDefault(Outcome.UNKNOWN_TRIP, 0);
             if (unknown > total / 2) {
-                log.warn(
-                        "{} of {} trip updates name trips the timetable does not have; the feed likely refers to " + "another version of the GTFS schedule",
-                        unknown, total);
+                String warning = """
+                        {} of {} trip updates name trips the timetable does not have; the feed likely refers to \
+                        another version of the GTFS schedule""";
+                log.warn(warning, unknown, total);
             }
         }
 
