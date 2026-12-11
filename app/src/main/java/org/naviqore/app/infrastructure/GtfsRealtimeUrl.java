@@ -1,10 +1,6 @@
 package org.naviqore.app.infrastructure;
 
 import org.jspecify.annotations.Nullable;
-import org.naviqore.gtfs.realtime.GtfsRealtimeReader;
-import org.naviqore.service.repo.RealtimeRepository;
-import org.naviqore.timetable.model.Timetable;
-import org.naviqore.timetable.realtime.RealtimeUpdate;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -24,7 +20,7 @@ import java.util.zip.GZIPInputStream;
  * Reads the GTFS Realtime feed of trip updates from a URL, each time it is asked for the current update. The download
  * has to be done within a timeout, so that a connection that stalls does not hold up the updates.
  */
-public class GtfsRealtimeUrl implements RealtimeRepository {
+public class GtfsRealtimeUrl extends GtfsRealtimeFeed {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
@@ -56,7 +52,7 @@ public class GtfsRealtimeUrl implements RealtimeRepository {
     }
 
     @Override
-    public RealtimeUpdate get(Timetable timetable) throws IOException, InterruptedException {
+    protected byte[] fetch() throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(url).timeout(timeout).header("Accept-Encoding", "gzip");
         if (authorization != null) {
             request.header("Authorization", authorization);
@@ -83,9 +79,11 @@ public class GtfsRealtimeUrl implements RealtimeRepository {
                     "Failed to read the GTFS Realtime feed " + url + ", HTTP status code: " + response.statusCode());
         }
         String encoding = response.headers().firstValue("Content-Encoding").orElse("");
-        InputStream body = new ByteArrayInputStream(response.body());
-        try (InputStream feed = "gzip".equalsIgnoreCase(encoding) ? new GZIPInputStream(body) : body) {
-            return new GtfsRealtimeReader().read(feed, timetable);
+        if (!"gzip".equalsIgnoreCase(encoding)) {
+            return response.body();
+        }
+        try (InputStream feed = new GZIPInputStream(new ByteArrayInputStream(response.body()))) {
+            return feed.readAllBytes();
         }
     }
 

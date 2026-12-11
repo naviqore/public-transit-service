@@ -82,8 +82,10 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     /**
      * Creates the service with the current realtime update, if there is a realtime feed, so that it answers with the
-     * update from the start, and after an update of the static feed with no gap until the next realtime update. If the
-     * realtime feed cannot be read, the service answers as scheduled until the next realtime update succeeds.
+     * update from the start, and after an update of the static feed with no gap until the next realtime update. The
+     * feed answers with the newest feed it has read while it is older or cannot be read, so an update of the static
+     * feed keeps the realtime update. If there is no such feed, or it does not fit the new schedule, the service
+     * answers as scheduled until the next realtime update succeeds.
      */
     private PublicTransitService createDelegate() {
         PublicTransitService service;

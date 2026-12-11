@@ -1,0 +1,147 @@
+package org.naviqore.app.infrastructure;
+
+import com.google.transit.realtime.GtfsRealtime;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.naviqore.gtfs.schedule.model.GtfsSchedule;
+import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
+import org.naviqore.gtfs.schedule.type.RouteType;
+import org.naviqore.timetable.model.Timetable;
+import org.naviqore.timetable.realtime.RealtimeUpdate;
+import org.naviqore.timetable.realtime.TripUpdate;
+import org.naviqore.timetable.type.ServiceDayTime;
+
+import java.io.IOException;
+import java.time.*;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.EnumSet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class GtfsRealtimeFeedTest {
+
+    private static final ZoneId ZONE_ID = ZoneId.of("Europe/Zurich");
+    private static final LocalDate DAY = LocalDate.of(2026, Month.DECEMBER, 14);
+    private static final Instant CREATED_AT = DAY.atTime(9, 0).atZone(ZONE_ID).toInstant();
+
+    private final Deque<Object> fetched = new ArrayDeque<>();
+    private final GtfsRealtimeFeed feed = new GtfsRealtimeFeed() {
+        @Override
+        protected byte[] fetch() throws IOException {
+            Object next = fetched.remove();
+            if (next instanceof IOException e) {
+                throw e;
+            }
+            return (byte[]) next;
+        }
+    };
+
+    private Timetable timetable;
+
+    private static Timetable timetable(String version) {
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.setFeedVersion(version);
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addRoute("route", "agency", "1", "A - B", RouteType.parse(3));
+        builder.addTrip("trip", "route", "daily", "B");
+        builder.addStopTime("trip", "A", ServiceDayTime.parse("10:00:00"), ServiceDayTime.parse("10:00:00"));
+        builder.addStopTime("trip", "B", ServiceDayTime.parse("10:10:00"), ServiceDayTime.parse("10:10:00"));
+        return builder.build();
+    }
+
+    // a feed of the time it was created at, which cancels the trip on the day if asked to
+    private static byte[] feed(Instant createdAt, boolean canceled) {
+        GtfsRealtime.FeedMessage.Builder feed = GtfsRealtime.FeedMessage.newBuilder()
+                .setHeader(GtfsRealtime.FeedHeader.newBuilder()
+                        .setGtfsRealtimeVersion("2.0")
+                        .setIncrementality(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET)
+                        .setFeedVersion("1")
+                        .setTimestamp(createdAt.getEpochSecond()));
+        if (canceled) {
+            feed.addEntity(GtfsRealtime.FeedEntity.newBuilder()
+                    .setId("1")
+                    .setTripUpdate(GtfsRealtime.TripUpdate.newBuilder()
+                            .setTrip(GtfsRealtime.TripDescriptor.newBuilder()
+                                    .setTripId("trip")
+                                    .setStartDate("20261214")
+                                    .setScheduleRelationship(
+                                            GtfsRealtime.TripDescriptor.ScheduleRelationship.CANCELED))));
+        }
+        return feed.build().toByteArray();
+    }
+
+    private static boolean cancels(RealtimeUpdate update) {
+        return update.getTripUpdates().stream().anyMatch(TripUpdate::canceled);
+    }
+
+    @BeforeEach
+    void setUp() throws Exception {
+        timetable = timetable("1");
+        fetched.add(feed(CREATED_AT, true));
+        assertThat(cancels(feed.get(timetable))).isTrue();
+    }
+
+    @Test
+    void olderFeed_givesWayToTheNewestFeedReadBefore_alsoForTheTimetableOfAnUpdateOfTheStaticFeed() throws Exception {
+        fetched.add(feed(CREATED_AT.minusSeconds(30), false));
+        fetched.add(feed(CREATED_AT.minusSeconds(30), false));
+
+        RealtimeUpdate update = feed.get(timetable);
+        RealtimeUpdate updateOfTheNewTimetable = feed.get(timetable("1"));
+
+        assertThat(update.getTimestamp()).isEqualTo(CREATED_AT);
+        assertThat(cancels(update)).isTrue();
+        assertThat(updateOfTheNewTimetable.getTimestamp()).isEqualTo(CREATED_AT);
+        assertThat(cancels(updateOfTheNewTimetable)).isTrue();
+    }
+
+    @Test
+    void feedThatCannotBeRead_givesWayToTheNewestFeedReadBefore() throws Exception {
+        fetched.add(new IOException("unreachable"));
+        fetched.add(new byte[]{1, 2, 3});
+
+        RealtimeUpdate update = feed.get(timetable("1"));
+        RealtimeUpdate updateOfACorruptFeed = feed.get(timetable("1"));
+
+        assertThat(update.getTimestamp()).isEqualTo(CREATED_AT);
+        assertThat(cancels(update)).isTrue();
+        assertThat(updateOfACorruptFeed.getTimestamp()).isEqualTo(CREATED_AT);
+    }
+
+    @Test
+    void newerFeed_replacesTheNewestFeedReadBefore() throws Exception {
+        fetched.add(feed(CREATED_AT.plusSeconds(30), false));
+        fetched.add(feed(CREATED_AT, true));
+
+        RealtimeUpdate update = feed.get(timetable);
+        RealtimeUpdate updateOfAnOlderFeed = feed.get(timetable);
+
+        assertThat(update.getTimestamp()).isEqualTo(CREATED_AT.plusSeconds(30));
+        assertThat(cancels(update)).isFalse();
+        assertThat(updateOfAnOlderFeed).isSameAs(update);
+    }
+
+    @Test
+    void newestFeedReadBefore_isRefusedForATimetableOfAnotherVersion() {
+        fetched.add(feed(CREATED_AT.minusSeconds(30), false));
+
+        assertThatThrownBy(() -> feed.get(timetable("2"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void feedThatCannotBeRead_withoutAFeedReadBefore_isRefused() {
+        GtfsRealtimeFeed unreachable = new GtfsRealtimeFeed() {
+            @Override
+            protected byte[] fetch() throws IOException {
+                throw new IOException("unreachable");
+            }
+        };
+
+        assertThatThrownBy(() -> unreachable.get(timetable)).isInstanceOf(IOException.class);
+    }
+}
