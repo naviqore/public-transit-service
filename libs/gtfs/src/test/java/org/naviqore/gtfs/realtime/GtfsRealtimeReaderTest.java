@@ -413,12 +413,28 @@ class GtfsRealtimeReaderTest {
     }
 
     @Test
-    void withoutStartDate_theServiceDayIsTheOneClosestToTheFeed() {
+    void withoutStartDateAndTimes_theServiceDayIsTheOneClosestToTheFeed() {
         GtfsRealtime.TripUpdate.Builder tripUpdate = tripUpdate("trip").addStopTimeUpdate(
                 stop("B").setArrival(delay(60)));
         tripUpdate.getTripBuilder().clearStartDate();
 
         assertThat(readTrip(tripUpdate)).hasValueSatisfying(update -> assertThat(update.serviceDay()).isEqualTo(DAY));
+    }
+
+    /**
+     * The feed is of 10:05, when the trip of the day ran ten hours before and that of the next day runs 14 hours later,
+     * but the update expects the trip a minute late the next day.
+     */
+    @Test
+    void withoutStartDate_theServiceDayIsTheOneClosestToTheFirstTimeOfTheUpdate() {
+        GtfsRealtime.TripUpdate.Builder tripUpdate = tripUpdate("early").addStopTimeUpdate(
+                stop("B").setArrival(time(DAY.plusDays(1), 0, 12)));
+        tripUpdate.getTripBuilder().clearStartDate();
+
+        assertThat(readTrip(tripUpdate)).hasValueSatisfying(update -> {
+            assertThat(update.serviceDay()).isEqualTo(DAY.plusDays(1));
+            assertThat(times(update)).containsExactly("00:01:00-00:01:00", "00:12:00-00:12:00");
+        });
     }
 
     @Test

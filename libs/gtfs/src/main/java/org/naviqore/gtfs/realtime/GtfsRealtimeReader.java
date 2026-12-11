@@ -37,7 +37,9 @@ import java.util.*;
  * first departure of the trip. Some feeds give the calendar date of the start instead, with its time of day: for a trip
  * that leaves after midnight of its service day, the start date is a day after it and the start time a day earlier than
  * the departure, so the service day is the start date moved by the days between the two. Without a start date, the
- * service day is the day, of those around the time of the feed, on which the trip runs closest to that time.
+ * service day is the day, of those around the first time the update gives for a stop, on which the trip runs closest to
+ * that time; an update that gives no time, as it cancels the trip or gives delays only, is of the day on which the trip
+ * runs closest to the time of the feed.
  * <p>
  * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, is
  * left out, and the reader logs how many were left out for which reason. If most trip updates name trips the timetable
@@ -73,11 +75,11 @@ public class GtfsRealtimeReader {
     /**
      * Gets the service day of a trip update, or null if the trip does not run on it.
      */
-    private static @Nullable LocalDate getServiceDay(GtfsRealtime.TripDescriptor descriptor, Trip trip,
-                                                     Instant timestamp) {
+    private static @Nullable LocalDate getServiceDay(GtfsRealtime.TripUpdate tripUpdate, Trip trip, Instant timestamp) {
+        GtfsRealtime.TripDescriptor descriptor = tripUpdate.getTrip();
         int firstDeparture = trip.getStopTimes().getFirst().departure().getTotalSeconds();
         if (!descriptor.hasStartDate()) {
-            return getNearestServiceDay(trip, timestamp);
+            return getNearestServiceDay(trip, getFirstTime(tripUpdate).orElse(timestamp));
         }
 
         LocalDate startDate = parseDate(descriptor.getStartDate());
@@ -98,6 +100,20 @@ public class GtfsRealtimeReader {
         }
 
         return trip.getCalendar().isServiceAvailable(serviceDay) ? serviceDay : null;
+    }
+
+    // the first time a trip update gives for a stop, which tells the day it is of better than the time of the feed, as
+    // an update may come many hours ahead
+    private static Optional<Instant> getFirstTime(GtfsRealtime.TripUpdate tripUpdate) {
+        for (GtfsRealtime.TripUpdate.StopTimeUpdate stopTimeUpdate : tripUpdate.getStopTimeUpdateList()) {
+            if (stopTimeUpdate.getArrival().hasTime()) {
+                return Optional.of(Instant.ofEpochSecond(stopTimeUpdate.getArrival().getTime()));
+            }
+            if (stopTimeUpdate.getDeparture().hasTime()) {
+                return Optional.of(Instant.ofEpochSecond(stopTimeUpdate.getDeparture().getTime()));
+            }
+        }
+        return Optional.empty();
     }
 
     // the service day around the instant on which the trip runs closest to it
@@ -224,7 +240,7 @@ public class GtfsRealtimeReader {
                 return;
             }
 
-            LocalDate serviceDay = getServiceDay(descriptor, trip, timestamp);
+            LocalDate serviceDay = getServiceDay(tripUpdate, trip, timestamp);
             if (serviceDay == null) {
                 count(Outcome.NOT_RUNNING);
                 return;

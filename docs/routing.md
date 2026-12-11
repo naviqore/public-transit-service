@@ -394,8 +394,10 @@ it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /
   names its trips by their ids: a feed whose header names another `feed_version` than the schedule is refused, so that
   the service keeps the update before, and a feed or schedule without a version is read. A feed without the `timestamp`
   of its header is refused too, as the service tells by it whether an update is newer and how old it is. A trip update
-  without `start_date` is of the service day on which the trip runs closest to the time of the feed, as GTFS Realtime
-  suggests; a feed with updates of trips more than 12 hours ahead should give their `start_date`.
+  without `start_date` is of the service day on which the trip runs closest to the first time the update gives for a
+  stop, or, if it gives none, as it cancels the trip or gives delays only, closest to the time of the feed, as GTFS
+  Realtime suggests; such an update of a trip that runs many hours later may be of another day, so a feed should give
+  the `start_date`.
 - **Cost.** An update does not build the router again, which takes seconds on a large feed, but a realtime layer over it
   (`RealtimeLayer` of `naviqore-raptor`): the layer holds the realtime trips in realtime routes beside the routes of
   their scheduled trips, numbered and ordered among the routes of the router as a router built with them would, so that
