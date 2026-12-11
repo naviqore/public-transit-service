@@ -26,7 +26,9 @@ updates.
 | `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute      |
 
 The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
-with values that are not negative: a feed without it is refused.
+with values that are not negative: a feed without it is refused. Its download from a URL has to connect and receive the
+response headers within a minute and be done within half an hour, so that a connection that stalls does not hold up the
+updates; the update then fails, and the service answers with the schedule before.
 
 ## REST API
 

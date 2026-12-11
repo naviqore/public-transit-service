@@ -9,16 +9,27 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Downloading files from a specified URL. Ensures that the directory exists before downloading and provides an option
- * to overwrite existing files.
+ * to overwrite existing files. A download has to connect and receive the response headers within a minute and be done
+ * within half an hour, so that a connection that stalls does not hold up whoever waits for it, such as an update of a
+ * schedule; a large file such as the GTFS feed of a country takes a few minutes even on a slow connection.
  */
 @Slf4j
 public final class FileDownloader {
 
+    private static final Duration RESPONSE_TIMEOUT = Duration.ofMinutes(1);
+    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofMinutes(30);
+
     private final HttpClient httpClient;
     private final URI url;
+    private final Duration timeout;
 
     /**
      * Constructs a new FileDownloader for the specified URL.
@@ -26,7 +37,10 @@ public final class FileDownloader {
      * @param url the URL to download the file from
      */
     public FileDownloader(String url) {
-        this(HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS).build(), URI.create(url));
+        this(HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.ALWAYS)
+                .connectTimeout(RESPONSE_TIMEOUT)
+                .build(), URI.create(url));
     }
 
     /**
@@ -36,8 +50,20 @@ public final class FileDownloader {
      * @param url        the URI to download the file from
      */
     FileDownloader(HttpClient httpClient, URI url) {
+        this(httpClient, url, DOWNLOAD_TIMEOUT);
+    }
+
+    /**
+     * Constructs a new FileDownloader for the specified URL and HttpClient, which downloads within the given time.
+     *
+     * @param httpClient the HttpClient to use for the request
+     * @param url        the URI to download the file from
+     * @param timeout    the time to download the file within
+     */
+    FileDownloader(HttpClient httpClient, URI url, Duration timeout) {
         this.httpClient = httpClient;
         this.url = url;
+        this.timeout = timeout;
     }
 
     /**
@@ -47,7 +73,7 @@ public final class FileDownloader {
      * @param directory the directory to download the file to
      * @param fileName  the name of the file to be saved
      * @param overwrite whether to overwrite the file if it already exists
-     * @throws IOException          if an I/O error occurs
+     * @throws IOException          if an I/O error occurs, or the download is not done in time
      * @throws InterruptedException if the download is interrupted
      */
     public void downloadTo(Path directory, String fileName,
@@ -67,15 +93,32 @@ public final class FileDownloader {
         return Files.notExists(filePath) || overwrite;
     }
 
-    // downloads the file from the URL to the specified path
+    // downloads the file from the URL to the specified path, within the timeout
     private void downloadFile(Path filePath, boolean overwrite) throws IOException, InterruptedException {
         if (Files.exists(filePath) && overwrite) {
             log.info("Overwriting existing file: {}", filePath);
             Files.delete(filePath);
         }
         log.info("Downloading file: {}", url);
-        HttpRequest request = HttpRequest.newBuilder().uri(url).build();
-        HttpResponse<Path> response = httpClient.send(request, HttpResponse.BodyHandlers.ofFile(filePath));
+        HttpRequest request = HttpRequest.newBuilder().uri(url).timeout(RESPONSE_TIMEOUT).build();
+        // the timeout of the request holds until the headers arrive, that of the future for the whole body too
+        CompletableFuture<HttpResponse<Path>> download = httpClient.sendAsync(request,
+                HttpResponse.BodyHandlers.ofFile(filePath));
+        HttpResponse<Path> response;
+        try {
+            response = download.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            download.cancel(true);
+            Files.deleteIfExists(filePath);
+            throw new IOException("Timed out downloading " + url + " after " + timeout + ".", e);
+        } catch (InterruptedException e) {
+            download.cancel(true);
+            Files.deleteIfExists(filePath);
+            throw e;
+        } catch (ExecutionException e) {
+            Files.deleteIfExists(filePath);
+            throw new IOException("Failed to download " + url + ".", e.getCause());
+        }
 
         if (response.statusCode() == 200) {
             log.info("Dataset downloaded successfully to: {}", filePath);
