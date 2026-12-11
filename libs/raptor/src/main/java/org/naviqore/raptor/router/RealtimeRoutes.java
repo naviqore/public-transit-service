@@ -15,8 +15,8 @@ import java.util.Set;
  *
  * @param routeIndices       for each route of the router, its index among the routes of the layer.
  * @param routes             for each realtime route, its index among the routes of the layer.
- * @param scheduledRoutes    for each realtime route, the index among the routes of the layer of the route of the
- *                           router each of its trips runs a trip of in its place.
+ * @param scheduledRoutes    for each realtime route, the index among the routes of the layer of the route of the router
+ *                           each of its trips runs a trip of in its place.
  * @param scheduledPositions for each realtime route, the position of the scheduled trip of each of its trips on that
  *                           route.
  * @param serviceDays        for each realtime route, the service day of each of its trips, the one day it runs.

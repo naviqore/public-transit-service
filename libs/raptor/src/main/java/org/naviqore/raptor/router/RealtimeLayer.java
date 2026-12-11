@@ -194,8 +194,8 @@ public final class RealtimeLayer {
             Map<LocalDate, Map<String, int[]>> switchedOffTrips = new HashMap<>();
             switchedOff.forEach((serviceDay, routes) -> {
                 Map<String, int[]> positions = HashMap.newHashMap(routes.size());
-                routes.forEach((routeId, set) -> positions.put(routeId,
-                        set.stream().mapToInt(Integer::intValue).toArray()));
+                routes.forEach(
+                        (routeId, set) -> positions.put(routeId, set.stream().mapToInt(Integer::intValue).toArray()));
                 switchedOffTrips.put(serviceDay, positions);
             });
             Set<LocalDate> realtimeDays = new HashSet<>();
@@ -321,7 +321,7 @@ public final class RealtimeLayer {
          * order.
          *
          * @return for each route of the layer, the index of the route of the router, or the number of routes of the
-         *         router plus the number of the realtime route.
+         * router plus the number of the realtime route.
          */
         private int[] orderRoutes(List<RealtimeContainer> containers) {
             RouteTraversal scheduled = router.getRouteTraversal();

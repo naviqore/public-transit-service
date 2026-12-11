@@ -57,8 +57,7 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
 
     /**
      * For each route a realtime layer asked for, the positions of its trips in its trip mask, in the order of their
-     * ids:
-     * the realtime updates come back to most routes, so at most four bytes for each trip of the timetable.
+     * ids: the realtime updates come back to most routes, so at most four bytes for each trip of the timetable.
      */
     private final Map<String, int[]> tripPositionsById = new ConcurrentHashMap<>();
 
@@ -202,8 +201,7 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
 
     private List<Connection> routeConnectionRange(Map<String, OffsetDateTime> sourceStops,
                                                   Map<String, Integer> targetStops, TimeType timeType,
-                                                  Duration timeWindow, QueryConfig config,
-                                                  RaptorData data) {
+                                                  Duration timeWindow, QueryConfig config, RaptorData data) {
         List<Connection> connections = new ArrayList<>(
                 routeConnections(sourceStops, targetStops, timeType, InputValidator.validateTimeWindow(timeWindow),
                         config, data));
@@ -254,8 +252,7 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
      * @return a list of pareto-optimal connections
      */
     private List<Connection> routeConnections(Map<String, OffsetDateTime> sourceStops, Map<String, Integer> targetStops,
-                                              TimeType timeType, int timeWindow, QueryConfig config,
-                                              RaptorData data) {
+                                              TimeType timeType, int timeWindow, QueryConfig config, RaptorData data) {
         InputValidator.checkNonNullOrEmptyStops(sourceStops, "Source");
         InputValidator.checkNonNullOrEmptyStops(targetStops, "Target");
         InputValidator.validateSourceStopTimes(sourceStops);
@@ -291,46 +288,6 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
      */
     private ZonedDateTime toTimetableZone(OffsetDateTime dateTime) {
         return dateTime.atZoneSameInstant(zoneId == null ? dateTime.getOffset() : zoneId);
-    }
-
-    /**
-     * Routes with a realtime layer, see {@link #withRealtime(RealtimeLayer)}.
-     */
-    @RequiredArgsConstructor
-    private class RealtimeRouting implements RaptorAlgorithm {
-
-        private final RaptorData realtimeData;
-
-        @Override
-        public List<Connection> connectionQuery(Map<String, OffsetDateTime> sourceStops,
-                                                Map<String, Integer> targetStops, TimeType timeType,
-                                                QueryConfig config) {
-            return routeConnections(sourceStops, targetStops, timeType, 0, config, layerFor(config));
-        }
-
-        @Override
-        public List<Connection> connectionRangeQuery(Map<String, OffsetDateTime> sourceStops,
-                                                     Map<String, Integer> targetStops, TimeType timeType,
-                                                     Duration timeWindow, QueryConfig config) {
-            return routeConnectionRange(sourceStops, targetStops, timeType, timeWindow, config, layerFor(config));
-        }
-
-        @Override
-        public Map<String, Connection> isolineQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
-                                                    QueryConfig config) {
-            return routeIsolines(sourceStops, timeType, 0, config, layerFor(config));
-        }
-
-        @Override
-        public Map<String, Connection> isolineRangeQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
-                                                         Duration timeWindow, QueryConfig config) {
-            return routeIsolines(sourceStops, timeType, InputValidator.validateTimeWindow(timeWindow), config,
-                    layerFor(config));
-        }
-
-        private RaptorData layerFor(QueryConfig config) {
-            return config.isRealtime() ? realtimeData : RaptorRouter.this;
-        }
     }
 
     /**
@@ -433,6 +390,46 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
             }
 
             return validStopIds;
+        }
+    }
+
+    /**
+     * Routes with a realtime layer, see {@link #withRealtime(RealtimeLayer)}.
+     */
+    @RequiredArgsConstructor
+    private class RealtimeRouting implements RaptorAlgorithm {
+
+        private final RaptorData realtimeData;
+
+        @Override
+        public List<Connection> connectionQuery(Map<String, OffsetDateTime> sourceStops,
+                                                Map<String, Integer> targetStops, TimeType timeType,
+                                                QueryConfig config) {
+            return routeConnections(sourceStops, targetStops, timeType, 0, config, layerFor(config));
+        }
+
+        @Override
+        public List<Connection> connectionRangeQuery(Map<String, OffsetDateTime> sourceStops,
+                                                     Map<String, Integer> targetStops, TimeType timeType,
+                                                     Duration timeWindow, QueryConfig config) {
+            return routeConnectionRange(sourceStops, targetStops, timeType, timeWindow, config, layerFor(config));
+        }
+
+        @Override
+        public Map<String, Connection> isolineQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
+                                                    QueryConfig config) {
+            return routeIsolines(sourceStops, timeType, 0, config, layerFor(config));
+        }
+
+        @Override
+        public Map<String, Connection> isolineRangeQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
+                                                         Duration timeWindow, QueryConfig config) {
+            return routeIsolines(sourceStops, timeType, InputValidator.validateTimeWindow(timeWindow), config,
+                    layerFor(config));
+        }
+
+        private RaptorData layerFor(QueryConfig config) {
+            return config.isRealtime() ? realtimeData : RaptorRouter.this;
         }
     }
 

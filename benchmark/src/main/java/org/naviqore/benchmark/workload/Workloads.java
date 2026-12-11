@@ -241,12 +241,12 @@ public class Workloads {
     }
 
     /**
-     * Queries around the trips a realtime update changes, in the hours after its timestamp, drawn at random with a fixed
-     * seed: from calls of changed trips, drawn by the subject, shortly before they leave, and to calls of changed trips
-     * shortly after they arrive, each with a random stop at the other end; the same from the last but one call of a
-     * changed trip and to its second call, where a trip transfer to the trip before or after it often applies, as when
-     * the rider stays in the vehicle; connections between random stops at random times; and isolines from and to calls
-     * of changed trips. A query in six has another query configuration, a time window among them.
+     * Queries around the trips a realtime update changes, in the hours after its timestamp, drawn at random with a
+     * fixed seed: from calls of changed trips, drawn by the subject, shortly before they leave, and to calls of changed
+     * trips shortly after they arrive, each with a random stop at the other end; the same from the last but one call of
+     * a changed trip and to its second call, where a trip transfer to the trip before or after it often applies, as
+     * when the rider stays in the vehicle; connections between random stops at random times; and isolines from and to
+     * calls of changed trips. A query in six has another query configuration, a time window among them.
      */
     private static Workload realtime(Subject subject, Days days) {
         ZonedDateTime realtime = days.realtime();
@@ -376,8 +376,8 @@ public class Workloads {
          * its timestamp falls in.
          */
         OffsetDateTime at(LocalDate day, int hour, int minute, int minutesAfterRealtime) {
-            return realtime == null ? at(day, hour, minute) : realtime.plusMinutes(
-                    minutesAfterRealtime).toOffsetDateTime();
+            return realtime == null ? at(day, hour, minute) : realtime.plusMinutes(minutesAfterRealtime)
+                    .toOffsetDateTime();
         }
     }
 

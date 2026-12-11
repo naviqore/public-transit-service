@@ -243,8 +243,7 @@ public class ServiceSubject implements Subject {
                 .sorted(Comparator.comparing(TripUpdate::tripId).thenComparing(TripUpdate::serviceDay))
                 .toList();
         for (TripUpdate tripUpdate : tripUpdates) {
-            org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(
-                    read.getTrips().get(tripUpdate.tripId()));
+            org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(read.getTrips().get(tripUpdate.tripId()));
             ZonedDateTime serviceDayStart = tripUpdate.serviceDay()
                     .atTime(LocalTime.NOON)
                     .atZone(trip.getRoute().getAgency().timezone())
@@ -256,8 +255,9 @@ public class ServiceSubject implements Subject {
                         .toInstant();
                 Instant arrival = serviceDayStart.plusSeconds(stopTimeUpdate.arrival().getTotalSeconds()).toInstant();
                 if (!stopTimeUpdate.skipped() && !departure.isBefore(from) && departure.isBefore(until)) {
-                    calls.add(stopTimes.get(i).stop().getId() + " " + departure.getEpochSecond() + " " +
-                            arrival.getEpochSecond() + " " + i + " " + stopTimes.size());
+                    calls.add(stopTimes.get(i)
+                            .stop()
+                            .getId() + " " + departure.getEpochSecond() + " " + arrival.getEpochSecond() + " " + i + " " + stopTimes.size());
                 }
             }
         }

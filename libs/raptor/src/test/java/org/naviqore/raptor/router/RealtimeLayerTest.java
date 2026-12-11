@@ -168,10 +168,7 @@ class RealtimeLayerTest {
     }
 
     private static String describe(Connection connection) {
-        return connection.getLegs()
-                .stream()
-                .map(RealtimeLayerTest::describeLeg)
-                .collect(Collectors.joining(", "));
+        return connection.getLegs().stream().map(RealtimeLayerTest::describeLeg).collect(Collectors.joining(", "));
     }
 
     private static String describeLeg(Leg leg) {
@@ -247,6 +244,22 @@ class RealtimeLayerTest {
         return connection.getRouteLegs().stream().map(Leg::getTripId).toList();
     }
 
+    // the router runs t1 and t2 on the reference day, whose services are 'weekday', and on the day after, whose
+    // services have the id of the reference date and 'weekday'; the layer switches t1 off on the reference day
+    private static RaptorAlgorithm switchedOffOnADayWhoseDatePrefixesTheServicesOfTheNext() {
+        RaptorConfig config = RaptorConfig.builder()
+                .daysToScan(1)
+                .maskProvider(new ServicesByDate(Map.of(DAY, "weekday", DAY.plusDays(1), DAY + "|weekday")))
+                .build();
+        RaptorRouterBuilder builder = RaptorRouter.builder(config);
+        Stream.of("A", "B", "C").forEach(builder::addStop);
+        builder.addRoute("R", ZONE_ID, ROUTE_R);
+        addTrip(builder, "R", "t1", ROUTE_R, 600, 610, 620);
+        addTrip(builder, "R", "t2", ROUTE_R, 630, 640, 650);
+        RaptorRouter router = builder.build();
+        return router.withRealtime(router.realtimeLayerBuilder().switchOff("R", "t1", DAY).build());
+    }
+
     private RaptorAlgorithm delayed(String tripId, int minutes) {
         RealtimeLayer.Builder layer = router.realtimeLayerBuilder();
         int[] scheduled = tripId.equals("t1") ? new int[]{600, 610, 620} : new int[]{630, 640, 650};
@@ -304,22 +317,6 @@ class RealtimeLayerTest {
 
         assertThat(trips(fastest(raptor, "A", "C", at(10, 0).minusDays(1)))).containsExactly("t2");
         assertThat(trips(fastest(raptor, "A", "C", at(10, 0)))).containsExactly("t1");
-    }
-
-    // the router runs t1 and t2 on the reference day, whose services are 'weekday', and on the day after, whose
-    // services have the id of the reference date and 'weekday'; the layer switches t1 off on the reference day
-    private static RaptorAlgorithm switchedOffOnADayWhoseDatePrefixesTheServicesOfTheNext() {
-        RaptorConfig config = RaptorConfig.builder()
-                .daysToScan(1)
-                .maskProvider(new ServicesByDate(Map.of(DAY, "weekday", DAY.plusDays(1), DAY + "|weekday")))
-                .build();
-        RaptorRouterBuilder builder = RaptorRouter.builder(config);
-        Stream.of("A", "B", "C").forEach(builder::addStop);
-        builder.addRoute("R", ZONE_ID, ROUTE_R);
-        addTrip(builder, "R", "t1", ROUTE_R, 600, 610, 620);
-        addTrip(builder, "R", "t2", ROUTE_R, 630, 640, 650);
-        RaptorRouter router = builder.build();
-        return router.withRealtime(router.realtimeLayerBuilder().switchOff("R", "t1", DAY).build());
     }
 
     @Test
@@ -400,8 +397,8 @@ class RealtimeLayerTest {
 
     @Test
     void rangeQuery_findsTheDelayedTripInTheWindow() {
-        List<Connection> connections = delayed("t1", 5).connectionRangeQuery(Map.of("A", at(10, 0)),
-                Map.of("C", 0), TimeType.DEPARTURE, Duration.ofHours(1), QueryConfig.defaults());
+        List<Connection> connections = delayed("t1", 5).connectionRangeQuery(Map.of("A", at(10, 0)), Map.of("C", 0),
+                TimeType.DEPARTURE, Duration.ofHours(1), QueryConfig.defaults());
 
         assertThat(connections).extracting(RealtimeLayerTest::trips)
                 .containsExactly(List.of("t1@realtime"), List.of("t2"));
@@ -410,8 +407,8 @@ class RealtimeLayerTest {
 
     @Test
     void isoline_reachesTheStopsOnTheDelayedTrip() {
-        Map<String, Connection> isolines = delayed("t1", 5).isolineQuery(Map.of("A", at(10, 0)),
-                TimeType.DEPARTURE, QueryConfig.defaults());
+        Map<String, Connection> isolines = delayed("t1", 5).isolineQuery(Map.of("A", at(10, 0)), TimeType.DEPARTURE,
+                QueryConfig.defaults());
 
         assertThat(trips(isolines.get("C"))).containsExactly("t1@realtime");
         assertThat(isolines.get("C").getArrivalTime()).isEqualTo(at(10, 25));
@@ -567,8 +564,8 @@ class RealtimeLayerTest {
                         realtimeTripId("s3", DAY.minusDays(1)), new int[]{686, 696}));
         Map<String, Set<LocalDate>> daysOff = new HashMap<>();
         realtimeTrips.keySet()
-                .forEach(id -> daysOff.computeIfAbsent(scheduledTripOf(id), _ -> new HashSet<>())
-                        .add(serviceDayOf(id)));
+                .forEach(
+                        id -> daysOff.computeIfAbsent(scheduledTripOf(id), _ -> new HashSet<>()).add(serviceDayOf(id)));
         daysOff.computeIfAbsent("s2", _ -> new HashSet<>()).add(DAY);
 
         RaptorRouter router = buildSplit(RaptorConfig.defaults(), tripTransfers, Map.of());
@@ -585,8 +582,8 @@ class RealtimeLayerTest {
         RaptorConfig rebuiltConfig = RaptorConfig.builder()
                 .maskProvider(new RealtimeTripMasker(daysOff, realtimeTrips.keySet()))
                 .build();
-        RaptorRouter rebuilt = buildSplit(rebuiltConfig,
-                withRealtimeTrips(tripTransfers, realtimeTrips.keySet()), realtimeTrips);
+        RaptorRouter rebuilt = buildSplit(rebuiltConfig, withRealtimeTrips(tripTransfers, realtimeTrips.keySet()),
+                realtimeTrips);
 
         assertThat(router.getLookup().routes().get("R")).hasSize(2);
         assertThat(answers(router.withRealtime(layer.build()))).isEqualTo(answers(rebuilt))

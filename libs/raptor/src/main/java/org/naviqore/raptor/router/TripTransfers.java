@@ -113,9 +113,8 @@ final class TripTransfers {
      */
     static TripTransfers none(int numberOfStops, int numberOfRouteStops, int numberOfRoutes) {
         return new TripTransfers(numberOfStops, List.of(), NO_SLOTS, new int[0][], new Group[0][], new int[0][],
-                new int[0][],
-                new int[][]{filled(numberOfRouteStops), filled(numberOfRouteStops)}, new Group[2][][], new int[2][][],
-                new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]},
+                new int[0][], new int[][]{filled(numberOfRouteStops), filled(numberOfRouteStops)}, new Group[2][][],
+                new int[2][][], new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]},
                 new BitSet[]{new BitSet(), new BitSet()},
                 new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]});
     }
@@ -296,9 +295,8 @@ final class TripTransfers {
         }
 
         int[][][] stopSlots = {new int[numberOfStops][], new int[numberOfStops][]};
-        forwardStopSlots.forEach((stopIdx, slots) -> stopSlots[FORWARD][stopIdx] = slots.stream()
-                .mapToInt(Integer::intValue)
-                .toArray());
+        forwardStopSlots.forEach(
+                (stopIdx, slots) -> stopSlots[FORWARD][stopIdx] = slots.stream().mapToInt(Integer::intValue).toArray());
         backwardStopSlots.forEach((stopIdx, slots) -> stopSlots[BACKWARD][stopIdx] = slots.stream()
                 .mapToInt(Integer::intValue)
                 .toArray());
@@ -354,7 +352,6 @@ final class TripTransfers {
             governingGroups[slot] = slotGroups;
             governedRoutes[slot] = Arrays.stream(slotGroups).mapToInt(governedRoute).toArray();
         }
-
 
         return new TripTransfers(numberOfStops, orderedGroups, slotStops.stream().mapToInt(Integer::intValue).toArray(),
                 governedRoutes, governingGroups, walkTargets, walksToOwnSlots, arrivalSlots, routeStopGroups, stopSlots,
@@ -628,8 +625,7 @@ final class TripTransfers {
          * naming trips name other trips.
          */
         private static Group merge(Group group, Group other) {
-            assert group.routeRule == other.routeRule && group.routeRuleSpecificity == other.routeRuleSpecificity :
-                    "the groups of the parts of a route have the same route rules";
+            assert group.routeRule == other.routeRule && group.routeRuleSpecificity == other.routeRuleSpecificity : "the groups of the parts of a route have the same route rules";
             group.pairMap.putAll(other.pairMap);
             group.fromTripRules.putAll(other.fromTripRules);
             group.toTripRules.putAll(other.toTripRules);
@@ -645,6 +641,26 @@ final class TripTransfers {
 
         private static IntStream keys(Map<Integer, Integer> rules) {
             return rules.keySet().stream().mapToInt(Integer::intValue);
+        }
+
+        /**
+         * Copies the rules naming trips of a route of this group to a derived group: as they are, or to the realtime
+         * trips of the trips they name on a realtime route.
+         *
+         * @param routeIdx         the route of this group.
+         * @param realtimeRouteIdx the realtime route, or NO_INDEX for the route itself.
+         */
+        private static void copyTripRules(Map<Integer, Integer> rules, Map<Integer, Integer> derivedRules, int routeIdx,
+                                          int realtimeRouteIdx, RealtimeTripIndex index) {
+            if (realtimeRouteIdx == NO_INDEX) {
+                derivedRules.putAll(rules);
+                return;
+            }
+            rules.forEach((position, rule) -> {
+                for (int trip : index.trips(realtimeRouteIdx, routeIdx, position)) {
+                    derivedRules.put(trip, rule);
+                }
+            });
         }
 
         /**
@@ -990,26 +1006,6 @@ final class TripTransfers {
             return derived;
         }
 
-        /**
-         * Copies the rules naming trips of a route of this group to a derived group: as they are, or to the realtime
-         * trips of the trips they name on a realtime route.
-         *
-         * @param routeIdx         the route of this group.
-         * @param realtimeRouteIdx the realtime route, or NO_INDEX for the route itself.
-         */
-        private static void copyTripRules(Map<Integer, Integer> rules, Map<Integer, Integer> derivedRules,
-                                          int routeIdx, int realtimeRouteIdx, RealtimeTripIndex index) {
-            if (realtimeRouteIdx == NO_INDEX) {
-                derivedRules.putAll(rules);
-                return;
-            }
-            rules.forEach((position, rule) -> {
-                for (int trip : index.trips(realtimeRouteIdx, routeIdx, position)) {
-                    derivedRules.put(trip, rule);
-                }
-            });
-        }
-
         private void add(int specificity, int fromPosition, int toPosition, int rule) {
             switch (specificity) {
                 case 1 -> pairMap.put(pair(fromPosition, toPosition), rule);
@@ -1077,10 +1073,6 @@ final class TripTransfers {
         // per realtime route: its trips by their scheduled trip
         private final List<Map<Long, int[]>> tripsByScheduledTrip = new ArrayList<>();
 
-        private static long key(int routeIdx, int position) {
-            return (long) routeIdx << 32 | (position & 0xFFFFFFFFL);
-        }
-
         private RealtimeTripIndex(RouteTraversal routeTraversal, RealtimeRoutes realtimeRoutes) {
             Route[] layerRoutes = routeTraversal.routes();
             Map<String, List<Integer>> realtimeRoutesById = new HashMap<>();
@@ -1115,6 +1107,10 @@ final class TripTransfers {
                     routes.put(routeIdx, withRealtime);
                 }
             }
+        }
+
+        private static long key(int routeIdx, int position) {
+            return (long) routeIdx << 32 | (position & 0xFFFFFFFFL);
         }
 
         /**

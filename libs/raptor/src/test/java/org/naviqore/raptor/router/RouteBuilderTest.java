@@ -203,7 +203,8 @@ class RouteBuilderTest {
     }
 
     /**
-     * A route of one stop, as trips with a single stop time make it: RAPTOR never boards its trips, as they go nowhere.
+     * A route of one stop, as trips with a single stop time make it: RAPTOR never boards its trips, as they go
+     * nowhere.
      */
     @Nested
     class SingleStopRoute {
