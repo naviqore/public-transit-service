@@ -73,6 +73,7 @@ the same queries: dates from its validity, hubs found by name and stops drawn at
 | `isolines`           | 20 isolines from random stops on a winter weekday at 08:00                                                                                                                                                                                               |
 | `window-isolines`    | 5 isolines with a time window of 60 minutes from hubs, departing and arriving                                                                                                                                                                            |
 | `window-connections` | 48 connections with a time window of 60 minutes between hubs and between random stops, departing and arriving                                                                                                                                            |
+| `realtime`           | Around the trips a realtime update changes, in the 4 hours after it (needs `--realtime`): connections from and to their calls and ends, connections between random stops, and 40 isolines from and to their calls                                        |
 
 The hubs are stations of the Swiss feed; on another feed, a name no stop has draws a random stop.
 
