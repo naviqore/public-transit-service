@@ -14,6 +14,9 @@ update has the vehicle arrive later than that trip leaves, as when the trip of i
 the next day that leaves 12 hours or more after the arrival is changed to by the next transfer rule, see
 [routing.md](routing.md#transfer-rules).
 
+Without realtime data, a query does a little more work than in 5.0, as the service looks up for each ride whether it has
+realtime data, so it may take a few percent longer, most of all an isoline, which maps tens of thousands of rides.
+
 ## Application
 
 Three properties configure the realtime feed; without `naviqore.gtfs.realtime.uri`, the application has no realtime
@@ -33,9 +36,10 @@ the static feed is downloaded and read.
 
 ## REST API
 
-Not breaking: an answer without realtime data has the fields of 5.0 with the same values, and the fields 5.1 adds: a
-trip has `realtime` and `canceled`, a stop time `skipped`, all false, the expected times are absent, and `GET /schedule`
-has `scheduleLoadedAt` and, if the static feed has a version, `scheduleVersion`.
+Not breaking: an answer without realtime data has the fields of 5.0 with the same values, except for linked trips over
+midnight (see Routing), and the fields 5.1 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false,
+the expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, if the static feed has a version,
+`scheduleVersion`.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data; a trip tells whether it has an update and whether it is canceled, and a stop time
