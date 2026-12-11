@@ -148,19 +148,17 @@ public class DtoMapper {
      * at the stops it skips.
      */
     private static Leg prepareDepartureConnectingLeg(org.naviqore.service.Connection serviceConnection) {
-        Leg legDto = DtoMapper.map(serviceConnection.getLegs().getLast());
+        org.naviqore.service.Leg serviceLeg = serviceConnection.getLegs().getLast();
+        Leg legDto = DtoMapper.map(serviceLeg);
 
-        if (legDto.getTrip() == null) {
+        if (!(serviceLeg instanceof org.naviqore.service.PublicTransitLeg ride) || legDto.getTrip() == null) {
             return legDto;
         }
 
-        assert legDto.getToStop() != null; // a ride ends at a stop
-        int stopTimeIndex = findStopTimeIndexInTrip(legDto.getTrip(), legDto.getToStop(), legDto.getArrivalTime(),
-                org.naviqore.service.TimeType.ARRIVAL);
-
         List<StopTime> stopTimes = Objects.requireNonNull(legDto.getTrip().getStopTimes());
-        int sourceIndex = stopTimeIndex - 1;
-        while (sourceIndex > 0 && stopTimes.get(sourceIndex).isSkipped()) {
+        int departureIndex = indexOf(ride, ride.getDeparture());
+        int sourceIndex = indexOf(ride, ride.getArrival()) - 1;
+        while (sourceIndex > departureIndex && stopTimes.get(sourceIndex).isSkipped()) {
             sourceIndex--;
         }
         StopTime sourceStopTime = stopTimes.get(sourceIndex);
@@ -176,19 +174,17 @@ public class DtoMapper {
      * connection). The second stop is the first one after that the trip does not skip.
      */
     private static Leg prepareArrivalConnectingLeg(org.naviqore.service.Connection serviceConnection) {
-        Leg legDto = DtoMapper.map(serviceConnection.getLegs().getFirst());
+        org.naviqore.service.Leg serviceLeg = serviceConnection.getLegs().getFirst();
+        Leg legDto = DtoMapper.map(serviceLeg);
 
-        if (legDto.getTrip() == null) {
+        if (!(serviceLeg instanceof org.naviqore.service.PublicTransitLeg ride) || legDto.getTrip() == null) {
             return legDto;
         }
 
-        assert legDto.getFromStop() != null; // a ride starts at a stop
-        int stopTimeIndex = findStopTimeIndexInTrip(legDto.getTrip(), legDto.getFromStop(), legDto.getDepartureTime(),
-                org.naviqore.service.TimeType.DEPARTURE);
-
         List<StopTime> stopTimes = Objects.requireNonNull(legDto.getTrip().getStopTimes());
-        int targetIndex = stopTimeIndex + 1;
-        while (targetIndex < stopTimes.size() - 1 && stopTimes.get(targetIndex).isSkipped()) {
+        int arrivalIndex = indexOf(ride, ride.getArrival());
+        int targetIndex = indexOf(ride, ride.getDeparture()) + 1;
+        while (targetIndex < arrivalIndex && stopTimes.get(targetIndex).isSkipped()) {
             targetIndex++;
         }
         StopTime targetStopTime = stopTimes.get(targetIndex);
@@ -217,30 +213,20 @@ public class DtoMapper {
     }
 
     /**
-     * Finds the index of a stop time within a trip matching a specific stop and time.
-     *
-     * @param trip     The trip to search in.
-     * @param stop     The stop to find.
-     * @param time     The time to match.
-     * @param timeType The type of time to match (DEPARTURE or ARRIVAL).
-     * @return The index of the stop time in the trip.
+     * Finds the position of the departure or arrival of a ride among the stop times of its trip, which it is one of. A
+     * trip may be at a stop twice at the same time, so the stop time is found as it is, not by its stop and time.
      */
-    private static int findStopTimeIndexInTrip(Trip trip, Stop stop, OffsetDateTime time,
-                                               org.naviqore.service.TimeType timeType) {
-        List<StopTime> stopTimes = trip.getStopTimes();
-        for (int i = 0; i < Objects.requireNonNull(stopTimes).size(); i++) {
-            StopTime stopTime = stopTimes.get(i);
-            if (stopTime.getStop().equals(stop)) {
-                if (timeType == org.naviqore.service.TimeType.DEPARTURE && stopTime.getDepartureTime().equals(time)) {
-                    return i;
-                } else if (timeType == org.naviqore.service.TimeType.ARRIVAL && stopTime.getArrivalTime()
-                        .equals(time)) {
-                    return i;
-                }
+    // stop times of two calls at the same stop at the same time are equal, so only the reference tells them apart
+    @SuppressWarnings("ReferenceEquality")
+    private static int indexOf(org.naviqore.service.PublicTransitLeg ride, org.naviqore.service.StopTime stopTime) {
+        List<org.naviqore.service.StopTime> stopTimes = ride.getTrip().getStopTimes();
+        for (int i = 0; i < stopTimes.size(); i++) {
+            if (stopTimes.get(i) == stopTime) {
+                return i;
             }
         }
 
-        throw new IllegalStateException("Stop time not found in trip.");
+        throw new IllegalStateException("The stop time of the ride is not one of its trip.");
     }
 
     private static class LegVisitorImpl implements LegVisitor<Leg> {

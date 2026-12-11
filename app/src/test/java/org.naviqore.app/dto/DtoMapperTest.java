@@ -41,9 +41,15 @@ class DtoMapperTest {
         return ServiceDayTime.parse(time);
     }
 
-    @BeforeEach
-    void setUp() throws Exception {
-        // a trip from A over B to C that skips B
+    private static StopTimeUpdate expected(String time, boolean skipped) {
+        return new StopTimeUpdate(time(time), time(time), skipped);
+    }
+
+    /**
+     * Builds the service with a trip through the given stops of A, B and C, at the given times, and its update.
+     */
+    private static PublicTransitService service(List<String> stops, List<String> times,
+                                                TripUpdate update) throws Exception {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
         builder.addAgency("agency", "Agency", "", ZONE_ID);
         builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
@@ -52,20 +58,34 @@ class DtoMapperTest {
         builder.addStop("C", "C", 47.2, 8.0);
         builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
         builder.addTrip("trip", "route", "daily", "C");
-        builder.addStopTime("trip", "A", time("10:00:00"), time("10:00:00"));
-        builder.addStopTime("trip", "B", time("10:10:00"), time("10:10:00"));
-        builder.addStopTime("trip", "C", time("10:20:00"), time("10:20:00"));
+        for (int i = 0; i < stops.size(); i++) {
+            builder.addStopTime("trip", stops.get(i), time(times.get(i)), time(times.get(i)));
+        }
         GtfsSchedule schedule = builder.build();
 
-        TripUpdate update = new TripUpdate("trip", DAY, false,
-                List.of(new StopTimeUpdate(time("10:05:00"), time("10:05:00"), false),
-                        new StopTimeUpdate(time("10:15:00"), time("10:15:00"), true),
-                        new StopTimeUpdate(time("10:25:00"), time("10:25:00"), false)));
         Instant timestamp = DAY.atTime(9, 0).atZone(ZONE_ID).toInstant();
-        service = new PublicTransitServiceFactory(ServiceConfig.builder()
+        return new PublicTransitServiceFactory(ServiceConfig.builder()
                 .timetableRepository(() -> schedule)
                 .realtimeRepository(_ -> new RealtimeUpdate(timestamp, List.of(update)))
                 .build()).create().withRealtime();
+    }
+
+    /**
+     * A trip at A twice at the same time, with B between, which skips its first call at A.
+     */
+    private static PublicTransitService setUpLoop() throws Exception {
+        return service(List.of("A", "B", "A", "C"), List.of("10:00:00", "10:00:00", "10:00:00", "10:10:00"),
+                new TripUpdate("trip", DAY, false,
+                        List.of(expected("10:00:00", true), expected("10:00:00", false), expected("10:00:00", false),
+                                expected("10:10:00", false))));
+    }
+
+    @BeforeEach
+    void setUp() throws Exception {
+        // a trip from A over B to C that skips B
+        service = service(List.of("A", "B", "C"), List.of("10:00:00", "10:10:00", "10:20:00"),
+                new TripUpdate("trip", DAY, false,
+                        List.of(expected("10:05:00", false), expected("10:15:00", true), expected("10:25:00", false))));
     }
 
     @Test
@@ -92,5 +112,32 @@ class DtoMapperTest {
         assertThat(leg.getToStop()).extracting(Stop::getId).isEqualTo("C");
         assertThat(leg.getArrivalTime()).isEqualTo(at(10, 20));
         assertThat(leg.getExpectedArrivalTime()).isEqualTo(at(10, 25));
+    }
+
+    @Test
+    void connectingLegOfADepartureIsoline_startsBeforeItsCall_ofATripAtTheStopTwiceAtTheSameTime() throws Exception {
+        service = setUpLoop();
+        Map<org.naviqore.service.Stop, org.naviqore.service.Connection> isolines = service.getIsolines(
+                service.getStopById("B"), at(10, 0), TimeType.DEPARTURE, REALTIME);
+        org.naviqore.service.Stop stop = service.getStopById("A");
+
+        Leg leg = DtoMapper.map(stop, isolines.get(stop), TimeType.DEPARTURE, false).getConnectingLeg();
+
+        assertThat(leg.getFromStop()).extracting(Stop::getId).isEqualTo("B");
+        assertThat(leg.getToStop()).extracting(Stop::getId).isEqualTo("A");
+    }
+
+    @Test
+    void connectingLegOfAnArrivalIsoline_endsAfterItsCall_ofATripAtTheStopTwiceAtTheSameTime() throws Exception {
+        service = setUpLoop();
+        Map<org.naviqore.service.Stop, org.naviqore.service.Connection> isolines = service.getIsolines(
+                service.getStopById("C"), at(10, 10), TimeType.ARRIVAL, REALTIME);
+        org.naviqore.service.Stop stop = service.getStopById("A");
+
+        Leg leg = DtoMapper.map(stop, isolines.get(stop), TimeType.ARRIVAL, false).getConnectingLeg();
+
+        assertThat(leg.getFromStop()).extracting(Stop::getId).isEqualTo("A");
+        assertThat(leg.getToStop()).extracting(Stop::getId).isEqualTo("C");
+        assertThat(leg.getArrivalTime()).isEqualTo(at(10, 10));
     }
 }
