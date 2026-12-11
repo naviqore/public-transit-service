@@ -41,8 +41,9 @@ import java.util.*;
  * that time; an update that gives no time, as it cancels the trip or gives delays only, is of the day on which the trip
  * runs closest to the time of the feed.
  * <p>
- * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, is
- * left out, and the reader logs how many were left out for which reason. If most trip updates name trips the timetable
+ * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, or
+ * its times are of another day, such as with a start date a day late, is left out, and the reader logs how many were
+ * left out for which reason and warns of those with times of another day. If most trip updates name trips the timetable
  * does not have, the feed likely refers to another version of the GTFS schedule, and the reader warns of that; a feed
  * whose header names another version than the feed_version of the timetable it refuses, as it does a feed without the
  * time of its header.
@@ -202,7 +203,7 @@ public class GtfsRealtimeReader {
         NOT_RUNNING,
         // the trip is added, duplicated or replaced, or run by frequency
         UNSUPPORTED,
-        // a time is before the start of the service day
+        // a time is of another day, such as with a start date a day late, see ExpectedStopTimes
         INVALID,
         // another update of the trip on the service day, which the later one replaces
         REPLACED
@@ -219,6 +220,7 @@ public class GtfsRealtimeReader {
         private final Map<Outcome, Integer> outcomes = new EnumMap<>(Outcome.class);
         private int unmatched;
         private int clamped;
+        private int movedToStart;
 
         private Reading(Timetable timetable, Instant timestamp) {
             this.timetable = timetable;
@@ -264,6 +266,9 @@ public class GtfsRealtimeReader {
                 if (expectedStopTimes.isClamped()) {
                     clamped++;
                 }
+                if (expectedStopTimes.isMovedToStart()) {
+                    movedToStart++;
+                }
                 update = new TripUpdate(trip.getId(), serviceDay, false, stopTimeUpdates);
             }
 
@@ -298,8 +303,17 @@ public class GtfsRealtimeReader {
             int total = outcomes.values().stream().mapToInt(Integer::intValue).sum();
             String message = """
                     Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of \
-                    their trip, {} trips with times moved later""";
-            log.info(message, total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped);
+                    their trip, {} trips with updates running backward moved later, {} with times shortly before \
+                    the start of their service day moved to it""";
+            log.info(message, total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped, movedToStart);
+
+            int invalid = outcomes.getOrDefault(Outcome.INVALID, 0);
+            if (invalid > 0) {
+                String warning = """
+                        {} trip updates give times of another day than their service day and are left out; their \
+                        start date may be wrong""";
+                log.warn(warning, invalid);
+            }
 
             int unknown = outcomes.getOrDefault(Outcome.UNKNOWN_TRIP, 0);
             if (unknown > total / 2) {

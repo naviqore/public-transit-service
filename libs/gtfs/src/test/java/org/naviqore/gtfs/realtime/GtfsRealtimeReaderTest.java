@@ -148,6 +148,8 @@ class GtfsRealtimeReaderTest {
         addTrip(builder, "platform", "daily", "A", "10:00:00", "10:00:00", "S1", "10:10:00", "10:10:00");
         addTrip(builder, "night", "daily", "A", "24:47:00", "24:47:00", "B", "24:57:00", "24:57:00");
         addTrip(builder, "early", "daily", "A", "00:01:00", "00:01:00", "B", "00:11:00", "00:11:00");
+        addTrip(builder, "late", "daily", "A", "23:40:00", "23:40:00", "B", "23:55:00", "23:55:00", "C", "24:20:00",
+                "24:20:00");
         addTrip(builder, "sunday", "sunday", "A", "10:00:00", "10:00:00", "B", "10:10:00", "10:10:00");
         // calls at A twice, with stop sequences that are not the positions of its stop times
         builder.addTrip("loop", "route", "daily", "A");
@@ -448,10 +450,41 @@ class GtfsRealtimeReaderTest {
     }
 
     @Test
-    void timeBeforeTheServiceDay_isMovedToItsStart() {
+    void timeShortlyBeforeTheServiceDay_isMovedToItsStart() {
         TripUpdate update = readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-120)))).get();
 
         assertThat(times(update)).containsExactly("00:00:00-00:00:00", "00:09:00-00:09:00");
+    }
+
+    @Test
+    void timeMoreThan15MinutesBeforeTheServiceDay_leavesTheTripAsScheduled() {
+        TripUpdate update = readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-960)))
+                .addStopTimeUpdate(stop("B").setArrival(delay(0)))).get();
+        assertThat(times(update)).containsExactly("00:00:00-00:00:00", "00:11:00-00:11:00");
+
+        assertThat(readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-961)))
+                .addStopTimeUpdate(stop("B").setArrival(delay(0))))).isEmpty();
+        assertThat(readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-36_000))))).isEmpty();
+    }
+
+    /**
+     * The updates have the start date of the day after the trips they mean, which are on their way after midnight, so
+     * their times are a day before those of the trips on the start date: of a trip leaving at 23:40 before the start of
+     * the service day, of one leaving at 24:47 half a day before its scheduled time.
+     */
+    @Test
+    void startDateADayLate_withTheTimesOfTheTripOfTheDayBefore_leavesTheTripAsScheduled() {
+        GtfsRealtime.TripUpdate.Builder late = tripUpdate("late").addStopTimeUpdate(
+                        stop("A").setDeparture(time(DAY, 23, 42)))
+                .addStopTimeUpdate(stop("B").setArrival(time(DAY, 23, 57)))
+                .addStopTimeUpdate(stop("C").setArrival(time(DAY.plusDays(1), 0, 22)));
+        late.getTripBuilder().setStartDate("20261215");
+        GtfsRealtime.TripUpdate.Builder night = tripUpdate("night").addStopTimeUpdate(
+                stop("A").setDeparture(time(DAY.plusDays(1), 0, 48)));
+        night.getTripBuilder().setStartDate("20261215");
+
+        assertThat(readTrip(late)).isEmpty();
+        assertThat(readTrip(night)).isEmpty();
     }
 
     @Test

@@ -384,10 +384,12 @@ it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /
   keeps as another. A delay is propagated to the following stops up to the next update, through a skipped stop but not
   past one without data; the stops from there on, and those before the first update unless the trip has a delay of its
   own, have no data: the trip is routed there as scheduled, without expected times. The times without an update of their
-  own are moved earlier where needed to keep them in order, the times of updates that run backward later, and a time
-  before the start of the service day, such as that of a trip expected early that leaves just after it, to the start; a
-  stop without data whose times are moved has them as expected times, as the trip is routed at them, so that its stop
-  times, its connections and the stop times of its stops agree. An update of another stop of the same station, such as
+  own are moved earlier where needed to keep them in order, the times of updates that run backward later, and a time up
+  to 15 minutes before the start of the service day, such as that of a trip expected early that leaves just after it,
+  to the start; a stop without data whose times are moved has them as expected times, as the trip is routed at them, so
+  that its stop times, its connections and the stop times of its stops agree. A time more than 15 minutes before the
+  start, or more than 12 hours before its scheduled time, is of another day, such as with a `start_date` a day late:
+  the trip runs as scheduled, and the reader warns of it. An update of another stop of the same station, such as
   another platform, or with an `assigned_stop_id`, updates the times at the scheduled stop: the trip is routed and shown
   at its scheduled stops. Trips the feed adds, duplicates or replaces are not read; the reader logs how many updates it
   left out for which reason. The feed has to refer to the version of the static feed the service is built from, since it

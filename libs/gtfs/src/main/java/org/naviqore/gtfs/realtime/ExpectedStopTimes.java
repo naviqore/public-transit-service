@@ -8,6 +8,7 @@ import org.naviqore.timetable.model.Trip;
 import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.type.ServiceDayTime;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,13 +31,21 @@ import java.util.OptionalInt;
  * smaller delay than the one propagated to the stops before it, or where an early stop is the first one updated: the
  * times of the stops without an update of their own are then moved earlier, as far as needed to keep the times of the
  * trip in order, as a trip cannot leave a stop after it arrives at the next. If the updates themselves run backward,
- * the later times are moved later, and the trip counts as clamped, as it does if a time is before the start of the
- * service day, where a trip leaving just after it is expected early: the time is moved to the start, from which the
- * times of the service day count. A stop without data whose times are moved has them as its expected times, as the trip
- * is routed at them, so that no answer gives it at its scheduled times.
+ * the later times are moved later, and the trip counts as clamped. A time shortly before the start of the service day,
+ * where a trip leaving just after it is expected early, is moved to the start, from which the times of the service day
+ * count. A stop without data whose times are moved has them as its expected times, as the trip is routed at them, so
+ * that no answer gives it at its scheduled times.
+ * <p>
+ * The updates cannot be applied if a time is of another day: too late for a time of the service day, more than
+ * {@link #MAXIMUM_BEFORE_START} before its start, or more than {@link #MAXIMUM_EARLINESS} before its scheduled time, as
+ * when the start date of the update is a day late and its times are those of the trip of the day before.
  */
 final class ExpectedStopTimes {
 
+    // how far before the start of the service day a time is moved to it, as a trip is expected at most this early
+    private static final long MAXIMUM_BEFORE_START = Duration.ofMinutes(15).toSeconds();
+    // how far before its scheduled time a time may be; a time half a day earlier is closer to that of the day before
+    private static final long MAXIMUM_EARLINESS = Duration.ofHours(12).toSeconds();
     // the timetable does not know the stop sequence of a stop time
     private static final int UNKNOWN_STOP_SEQUENCES = -2;
 
@@ -52,6 +61,7 @@ final class ExpectedStopTimes {
     private final boolean[] updated;
     private int unmatched;
     private boolean clamped;
+    private boolean movedToStart;
     private boolean invalid;
 
     /**
@@ -76,10 +86,14 @@ final class ExpectedStopTimes {
         return stop.getParent().<Stop>map(parent -> parent).orElse(stop).getId();
     }
 
+    private static boolean isOfAnotherDay(long time, ServiceDayTime scheduled) {
+        long earliest = Math.max(-MAXIMUM_BEFORE_START, scheduled.getTotalSeconds() - MAXIMUM_EARLINESS);
+        return time < earliest || time > Integer.MAX_VALUE;
+    }
+
     /**
      * Applies the updates of a trip update. It changes nothing if neither the trip update nor any of its stop time
-     * updates gives a time or skips a stop, and it cannot be applied if a time is too late for a time of the service
-     * day.
+     * updates gives a time or skips a stop, and it cannot be applied if a time is of another day.
      *
      * @param tripDelay       the delay of the trip, or null if the trip update has none.
      * @param stopTimeUpdates the stop time updates, in the order of the stops of the trip.
@@ -126,7 +140,12 @@ final class ExpectedStopTimes {
             return null;
         }
 
-        clamp();
+        moveEarlier();
+        if (isOfAnotherDay()) {
+            invalid = true;
+            return null;
+        }
+        moveLater();
         return toStopTimeUpdates();
     }
 
@@ -138,15 +157,21 @@ final class ExpectedStopTimes {
     }
 
     /**
-     * Checks whether times were moved later: those of updates that ran backward, or before the start of the service
-     * day.
+     * Checks whether times of updates that ran backward were moved later.
      */
     boolean isClamped() {
         return clamped;
     }
 
     /**
-     * Checks whether the updates cannot be applied, as a time is too late for a time of the service day.
+     * Checks whether times shortly before the start of the service day were moved to it.
+     */
+    boolean isMovedToStart() {
+        return movedToStart;
+    }
+
+    /**
+     * Checks whether the updates cannot be applied, as a time is of another day.
      */
     boolean isInvalid() {
         return invalid;
@@ -267,8 +292,8 @@ final class ExpectedStopTimes {
         return null;
     }
 
-    private void clamp() {
-        // move the times without an update of their own earlier, where a later time is earlier
+    // moves the times without an update of their own earlier, where a later time is earlier
+    private void moveEarlier() {
         for (int i = stopTimes.size() - 1; i >= 0; i--) {
             if (updated[i]) {
                 continue;
@@ -278,29 +303,48 @@ final class ExpectedStopTimes {
             }
             arrivals[i] = Math.min(arrivals[i], departures[i]);
         }
+    }
 
-        // move the times of updates that run backward later, and the times before the start of the service day to it
+    // whether a time is of another day, before the times are moved later, which moves them only up to times before
+    private boolean isOfAnotherDay() {
+        for (int i = 0; i < stopTimes.size(); i++) {
+            StopTime stopTime = stopTimes.get(i);
+            boolean arrivalOfAnotherDay = isOfAnotherDay(arrivals[i], stopTime.arrival());
+            if (arrivalOfAnotherDay || isOfAnotherDay(departures[i], stopTime.departure())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // moves the times before the start of the service day to it, and the times of updates that run backward later
+    private void moveLater() {
         long earliest = 0;
         for (int i = 0; i < stopTimes.size(); i++) {
             if (arrivals[i] < earliest) {
+                countMoved(arrivals[i]);
                 arrivals[i] = earliest;
-                clamped = true;
             }
             if (departures[i] < arrivals[i]) {
+                countMoved(departures[i]);
                 departures[i] = arrivals[i];
-                clamped = true;
             }
             earliest = departures[i];
         }
     }
 
-    private @Nullable List<StopTimeUpdate> toStopTimeUpdates() {
+    // counts a time moved later: one before the start of the service day, else one of an update that runs backward
+    private void countMoved(long time) {
+        if (time < 0) {
+            movedToStart = true;
+        } else {
+            clamped = true;
+        }
+    }
+
+    private List<StopTimeUpdate> toStopTimeUpdates() {
         List<StopTimeUpdate> stopTimeUpdates = new ArrayList<>(stopTimes.size());
         for (int i = 0; i < stopTimes.size(); i++) {
-            if (departures[i] > Integer.MAX_VALUE) {
-                invalid = true;
-                return null;
-            }
             StopTime stopTime = stopTimes.get(i);
             boolean arrivalMoved = arrivals[i] != stopTime.arrival().getTotalSeconds();
             boolean departureMoved = departures[i] != stopTime.departure().getTotalSeconds();
