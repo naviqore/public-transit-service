@@ -75,8 +75,10 @@ class RealtimeTest {
         return (Transfer) connection.getLegs().get(1);
     }
 
-    @BeforeEach
-    void setUp() throws IOException, InterruptedException {
+    /**
+     * A schedule of stops A, B and C, with a route to add trips to.
+     */
+    private static GtfsScheduleBuilder scheduleBuilder() {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
         builder.addAgency("agency", "Agency", "", ZONE_ID);
         builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
@@ -84,12 +86,24 @@ class RealtimeTest {
         builder.addStop("B", "B", 47.1, 8.0);
         builder.addStop("C", "C", 47.2, 8.0);
         builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
-        addTrip(builder, "first", "A", "10:00:00", "B", "10:10:00", "C", "10:20:00");
-        addTrip(builder, "second", "A", "10:30:00", "B", "10:40:00", "C", "10:50:00");
-        schedule = builder.build();
+        return builder;
+    }
 
+    @BeforeEach
+    void setUp() throws IOException, InterruptedException {
         timestamp = TIMESTAMP;
         tripUpdates = new ArrayList<>();
+        GtfsScheduleBuilder builder = scheduleBuilder();
+        addTrip(builder, "first", "A", "10:00:00", "B", "10:10:00", "C", "10:20:00");
+        addTrip(builder, "second", "A", "10:30:00", "B", "10:40:00", "C", "10:50:00");
+        setUp(builder);
+    }
+
+    /**
+     * Sets up the service with the schedule of a builder, without a realtime update.
+     */
+    private void setUp(GtfsScheduleBuilder builder) throws IOException, InterruptedException {
+        schedule = builder.build();
         service = new RaptorServiceInitializer(ServiceConfig.builder()
                 .timetableRepository(() -> schedule)
                 .realtimeRepository(_ -> new RealtimeUpdate(timestamp, tripUpdates))
@@ -121,21 +135,11 @@ class RealtimeTest {
      * Sets up a feeder from A to B, a walk from B to D nearby, and a connecting trip from D to C.
      */
     private void setUpWalkBetweenTrips() throws IOException, InterruptedException {
-        GtfsScheduleBuilder builder = GtfsSchedule.builder();
-        builder.addAgency("agency", "Agency", "", ZONE_ID);
-        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
-        builder.addStop("A", "A", 47.0, 8.0);
-        builder.addStop("B", "B", 47.1, 8.0);
+        GtfsScheduleBuilder builder = scheduleBuilder();
         builder.addStop("D", "D", 47.101, 8.0);
-        builder.addStop("C", "C", 47.2, 8.0);
-        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
         addTrip(builder, "feeder", "A", "10:00:00", "B", "10:10:00");
         addTrip(builder, "connecting", "D", "10:20:00", "C", "10:30:00");
-        schedule = builder.build();
-        service = new RaptorServiceInitializer(ServiceConfig.builder()
-                .timetableRepository(() -> schedule)
-                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
-                .build()).get();
+        setUp(builder);
     }
 
     @Test
@@ -252,19 +256,9 @@ class RealtimeTest {
 
     @Test
     void tripAtAStopTwiceAtTheSameTime_isRiddenFromTheCallItDoesNotSkip() throws Exception {
-        GtfsScheduleBuilder builder = GtfsSchedule.builder();
-        builder.addAgency("agency", "Agency", "", ZONE_ID);
-        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
-        builder.addStop("A", "A", 47.0, 8.0);
-        builder.addStop("B", "B", 47.1, 8.0);
-        builder.addStop("C", "C", 47.2, 8.0);
-        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        GtfsScheduleBuilder builder = scheduleBuilder();
         addTrip(builder, "loop", "A", "10:00:00", "B", "10:05:00", "A", "10:10:00", "C", "10:20:00");
-        schedule = builder.build();
-        service = new RaptorServiceInitializer(ServiceConfig.builder()
-                .timetableRepository(() -> schedule)
-                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
-                .build()).get();
+        setUp(builder);
         // late, the trip skips its first call at A and B, so that it is at A at 10:10 twice
         ServiceDayTime late = ServiceDayTime.parse("10:10:00");
         ServiceDayTime end = ServiceDayTime.parse("10:20:00");
@@ -278,6 +272,23 @@ class RealtimeTest {
         assertThat(ride.getDeparture().isSkipped()).isFalse();
         assertThat(ride.getDeparture().getDepartureTime()).isEqualTo(at(10, 10));
         assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 10));
+    }
+
+    @Test
+    void tripWithTheIdOfTheRealtimeTripOfAnother_leavesTheUpdatesOfTheOtherAsTheyAre() throws Exception {
+        String realtimeId = "first@realtime:" + DAY;
+        GtfsScheduleBuilder builder = scheduleBuilder();
+        addTrip(builder, "first", "A", "10:00:00", "B", "10:10:00", "C", "10:20:00");
+        addTrip(builder, realtimeId, "A", "10:30:00", "B", "10:40:00", "C", "10:50:00");
+        setUp(builder);
+        tripUpdates.add(delayed(trip("first"), 0, 5));
+        service = service.withRealtime();
+
+        PublicTransitLeg ride = ride(connection("A", "C", at(10, 0)));
+        assertThat(ride.getTrip().getId()).isEqualTo("first");
+        assertThat(ride.getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+        assertThat(ride(connection("A", "C", at(10, 6))).getTrip().getId()).isEqualTo(realtimeId);
+        assertThat(service.getTripById(realtimeId, DAY).isRealtime()).isFalse();
     }
 
     @Test
@@ -460,22 +471,12 @@ class RealtimeTest {
      */
     @Test
     void transferRuleOfADelayedTrip_appliesToItsRealtimeTrip() throws Exception {
-        GtfsScheduleBuilder builder = GtfsSchedule.builder();
-        builder.addAgency("agency", "Agency", "", ZONE_ID);
-        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
-        builder.addStop("A", "A", 47.0, 8.0);
-        builder.addStop("B", "B", 47.1, 8.0);
-        builder.addStop("C", "C", 47.2, 8.0);
-        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        GtfsScheduleBuilder builder = scheduleBuilder();
         addTrip(builder, "feeder", "A", "10:00:00", "B", "10:10:00");
         addTrip(builder, "refused", "B", "10:20:00", "C", "10:30:00");
         addTrip(builder, "later", "B", "10:40:00", "C", "10:50:00");
         builder.addTransfer("B", "B", null, null, "feeder", "refused", TransferType.NOT_POSSIBLE, null);
-        schedule = builder.build();
-        service = new RaptorServiceInitializer(ServiceConfig.builder()
-                .timetableRepository(() -> schedule)
-                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
-                .build()).get();
+        setUp(builder);
         tripUpdates.add(delayed(trip("feeder"), 0, 2));
         service = service.withRealtime();
 
@@ -492,22 +493,12 @@ class RealtimeTest {
      */
     @Test
     void transferRuleOfDelayedTripsOverMidnight_appliesToTheirRealtimeTrips() throws Exception {
-        GtfsScheduleBuilder builder = GtfsSchedule.builder();
-        builder.addAgency("agency", "Agency", "", ZONE_ID);
-        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), DAY.minusDays(7), DAY.plusDays(7));
-        builder.addStop("A", "A", 47.0, 8.0);
-        builder.addStop("B", "B", 47.1, 8.0);
-        builder.addStop("C", "C", 47.2, 8.0);
-        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        GtfsScheduleBuilder builder = scheduleBuilder();
         addTrip(builder, "feeder", "A", "23:50:00", "B", "24:10:00");
         addTrip(builder, "refused", "B", "00:20:00", "C", "00:30:00");
         addTrip(builder, "later", "B", "00:40:00", "C", "00:50:00");
         builder.addTransfer("B", "B", null, null, "feeder", "refused", TransferType.NOT_POSSIBLE, null);
-        schedule = builder.build();
-        service = new RaptorServiceInitializer(ServiceConfig.builder()
-                .timetableRepository(() -> schedule)
-                .realtimeRepository(_ -> new RealtimeUpdate(TIMESTAMP, tripUpdates))
-                .build()).get();
+        setUp(builder);
         tripUpdates.add(delayed(trip("feeder"), 0, 2));
         tripUpdates.add(delayed(trip("refused"), DAY.plusDays(1), 0, 2));
         service = service.withRealtime();

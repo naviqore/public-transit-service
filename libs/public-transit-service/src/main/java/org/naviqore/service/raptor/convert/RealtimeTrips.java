@@ -77,8 +77,7 @@ public final class RealtimeTrips {
 
         for (TripUpdate tripUpdate : update.getTripUpdates()) {
             Trip trip = schedule.getTrips().get(tripUpdate.tripId());
-            String id = getTripId(tripUpdate);
-            if (trip == null || schedule.getTrips().containsKey(id) || !isOf(tripUpdate, trip)) {
+            if (trip == null || !isOf(tripUpdate, trip)) {
                 leftOut++;
                 continue;
             }
@@ -94,8 +93,8 @@ public final class RealtimeTrips {
                 continue;
             }
 
-            RealtimeTrip realtimeTrip = new RealtimeTrip(id, trip, tripUpdate);
-            trips.put(id, realtimeTrip);
+            RealtimeTrip realtimeTrip = new RealtimeTrip(getTripId(schedule, tripUpdate), trip, tripUpdate);
+            trips.put(realtimeTrip.id(), realtimeTrip);
             tripTrips.computeIfAbsent(trip.getId(), _ -> new ArrayList<>()).add(realtimeTrip);
             List<? extends StopTime> stopTimes = trip.getStopTimes();
             for (int i = 0; i < stopTimes.size(); i++) {
@@ -123,8 +122,14 @@ public final class RealtimeTrips {
         this.maximumEarliness = earliness;
     }
 
-    private static String getTripId(TripUpdate tripUpdate) {
-        return tripUpdate.tripId() + REALTIME_SUFFIX + ":" + tripUpdate.serviceDay();
+    // the id of the realtime trip of an update: the id of its trip and its service day, with primes added while a trip
+    // of the timetable has it; its trip and service day can still be read from it, so no two updates share an id
+    private static String getTripId(Timetable schedule, TripUpdate tripUpdate) {
+        StringBuilder id = new StringBuilder(tripUpdate.tripId() + REALTIME_SUFFIX + ":" + tripUpdate.serviceDay());
+        while (schedule.getTrips().containsKey(id.toString())) {
+            id.append('\'');
+        }
+        return id.toString();
     }
 
     // an update that is not canceled has a stop time update for each stop time of the trip
