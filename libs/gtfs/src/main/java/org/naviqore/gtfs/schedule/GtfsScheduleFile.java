@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Getter
 enum GtfsScheduleFile {
-    // FEED_INFO("feed_info.txt", Presence.OPTIONAL),
+    FEED_INFO("feed_info.txt", Presence.OPTIONAL),
     // ATTRIBUTIONS("attributions.txt", Presence.OPTIONAL),
     AGENCY("agency.txt", Presence.REQUIRED),
     CALENDAR("calendar.txt", Presence.CONDITIONALLY_REQUIRED),

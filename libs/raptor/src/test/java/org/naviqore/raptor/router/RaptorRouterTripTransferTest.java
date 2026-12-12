@@ -1340,6 +1340,68 @@ class RaptorRouterTripTransferTest {
     }
 
     @Test
+    void anInSeatTransfer_continuesAsTheTripOfTheNextDayLeavingLessThan12HoursLater() {
+        // Q runs A - S at 19:50 every day, reaching S at 20:00 and setting down no one there; R runs S - T, picking up
+        // no one at S, on the day after the reference day only: the vehicle of Q continues as the R of the next day if
+        // that leaves less than 12 hours after Q arrives, else it is another vehicle
+        for (int seconds : new int[]{12 * 3600 - 1, 12 * 3600}) {
+            RaptorConfig raptorConfig = RaptorConfig.builder()
+                    .daysToScan(3)
+                    .maskProvider(new ServiceDaysMasker(Map.of("R", Set.of(1))))
+                    .build();
+            RaptorRouterBuilder builder = builder(raptorConfig, "A", "S", "T");
+            builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
+            builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "T"));
+            addTripOfTwoStops(builder, "Q", "Q-0", List.of("A", "S"), 19 * 60 + 50, true, false);
+            int departure = 20 * 3600 + seconds - 24 * 3600;
+            builder.addTrip("R-0", "R");
+            builder.addStopTime("R", "R-0", 0, "S", departure, departure, false, true);
+            builder.addStopTime("R", "R-0", 1, "T", departure + 600, departure + 600, true, true);
+            builder.addTripTransfer(trips("S", "Q-0", "S", "R-0", TripTransfer.Type.IN_SEAT, 0));
+            RaptorAlgorithm raptor = builder.build();
+            QueryConfig config = QueryConfig.defaults();
+
+            List<Connection> connections = route(raptor, Map.of("A", at(19, 40)), "T", config);
+            List<Connection> backward = raptor.connectionQuery(Map.of("T", at(24 + 9, 0)), Map.of("A", 0),
+                    TimeType.ARRIVAL, config);
+            if (seconds < 12 * 3600) {
+                assertEquals(List.of("Q-0", "R-0"), tripsOf(connections.getFirst()));
+                assertEquals(at(19, 50), connections.getFirst().getDepartureTime());
+                assertEquals(at(19, 50), backward.getFirst().getDepartureTime());
+            } else {
+                assertTrue(connections.isEmpty());
+                assertTrue(backward.isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void anInSeatTransfer_continuesAsNoTripOfTheNextDayLeavingAboutADayLater() {
+        // Q runs A - S at 08:05 every day, reaching S at 08:17, as a realtime update has it late, and setting down no
+        // one at S; R runs S - T at 08:12, picking up no one at S, on the day after the reference day only, as the R of
+        // the reference day is canceled: the vehicle of Q does not continue as the R of the next day, which leaves 23
+        // hours and 55 minutes after Q arrives, nor reaches the R of its own day
+        RaptorConfig raptorConfig = RaptorConfig.builder()
+                .daysToScan(3)
+                .maskProvider(new ServiceDaysMasker(Map.of("R", Set.of(1))))
+                .build();
+        RaptorRouterBuilder builder = builder(raptorConfig, "A", "S", "T");
+        builder.addRoute("Q", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("A", "S"));
+        builder.addRoute("R", RaptorRouterTestBuilder.DEFAULT_ZONE_ID, List.of("S", "T"));
+        builder.addTrip("Q-0", "Q");
+        builder.addStopTime("Q", "Q-0", 0, "A", 8 * 3600 + 5 * 60, 8 * 3600 + 5 * 60, true, false);
+        builder.addStopTime("Q", "Q-0", 1, "S", 8 * 3600 + 17 * 60, 8 * 3600 + 17 * 60, false, false);
+        addTripOfTwoStops(builder, "R", "R-0", List.of("S", "T"), 8 * 60 + 12, false, true);
+        builder.addTripTransfer(trips("S", "Q-0", "S", "R-0", TripTransfer.Type.IN_SEAT, 0));
+        RaptorAlgorithm raptor = builder.build();
+        QueryConfig config = QueryConfig.defaults();
+
+        assertTrue(route(raptor, Map.of("A", at(8, 0)), "T", config).isEmpty());
+        assertTrue(raptor.connectionQuery(Map.of("T", at(24 + 8, 30)), Map.of("A", 0), TimeType.ARRIVAL, config)
+                .isEmpty());
+    }
+
+    @Test
     void aLinkedTripOfAnotherServiceDay_isChangedToByTheNextRule() {
         // Q runs A - P at 09:50, reaching P at 10:00, on the reference day and the day before; R runs P - T at 10:02,
         // reaching T at 10:12, on the day before and the day after. The vehicle of Q continues as R, and the stop or a

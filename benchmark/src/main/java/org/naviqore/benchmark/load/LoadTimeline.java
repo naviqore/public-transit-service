@@ -13,6 +13,7 @@ import org.naviqore.benchmark.version.Version;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -26,7 +27,8 @@ import java.util.Locale;
  * spends its time on.
  * <p>
  * Outputs: the steps as a CSV file, the recording and its hot methods as a CSV file, and the steps, the times, the heap
- * and the hottest methods in the log.
+ * and the hottest methods in the log. With realtime updates, the service applies them after it is built, one after the
+ * other, and the log shows how long each took and the heap after it.
  */
 @UtilityClass
 @Slf4j
@@ -76,6 +78,13 @@ public class LoadTimeline {
         log.info("Read the feed in {} s, {} MB of heap after; built the service in {} s, {} MB of heap after",
                 seconds(read), megabytes(heapAfterRead - heapBefore), seconds(build),
                 megabytes(heapAfterBuild - heapBefore));
+        for (Path realtime : arguments.realtime()) {
+            long[] update = version.subject().realtime(realtime.toString());
+            long heapAfterUpdate = BenchmarkUtils.heapAfterGarbageCollection();
+            log.info("Applied the realtime update {} of {} in {} ms, {} ms of it reading the feed; {} MB of heap after",
+                    realtime.getFileName(), Instant.ofEpochSecond(update[2]), millis(update[0]), millis(update[1]),
+                    megabytes(heapAfterUpdate - heapBefore));
+        }
 
         HotMethods.Summary summary = HotMethods.summarize(file);
         HotMethods.write(summary, arguments.output(), feed, timestamp, "load_hot_methods");
@@ -108,6 +117,10 @@ public class LoadTimeline {
 
     private static String seconds(Phase phase) {
         return String.format(Locale.ROOT, "%.1f", (phase.end() - phase.start()) / MILLIS_PER_SECOND);
+    }
+
+    private static String millis(long nanos) {
+        return String.format(Locale.ROOT, "%,.0f", nanos / 1e6);
     }
 
     private static String megabytes(long bytes) {

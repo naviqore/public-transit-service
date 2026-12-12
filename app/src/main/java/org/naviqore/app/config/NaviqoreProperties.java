@@ -11,9 +11,9 @@ import org.springframework.boot.context.properties.bind.Name;
 
 /**
  * The configuration of the app, bound from the properties under {@code naviqore} and grouped by the component that
- * applies them: the app reads the GTFS feed ({@code gtfs}), the public transit service ({@code service}) and its RAPTOR
- * router ({@code raptor}) answer the queries, and the app limits the routing requests ({@code routing}) and serves the
- * home page ({@code home-page}). A setting of the service or the router that is not set takes the default of
+ * applies them: the app reads the GTFS feeds ({@code gtfs}), the public transit service ({@code service}) and its
+ * RAPTOR router ({@code raptor}) answer the queries, and the app limits the routing requests ({@code routing}) and
+ * serves the home page ({@code home-page}). A setting of the service or the router that is not set takes the default of
  * {@link ServiceConfig}.
  */
 @ConfigurationProperties(prefix = "naviqore")
@@ -27,7 +27,7 @@ public class NaviqoreProperties {
     private final HomePage homePage = new HomePage();
 
     /**
-     * The GTFS feed, which the app reads and updates.
+     * The GTFS feeds, static and realtime, which the app reads and updates.
      */
     @Getter
     public static class Gtfs {
@@ -37,6 +37,8 @@ public class NaviqoreProperties {
          */
         @Name("static")
         private final Static staticFeed = new Static();
+
+        private final Realtime realtime = new Realtime();
 
         /**
          * The static GTFS feed and its updates.
@@ -54,6 +56,29 @@ public class NaviqoreProperties {
              * Cron expression for updating the static GTFS feed, daily at 4 AM by default.
              */
             private String updateCron = "0 0 4 * * *";
+        }
+
+        /**
+         * The GTFS Realtime feed of trip updates of the static feed and its updates.
+         */
+        @Getter
+        @Setter
+        public static class Realtime {
+
+            /**
+             * URL or file path of the GTFS Realtime feed; empty by default, for no realtime updates.
+             */
+            private String uri = "";
+
+            /**
+             * Value of the Authorization header of the requests to the feed, such as a bearer token; empty for none.
+             */
+            private String authorization = "";
+
+            /**
+             * Cron expression for updating the realtime data, every minute by default.
+             */
+            private String updateCron = "0 * * * * *";
         }
     }
 

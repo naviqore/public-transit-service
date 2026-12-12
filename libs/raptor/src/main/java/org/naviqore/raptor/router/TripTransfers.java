@@ -29,6 +29,9 @@ import static org.naviqore.raptor.router.QueryState.NO_INDEX;
  * boarded by the walks and same stop transfer times of a stop after the arrivals at the stop and in its slots, except
  * after an arrival on a trip that a trip transfer of a restrictive group to the route applies to: that trip changes by
  * the rules of the group.
+ * <p>
+ * The trip transfers of a realtime layer are those of its router, with groups derived for its realtime routes, see
+ * {@link #withRealtimeRoutes}.
  */
 @Slf4j
 final class TripTransfers {
@@ -56,9 +59,16 @@ final class TripTransfers {
     private static final int[] NO_SLOTS = new int[0];
     private static final int[] NO_OFFSETS = new int[0];
     private static final boolean[] NO_CALLS = new boolean[0];
+    // the order of the groups by their stops and routes: from stop, from route, to stop and to route
+    private static final Comparator<Group> KEY_ORDER = Comparator.comparingInt((Group group) -> group.fromStopIdx)
+            .thenComparingInt(group -> group.fromRouteIdx)
+            .thenComparingInt(group -> group.toStopIdx)
+            .thenComparingInt(group -> group.toRouteIdx);
 
     private final int numberOfStops;
     private final int numberOfGroups;
+    // the groups in the order of their stops and routes, see Builder, which a realtime layer derives groups from
+    private final List<Group> orderedGroups;
     // per slot: the stop it is at, the routes a group of its arrival ends at there, sorted, and those groups
     private final int[] slotStops;
     private final int[][] governedRoutes;
@@ -78,12 +88,13 @@ final class TripTransfers {
     // per direction: the routes with a trip that a trip transfer from them names (routing backward: to them)
     private final boolean[][] routesNamingTrips;
 
-    private TripTransfers(int numberOfStops, int numberOfGroups, int[] slotStops, int[][] governedRoutes,
+    private TripTransfers(int numberOfStops, List<Group> orderedGroups, int[] slotStops, int[][] governedRoutes,
                           Group[][] governingGroups, int[][] walkTargets, int[][] walksToOwnSlots, int[][] arrivalSlots,
                           Group[][][] groups, int[][][] stopSlots, boolean[][] routesWithTransfers,
                           BitSet[] routeStopsWithTransfers, boolean[][] routesNamingTrips) {
         this.numberOfStops = numberOfStops;
-        this.numberOfGroups = numberOfGroups;
+        this.numberOfGroups = orderedGroups.size();
+        this.orderedGroups = orderedGroups;
         this.slotStops = slotStops;
         this.governedRoutes = governedRoutes;
         this.governingGroups = governingGroups;
@@ -101,9 +112,9 @@ final class TripTransfers {
      * Without any trip transfer.
      */
     static TripTransfers none(int numberOfStops, int numberOfRouteStops, int numberOfRoutes) {
-        return new TripTransfers(numberOfStops, 0, NO_SLOTS, new int[0][], new Group[0][], new int[0][], new int[0][],
-                new int[][]{filled(numberOfRouteStops), filled(numberOfRouteStops)}, new Group[2][][], new int[2][][],
-                new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]},
+        return new TripTransfers(numberOfStops, List.of(), NO_SLOTS, new int[0][], new Group[0][], new int[0][],
+                new int[0][], new int[][]{filled(numberOfRouteStops), filled(numberOfRouteStops)}, new Group[2][][],
+                new int[2][][], new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]},
                 new BitSet[]{new BitSet(), new BitSet()},
                 new boolean[][]{new boolean[numberOfRoutes], new boolean[numberOfRoutes]});
     }
@@ -116,6 +127,235 @@ final class TripTransfers {
 
     private static int direction(TimeType timeType) {
         return timeType == TimeType.DEPARTURE ? FORWARD : BACKWARD;
+    }
+
+    /**
+     * Whether a call of a route can be boarded at for a change, or for the route a group starts from, left.
+     */
+    private static boolean isRegular(RouteTraversal routeTraversal, int routeStopIdx, boolean to) {
+        return (to ? routeTraversal.boardingAllowed() : routeTraversal.alightingAllowed())[routeStopIdx];
+    }
+
+    /**
+     * Finds where a route calls at a stop: the positions it picks up passengers at, but not at its end, or for the
+     * route a group starts from, those it sets them down at, but not at its start. A group that lets the rider stay on
+     * board takes every call but the end (start), as staying on board is neither.
+     *
+     * @param to whether the route is the one the group ends at.
+     */
+    private static int[] findOffsets(Group group, boolean to, RouteTraversal routeTraversal) {
+        int routeIdx = to ? group.toRouteIdx : group.fromRouteIdx;
+        int stopIdx = to ? group.toStopIdx : group.fromStopIdx;
+        int numberOfStops = routeTraversal.numberOfStops(routeIdx);
+        return IntStream.range(to ? 0 : 1, to ? numberOfStops - 1 : numberOfStops).filter(offset -> {
+            int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+            return routeTraversal.routeStops()[routeStopIdx] == stopIdx && (group.inSeat || isRegular(routeTraversal,
+                    routeStopIdx, to));
+        }).toArray();
+    }
+
+    private static boolean[] findRegularCalls(Group group, int[] offsets, boolean to, RouteTraversal routeTraversal) {
+        int firstRouteStopIdx = routeTraversal.firstRouteStops()[to ? group.toRouteIdx : group.fromRouteIdx];
+        boolean[] regular = new boolean[offsets.length];
+        for (int i = 0; i < offsets.length; i++) {
+            regular[i] = isRegular(routeTraversal, firstRouteStopIdx + offsets[i], to);
+        }
+        return regular;
+    }
+
+    /**
+     * Sets where the routes of a complete group call at its stops, see {@link #findOffsets}.
+     */
+    private static void setCalls(Group group, RouteTraversal routeTraversal) {
+        group.toOffsets = findOffsets(group, true, routeTraversal);
+        group.fromOffsets = findOffsets(group, false, routeTraversal);
+        group.toBoarding = findRegularCalls(group, group.toOffsets, true, routeTraversal);
+        group.fromAlighting = findRegularCalls(group, group.fromOffsets, false, routeTraversal);
+    }
+
+    /**
+     * Marks the routes with trips that a trip transfer from them names, and routing backward to them.
+     */
+    private static void nameTrips(Collection<Group> groups, boolean[][] routesNamingTrips) {
+        for (Group group : groups) {
+            routesNamingTrips[FORWARD][group.fromRouteIdx] |= group.fromPositions.length > 0;
+            routesNamingTrips[BACKWARD][group.toRouteIdx] |= group.toPositions.length > 0;
+        }
+    }
+
+    /**
+     * Assembles complete groups for the search: the groups each route stop starts, the slots of the arrivals of the
+     * routes with restrictive groups and of the walks from them, and the routes and route stops that take part in trip
+     * transfers.
+     *
+     * @param orderedGroups     the groups in the order of their stops and routes, see {@link Builder}.
+     * @param stopContext       the stops, without slots.
+     * @param routeTraversal    the routes.
+     * @param routesNamingTrips per direction, the routes with trips that a trip transfer from them names (routing
+     *                          backward: to them).
+     */
+    private static TripTransfers assemble(List<Group> orderedGroups, StopContext stopContext,
+                                          RouteTraversal routeTraversal, boolean[][] routesNamingTrips) {
+        int numberOfStops = stopContext.stops().length;
+        int numberOfRouteStops = routeTraversal.routeStops().length;
+        int numberOfRoutes = routeTraversal.routes().length;
+        if (orderedGroups.isEmpty()) {
+            return none(numberOfStops, numberOfRouteStops, numberOfRoutes);
+        }
+
+        // the origins of the groups: forward the route at the stop a group starts at, backward the one it ends at
+        Map<List<Integer>, List<Group>> forwardGroups = new LinkedHashMap<>();
+        Map<List<Integer>, List<Group>> backwardGroups = new LinkedHashMap<>();
+        for (Group group : orderedGroups) {
+            List<Integer> forwardOrigin = List.of(group.fromStopIdx, group.fromRouteIdx);
+            List<Integer> backwardOrigin = List.of(group.toStopIdx, group.toRouteIdx);
+            forwardGroups.computeIfAbsent(forwardOrigin, _ -> new ArrayList<>()).add(group);
+            backwardGroups.computeIfAbsent(backwardOrigin, _ -> new ArrayList<>()).add(group);
+        }
+        List<List<Integer>> forwardOrigins = new ArrayList<>(forwardGroups.keySet());
+        List<List<Integer>> backwardOrigins = new ArrayList<>(backwardGroups.keySet());
+        forwardOrigins.sort(Builder::compareKeys);
+        backwardOrigins.sort(Builder::compareKeys);
+
+        // the slots: of the arrivals of each origin, and of the walks from them to the stops their groups end at
+        List<Integer> slotStops = new ArrayList<>();
+        List<Group[]> governing = new ArrayList<>();
+        List<int[]> walkStops = new ArrayList<>();
+        List<int[]> walkSlotIndices = new ArrayList<>();
+        int[][] arrivalSlots = {filled(numberOfRouteStops), filled(numberOfRouteStops)};
+        Group[][][] routeStopGroups = {new Group[numberOfRouteStops][], new Group[numberOfRouteStops][]};
+        Map<Integer, List<Integer>> forwardStopSlots = new TreeMap<>();
+        Map<Integer, List<Integer>> backwardStopSlots = new TreeMap<>();
+        // the slots of the search departing come first
+        int forwardSlots = 0;
+
+        for (int d = FORWARD; d <= BACKWARD; d++) {
+            boolean forward = d == FORWARD;
+            if (!forward) {
+                forwardSlots = slotStops.size();
+            }
+            Map<List<Integer>, List<Group>> originGroups = forward ? forwardGroups : backwardGroups;
+            Map<Integer, List<Integer>> stopSlots = forward ? forwardStopSlots : backwardStopSlots;
+            for (List<Integer> origin : forward ? forwardOrigins : backwardOrigins) {
+                int stopIdx = origin.get(0);
+                int routeIdx = origin.get(1);
+                List<Group> originGroupList = Objects.requireNonNull(originGroups.get(origin));
+
+                // the route stops of the origin start its groups
+                for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                    int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                    if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
+                        routeStopGroups[d][routeStopIdx] = originGroupList.toArray(NO_GROUPS);
+                    }
+                }
+                if (originGroupList.stream().noneMatch(group -> group.restrictive)) {
+                    continue;
+                }
+
+                // the arrival slot: the restrictive groups at the stop itself
+                int arrivalSlot = numberOfStops + slotStops.size();
+                slotStops.add(stopIdx);
+                governing.add(originGroupList.stream()
+                        .filter(group -> group.restrictive && group.isAtOneStop())
+                        .toArray(Group[]::new));
+                stopSlots.computeIfAbsent(stopIdx, _ -> new ArrayList<>()).add(arrivalSlot);
+
+                // the walk slots, at the other stops of the restrictive groups
+                TreeMap<Integer, List<Group>> byOtherStop = new TreeMap<>();
+                for (Group group : originGroupList) {
+                    if (group.restrictive && !group.isAtOneStop()) {
+                        byOtherStop.computeIfAbsent(forward ? group.toStopIdx : group.fromStopIdx,
+                                _ -> new ArrayList<>()).add(group);
+                    }
+                }
+                int[] targets = new int[byOtherStop.size()];
+                int[] targetSlots = new int[byOtherStop.size()];
+                walkStops.add(targets);
+                walkSlotIndices.add(targetSlots);
+                int i = 0;
+                for (Map.Entry<Integer, List<Group>> entry : byOtherStop.entrySet()) {
+                    int walkSlot = numberOfStops + slotStops.size();
+                    slotStops.add(entry.getKey());
+                    governing.add(entry.getValue().toArray(Group[]::new));
+                    walkStops.add(null);
+                    walkSlotIndices.add(null);
+                    stopSlots.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(walkSlot);
+                    targets[i] = entry.getKey();
+                    targetSlots[i++] = walkSlot;
+                }
+
+                // the arrivals at the route stops of the origin go to the slot
+                for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                    int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                    if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
+                        arrivalSlots[d][routeStopIdx] = arrivalSlot;
+                    }
+                }
+            }
+        }
+
+        int[][][] stopSlots = {new int[numberOfStops][], new int[numberOfStops][]};
+        forwardStopSlots.forEach(
+                (stopIdx, slots) -> stopSlots[FORWARD][stopIdx] = slots.stream().mapToInt(Integer::intValue).toArray());
+        backwardStopSlots.forEach((stopIdx, slots) -> stopSlots[BACKWARD][stopIdx] = slots.stream()
+                .mapToInt(Integer::intValue)
+                .toArray());
+
+        boolean[][] routesWithTransfers = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
+        BitSet[] routeStopsWithTransfers = {new BitSet(numberOfRouteStops), new BitSet(numberOfRouteStops)};
+        for (int d = FORWARD; d <= BACKWARD; d++) {
+            for (int routeIdx = 0; routeIdx < numberOfRoutes; routeIdx++) {
+                for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
+                    int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
+                    int stopIdx = routeTraversal.routeStops()[routeStopIdx];
+                    if (routeStopGroups[d][routeStopIdx] != null || stopSlots[d][stopIdx] != null) {
+                        routesWithTransfers[d][routeIdx] = true;
+                        routeStopsWithTransfers[d].set(routeStopIdx);
+                    }
+                }
+            }
+        }
+
+        // per slot of an arrival, where each walk of its stop lands: the walk slots of the stops its groups end at
+        int[][] walkTargets = new int[slotStops.size()][];
+        int[][] walksToOwnSlots = new int[slotStops.size()][];
+        for (int slot = 0; slot < slotStops.size(); slot++) {
+            int[] targetStops = walkStops.get(slot);
+            if (targetStops == null || targetStops.length == 0) {
+                continue;
+            }
+            TimeType timeType = slot < forwardSlots ? TimeType.DEPARTURE : TimeType.ARRIVAL;
+            Stop stop = stopContext.stops()[slotStops.get(slot)];
+            Transfer[] walks = stopContext.transfers(timeType);
+            int[] targets = new int[stop.numberOfTransfers(timeType)];
+            List<Integer> toOwnSlots = new ArrayList<>();
+            for (int walk = 0; walk < targets.length; walk++) {
+                int targetStopIdx = walks[stop.transferIdx(timeType) + walk].targetStopIdx();
+                int i = Arrays.binarySearch(targetStops, targetStopIdx);
+                targets[walk] = i < 0 ? targetStopIdx : walkSlotIndices.get(slot)[i];
+                if (i >= 0) {
+                    toOwnSlots.add(walk);
+                }
+            }
+            walkTargets[slot] = targets;
+            walksToOwnSlots[slot] = toOwnSlots.stream().mapToInt(Integer::intValue).toArray();
+        }
+
+        // per slot, the groups by the route they end at (routing backward: start from), each one route at the stop
+        int[][] governedRoutes = new int[governing.size()][];
+        Group[][] governingGroups = new Group[governing.size()][];
+        for (int slot = 0; slot < governing.size(); slot++) {
+            boolean forward = slot < forwardSlots;
+            ToIntFunction<Group> governedRoute = forward ? group -> group.toRouteIdx : group -> group.fromRouteIdx;
+            Group[] slotGroups = governing.get(slot);
+            Arrays.sort(slotGroups, Comparator.comparingInt(governedRoute));
+            governingGroups[slot] = slotGroups;
+            governedRoutes[slot] = Arrays.stream(slotGroups).mapToInt(governedRoute).toArray();
+        }
+
+        return new TripTransfers(numberOfStops, orderedGroups, slotStops.stream().mapToInt(Integer::intValue).toArray(),
+                governedRoutes, governingGroups, walkTargets, walksToOwnSlots, arrivalSlots, routeStopGroups, stopSlots,
+                routesWithTransfers, routeStopsWithTransfers, routesNamingTrips);
     }
 
     /**
@@ -220,6 +460,88 @@ final class TripTransfers {
     }
 
     /**
+     * The trip transfers with the realtime routes of a realtime layer (see {@link RealtimeLayer}), whose realtime trips
+     * change as the scheduled trips they run in place of, as if the router had been built with them: for each group of
+     * a route with realtime routes, a group is derived with each realtime route of that route in its place. The rules
+     * of the routes apply as they are, a rule naming a trip applies to the realtime trips of that trip, and a rule
+     * naming two trips to them and their realtime trips on any service days, as to the trips. The groups of the router
+     * are kept, with their routes numbered as in the layer, and all are assembled anew in the order of their stops and
+     * routes, as the router assembles its groups.
+     *
+     * @param stopContext    the stops of the layer, without slots.
+     * @param routeTraversal the routes of the layer.
+     * @param realtimeRoutes the realtime routes.
+     */
+    TripTransfers withRealtimeRoutes(StopContext stopContext, RouteTraversal routeTraversal,
+                                     RealtimeRoutes realtimeRoutes) {
+        int[] routeIndices = realtimeRoutes.routeIndices();
+        RealtimeTripIndex index = new RealtimeTripIndex(routeTraversal, realtimeRoutes);
+        List<Group> groups = new ArrayList<>(orderedGroups.size());
+        // the groups of a realtime route in place of a route split by the router gather the rules of its parts
+        Map<List<Integer>, Group> derived = new HashMap<>();
+        for (Group routerGroup : orderedGroups) {
+            Group group = routerGroup.withRoutes(routeIndices[routerGroup.fromRouteIdx],
+                    routeIndices[routerGroup.toRouteIdx]);
+            groups.add(group);
+            for (int fromRouteIdx : index.withRealtimeRoutes(group.fromRouteIdx)) {
+                for (int toRouteIdx : index.withRealtimeRoutes(group.toRouteIdx)) {
+                    if (fromRouteIdx == group.fromRouteIdx && toRouteIdx == group.toRouteIdx) {
+                        continue;
+                    }
+                    Group derivedGroup = group.derive(fromRouteIdx, toRouteIdx, index);
+                    if (derivedGroup != null) {
+                        derived.merge(List.of(group.fromStopIdx, fromRouteIdx, group.toStopIdx, toRouteIdx),
+                                derivedGroup, Group::merge);
+                    }
+                }
+            }
+        }
+
+        for (Group group : derived.values()) {
+            group.complete();
+            setCalls(group, routeTraversal);
+            group.restrictive = group.isRestrictive();
+        }
+        int numberOfRoutes = routeTraversal.routes().length;
+        boolean[][] layerRoutesNamingTrips = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
+        for (int routeIdx = 0; routeIdx < routeIndices.length; routeIdx++) {
+            layerRoutesNamingTrips[FORWARD][routeIndices[routeIdx]] = routesNamingTrips[FORWARD][routeIdx];
+            layerRoutesNamingTrips[BACKWARD][routeIndices[routeIdx]] = routesNamingTrips[BACKWARD][routeIdx];
+        }
+        nameTrips(derived.values(), layerRoutesNamingTrips);
+        // a derived group names a trip of a route of the router only where its group does, so the groups of the router
+        // stay as they are
+        assert namesTripsAsTheRouter(routeIndices, layerRoutesNamingTrips) : "derived groups name other trips";
+        for (Group group : derived.values()) {
+            group.findHowTripsDiffer(layerRoutesNamingTrips);
+        }
+
+        groups.addAll(derived.values());
+        groups.sort(KEY_ORDER);
+        for (int i = 0; i < groups.size(); i++) {
+            groups.get(i).index = i;
+        }
+        log.debug("Derived {} groups of trip transfers for {} realtime routes", derived.size(),
+                realtimeRoutes.numberOfRoutes());
+
+        return assemble(groups, stopContext, routeTraversal, layerRoutesNamingTrips);
+    }
+
+    /**
+     * Whether the routes of the router name trips in a realtime layer as they do in the router.
+     */
+    private boolean namesTripsAsTheRouter(int[] routeIndices, boolean[][] layerRoutesNamingTrips) {
+        for (int routeIdx = 0; routeIdx < routeIndices.length; routeIdx++) {
+            for (int d = FORWARD; d <= BACKWARD; d++) {
+                if (layerRoutesNamingTrips[d][routeIndices[routeIdx]] != routesNamingTrips[d][routeIdx]) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
      * The trip transfers from the trips of one route at a stop to those of another route at a stop.
      * <p>
      * The rule of a pair of trips is a minimum time in seconds, or {@link #IN_SEAT}, {@link #NOT_POSSIBLE},
@@ -235,10 +557,10 @@ final class TripTransfers {
         final int toStopIdx;
         final int toRouteIdx;
         private final Map<Long, Integer> pairMap = new HashMap<>();
-        private final Map<Integer, Integer> fromTripRules = new HashMap<>();
-        private final Map<Integer, Integer> toTripRules = new HashMap<>();
-        private final Map<Integer, Integer> fromTripAnyRules = new HashMap<>();
-        private final Map<Integer, Integer> toTripAnyRules = new HashMap<>();
+        private final Map<Integer, Integer> fromTripRules;
+        private final Map<Integer, Integer> toTripRules;
+        private final Map<Integer, Integer> fromTripAnyRules;
+        private final Map<Integer, Integer> toTripAnyRules;
         // the number of the group among the groups of the router
         int index = NO_INDEX;
         // where the search boards the route the group ends at (routing backward: starts from): at each of its calls at
@@ -276,14 +598,40 @@ final class TripTransfers {
         private int[] furtherToPositions = NO_SLOTS;
 
         Group(int fromStopIdx, int fromRouteIdx, int toStopIdx, int toRouteIdx) {
+            this(fromStopIdx, fromRouteIdx, toStopIdx, toRouteIdx, new HashMap<>(), new HashMap<>(), new HashMap<>(),
+                    new HashMap<>());
+        }
+
+        private Group(int fromStopIdx, int fromRouteIdx, int toStopIdx, int toRouteIdx,
+                      Map<Integer, Integer> fromTripRules, Map<Integer, Integer> toTripRules,
+                      Map<Integer, Integer> fromTripAnyRules, Map<Integer, Integer> toTripAnyRules) {
             this.fromStopIdx = fromStopIdx;
             this.fromRouteIdx = fromRouteIdx;
             this.toStopIdx = toStopIdx;
             this.toRouteIdx = toRouteIdx;
+            this.fromTripRules = fromTripRules;
+            this.toTripRules = toTripRules;
+            this.fromTripAnyRules = fromTripAnyRules;
+            this.toTripAnyRules = toTripAnyRules;
         }
 
         private static long pair(int fromPosition, int toPosition) {
             return (long) fromPosition << 32 | (toPosition & 0xFFFFFFFFL);
+        }
+
+        /**
+         * Gathers the rules of two groups derived for the same routes at the same stops, from groups of the router of
+         * routes it splits, see {@link TripTransfers#withRealtimeRoutes}: their route rules are the same, their rules
+         * naming trips name other trips.
+         */
+        private static Group merge(Group group, Group other) {
+            assert group.routeRule == other.routeRule && group.routeRuleSpecificity == other.routeRuleSpecificity : "the groups of the parts of a route have the same route rules";
+            group.pairMap.putAll(other.pairMap);
+            group.fromTripRules.putAll(other.fromTripRules);
+            group.toTripRules.putAll(other.toTripRules);
+            group.fromTripAnyRules.putAll(other.fromTripAnyRules);
+            group.toTripAnyRules.putAll(other.toTripAnyRules);
+            return group;
         }
 
         // the maps are mostly empty: then a look-up neither boxes nor hashes the position
@@ -293,6 +641,26 @@ final class TripTransfers {
 
         private static IntStream keys(Map<Integer, Integer> rules) {
             return rules.keySet().stream().mapToInt(Integer::intValue);
+        }
+
+        /**
+         * Copies the rules naming trips of a route of this group to a derived group: as they are, or to the realtime
+         * trips of the trips they name on a realtime route.
+         *
+         * @param routeIdx         the route of this group.
+         * @param realtimeRouteIdx the realtime route, or NO_INDEX for the route itself.
+         */
+        private static void copyTripRules(Map<Integer, Integer> rules, Map<Integer, Integer> derivedRules, int routeIdx,
+                                          int realtimeRouteIdx, RealtimeTripIndex index) {
+            if (realtimeRouteIdx == NO_INDEX) {
+                derivedRules.putAll(rules);
+                return;
+            }
+            rules.forEach((position, rule) -> {
+                for (int trip : index.trips(realtimeRouteIdx, routeIdx, position)) {
+                    derivedRules.put(trip, rule);
+                }
+            });
         }
 
         /**
@@ -419,6 +787,19 @@ final class TripTransfers {
         }
 
         /**
+         * Finds whether the trips of the routes of the group differ in what they lead to along it (see
+         * {@link #leadsFurtherByTrip}), and which ones lead further, see {@link #findTripsLeadingFurther}.
+         *
+         * @param routesNamingTrips per direction, the routes with trips that a trip transfer from them names (routing
+         *                          backward: to them).
+         */
+        private void findHowTripsDiffer(boolean[][] routesNamingTrips) {
+            fromTripsDiffer = fromPositions.length > 0 && routesNamingTrips[FORWARD][toRouteIdx];
+            toTripsDiffer = toPositions.length > 0 && routesNamingTrips[BACKWARD][fromRouteIdx];
+            findTripsLeadingFurther();
+        }
+
+        /**
          * Finds the trips that a trip transfer naming them lets change where the trips none names may not, or sooner. A
          * trip none names changes to a trip of the other route by the trip transfers that do not name it; a trip named
          * in a pair leads further if the pair takes less time than those, and a trip with a trip transfer for all its
@@ -542,6 +923,89 @@ final class TripTransfers {
             return routeRule == NO_RULE ? DEFAULT : routeRule;
         }
 
+        /**
+         * This group with its routes numbered as in a realtime layer, see {@link TripTransfers#withRealtimeRoutes}: it
+         * shares the rules and what is known of them.
+         */
+        private Group withRoutes(int layerFromRouteIdx, int layerToRouteIdx) {
+            Group group = new Group(fromStopIdx, layerFromRouteIdx, toStopIdx, layerToRouteIdx, fromTripRules,
+                    toTripRules, fromTripAnyRules, toTripAnyRules);
+            group.toOffsets = toOffsets;
+            group.fromOffsets = fromOffsets;
+            group.toBoarding = toBoarding;
+            group.fromAlighting = fromAlighting;
+            group.inSeat = inSeat;
+            group.restrictive = restrictive;
+            group.defaultTime = defaultTime;
+            group.stopTime = stopTime;
+            group.pairs = pairs;
+            group.pairRules = pairRules;
+            group.fromPositions = fromPositions;
+            group.toPositions = toPositions;
+            group.routeRule = routeRule;
+            group.routeRuleSpecificity = routeRuleSpecificity;
+            group.fromTripsDiffer = fromTripsDiffer;
+            group.toTripsDiffer = toTripsDiffer;
+            group.pairsByTo = pairsByTo;
+            group.furtherFromPositions = furtherFromPositions;
+            group.furtherToPositions = furtherToPositions;
+            return group;
+        }
+
+        /**
+         * Derives the group of a realtime route in place of one route of the group or both, or null if no rule of it
+         * applies there, see {@link TripTransfers#withRealtimeRoutes}. The stops and their times are those of this
+         * group, whose routes are numbered as in the layer.
+         *
+         * @param fromRouteIdx the route the derived group starts from: that of this group, or a realtime route of its
+         *                     route.
+         * @param toRouteIdx   the route the derived group ends at.
+         */
+        private @Nullable Group derive(int fromRouteIdx, int toRouteIdx, RealtimeTripIndex index) {
+            boolean fromRealtime = fromRouteIdx != this.fromRouteIdx;
+            boolean toRealtime = toRouteIdx != this.toRouteIdx;
+            Group derived = new Group(fromStopIdx, fromRouteIdx, toStopIdx, toRouteIdx);
+            derived.routeRule = routeRule;
+            derived.routeRuleSpecificity = routeRuleSpecificity;
+            int fromRealtimeRouteIdx = fromRealtime ? fromRouteIdx : NO_INDEX;
+            int toRealtimeRouteIdx = toRealtime ? toRouteIdx : NO_INDEX;
+            copyTripRules(fromTripRules, derived.fromTripRules, this.fromRouteIdx, fromRealtimeRouteIdx, index);
+            copyTripRules(fromTripAnyRules, derived.fromTripAnyRules, this.fromRouteIdx, fromRealtimeRouteIdx, index);
+            copyTripRules(toTripRules, derived.toTripRules, this.toRouteIdx, toRealtimeRouteIdx, index);
+            copyTripRules(toTripAnyRules, derived.toTripAnyRules, this.toRouteIdx, toRealtimeRouteIdx, index);
+
+            // a pair of trips holds for their realtime trips as well, whatever their service days, as for the trips,
+            // such as a feeder arriving after midnight and a trip of the next service day
+            for (int i = 0; i < pairs.length; i++) {
+                int fromPosition = (int) (pairs[i] >>> 32);
+                int toPosition = (int) pairs[i];
+                if (!fromRealtime) {
+                    for (int toTrip : index.trips(toRouteIdx, this.toRouteIdx, toPosition)) {
+                        derived.pairMap.put(pair(fromPosition, toTrip), pairRules[i]);
+                    }
+                    continue;
+                }
+                for (int fromTrip : index.trips(fromRouteIdx, this.fromRouteIdx, fromPosition)) {
+                    if (!toRealtime) {
+                        derived.pairMap.put(pair(fromTrip, toPosition), pairRules[i]);
+                        continue;
+                    }
+                    for (int toTrip : index.trips(toRouteIdx, this.toRouteIdx, toPosition)) {
+                        derived.pairMap.put(pair(fromTrip, toTrip), pairRules[i]);
+                    }
+                }
+            }
+
+            boolean hasTripRules = !derived.fromTripRules.isEmpty() || !derived.toTripRules.isEmpty();
+            boolean hasTripAnyRules = !derived.fromTripAnyRules.isEmpty() || !derived.toTripAnyRules.isEmpty();
+            if (routeRule == NO_RULE && derived.pairMap.isEmpty() && !hasTripRules && !hasTripAnyRules) {
+                return null;
+            }
+            derived.stopTime = stopTime;
+            derived.defaultTime = defaultTime;
+            return derived;
+        }
+
         private void add(int specificity, int fromPosition, int toPosition, int rule) {
             switch (specificity) {
                 case 1 -> pairMap.put(pair(fromPosition, toPosition), rule);
@@ -593,6 +1057,85 @@ final class TripTransfers {
                     .toArray();
         }
 
+    }
+
+    /**
+     * Looks up the realtime trips of a realtime layer by the scheduled trips they run in place of, which are known by
+     * their route, numbered as in the layer, and their position on it.
+     */
+    private static final class RealtimeTripIndex {
+
+        // the number of each realtime route, by its index among the routes of the layer
+        private final Map<Integer, Integer> numbers = new HashMap<>();
+        // per route of the router with realtime routes, by its index in the layer: the route, and the realtime routes
+        // of the route it belongs to with all its parts
+        private final Map<Integer, int[]> routes = new HashMap<>();
+        // per realtime route: its trips by their scheduled trip
+        private final List<Map<Long, int[]>> tripsByScheduledTrip = new ArrayList<>();
+
+        private RealtimeTripIndex(RouteTraversal routeTraversal, RealtimeRoutes realtimeRoutes) {
+            Route[] layerRoutes = routeTraversal.routes();
+            Map<String, List<Integer>> realtimeRoutesById = new HashMap<>();
+            for (int route = 0; route < realtimeRoutes.numberOfRoutes(); route++) {
+                int routeIdx = realtimeRoutes.routes()[route];
+                numbers.put(routeIdx, route);
+                int[] scheduledRoutes = realtimeRoutes.scheduledRoutes()[route];
+                int[] positions = realtimeRoutes.scheduledPositions()[route];
+                realtimeRoutesById.computeIfAbsent(layerRoutes[scheduledRoutes[0]].id(), _ -> new ArrayList<>())
+                        .add(routeIdx);
+
+                Map<Long, List<Integer>> byScheduledTrip = new HashMap<>();
+                for (int trip = 0; trip < positions.length; trip++) {
+                    long scheduledTrip = key(scheduledRoutes[trip], positions[trip]);
+                    byScheduledTrip.computeIfAbsent(scheduledTrip, _ -> new ArrayList<>(1)).add(trip);
+                }
+                Map<Long, int[]> trips = HashMap.newHashMap(byScheduledTrip.size());
+                byScheduledTrip.forEach((scheduledTrip, list) -> trips.put(scheduledTrip,
+                        list.stream().mapToInt(Integer::intValue).toArray()));
+                tripsByScheduledTrip.add(trips);
+            }
+
+            for (int routeIdx = 0; routeIdx < layerRoutes.length; routeIdx++) {
+                List<Integer> realtime = routeTraversal.realtimeRoutes()[routeIdx] ? null : realtimeRoutesById.get(
+                        layerRoutes[routeIdx].id());
+                if (realtime != null) {
+                    int[] withRealtime = new int[realtime.size() + 1];
+                    withRealtime[0] = routeIdx;
+                    for (int i = 0; i < realtime.size(); i++) {
+                        withRealtime[i + 1] = realtime.get(i);
+                    }
+                    routes.put(routeIdx, withRealtime);
+                }
+            }
+        }
+
+        private static long key(int routeIdx, int position) {
+            return (long) routeIdx << 32 | (position & 0xFFFFFFFFL);
+        }
+
+        /**
+         * A route of the router, numbered as in the layer, and the realtime routes of its route, the route first.
+         */
+        int[] withRealtimeRoutes(int routeIdx) {
+            int[] withRealtime = routes.get(routeIdx);
+            return withRealtime == null ? new int[]{routeIdx} : withRealtime;
+        }
+
+        /**
+         * The trips of a realtime route that run a scheduled trip in its place.
+         *
+         * @param realtimeRouteIdx  the realtime route.
+         * @param scheduledRouteIdx the route of the scheduled trip.
+         * @param position          the position of the scheduled trip on that route.
+         */
+        int[] trips(int realtimeRouteIdx, int scheduledRouteIdx, int position) {
+            int[] trips = tripsByScheduledTrip.get(number(realtimeRouteIdx)).get(key(scheduledRouteIdx, position));
+            return trips == null ? NO_SLOTS : trips;
+        }
+
+        private int number(int realtimeRouteIdx) {
+            return Objects.requireNonNull(numbers.get(realtimeRouteIdx));
+        }
     }
 
     /**
@@ -651,13 +1194,6 @@ final class TripTransfers {
                 case IN_SEAT -> IN_SEAT;
                 case NOT_POSSIBLE -> NOT_POSSIBLE;
             };
-        }
-
-        /**
-         * Whether a call of a route can be boarded at for a change, or for the route a group starts from, left.
-         */
-        private boolean isRegular(int routeStopIdx, boolean to) {
-            return (to ? routeTraversal.boardingAllowed() : routeTraversal.alightingAllowed())[routeStopIdx];
         }
 
         void add(TripTransfer transfer) {
@@ -734,33 +1270,6 @@ final class TripTransfers {
         }
 
         /**
-         * Finds where a route calls at a stop: the positions it picks up passengers at, but not at its end, or for the
-         * route a group starts from, those it sets them down at, but not at its start. A group that lets the rider stay
-         * on board takes every call but the end (start), as staying on board is neither.
-         *
-         * @param to whether the route is the one the group ends at.
-         */
-        private int[] findOffsets(Group group, boolean to) {
-            int routeIdx = to ? group.toRouteIdx : group.fromRouteIdx;
-            int stopIdx = to ? group.toStopIdx : group.fromStopIdx;
-            int numberOfStops = routeTraversal.numberOfStops(routeIdx);
-            return IntStream.range(to ? 0 : 1, to ? numberOfStops - 1 : numberOfStops).filter(offset -> {
-                int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
-                return routeTraversal.routeStops()[routeStopIdx] == stopIdx && (group.inSeat || isRegular(routeStopIdx,
-                        to));
-            }).toArray();
-        }
-
-        private boolean[] findRegularCalls(Group group, int[] offsets, boolean to) {
-            int firstRouteStopIdx = routeTraversal.firstRouteStops()[to ? group.toRouteIdx : group.fromRouteIdx];
-            boolean[] regular = new boolean[offsets.length];
-            for (int i = 0; i < offsets.length; i++) {
-                regular[i] = isRegular(firstRouteStopIdx + offsets[i], to);
-            }
-            return regular;
-        }
-
-        /**
          * Finds the walk between two stops, or NOT_POSSIBLE.
          */
         private int findWalk(int sourceStopIdx, int targetStopIdx) {
@@ -775,21 +1284,16 @@ final class TripTransfers {
         }
 
         TripTransfers build() {
-            int numberOfStops = stopContext.stops().length;
-            int numberOfRouteStops = routeTraversal.routeStops().length;
             int numberOfRoutes = routeTraversal.routes().length;
             if (groups.isEmpty()) {
-                return none(numberOfStops, numberOfRouteStops, numberOfRoutes);
+                return none(stopContext.stops().length, routeTraversal.routeStops().length, numberOfRoutes);
             }
 
             int numberOfGroups = 0;
             for (Group group : groups.values()) {
                 group.index = numberOfGroups++;
                 group.complete();
-                group.toOffsets = findOffsets(group, true);
-                group.fromOffsets = findOffsets(group, false);
-                group.toBoarding = findRegularCalls(group, group.toOffsets, true);
-                group.fromAlighting = findRegularCalls(group, group.fromOffsets, false);
+                setCalls(group, routeTraversal);
                 if (group.isAtOneStop()) {
                     int sameStopTime = stopContext.stops()[group.fromStopIdx].sameStopTransferTime();
                     group.stopTime = sameStopTime;
@@ -804,173 +1308,29 @@ final class TripTransfers {
 
             // the routes with trips that a trip transfer from them names, and routing backward to them
             boolean[][] routesNamingTrips = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
+            nameTrips(groups.values(), routesNamingTrips);
             for (Group group : groups.values()) {
-                routesNamingTrips[FORWARD][group.fromRouteIdx] |= group.fromPositions.length > 0;
-                routesNamingTrips[BACKWARD][group.toRouteIdx] |= group.toPositions.length > 0;
-            }
-            for (Group group : groups.values()) {
-                group.fromTripsDiffer = group.fromPositions.length > 0 && routesNamingTrips[FORWARD][group.toRouteIdx];
-                group.toTripsDiffer = group.toPositions.length > 0 && routesNamingTrips[BACKWARD][group.fromRouteIdx];
-                group.findTripsLeadingFurther();
+                group.findHowTripsDiffer(routesNamingTrips);
             }
 
-            // the origins of the groups: forward the route at the stop a group starts at, backward the one it ends at
-            Map<List<Integer>, List<Group>> forwardGroups = new LinkedHashMap<>();
-            Map<List<Integer>, List<Group>> backwardGroups = new LinkedHashMap<>();
-            for (Group group : groups.values()) {
-                List<Integer> forwardOrigin = List.of(group.fromStopIdx, group.fromRouteIdx);
-                List<Integer> backwardOrigin = List.of(group.toStopIdx, group.toRouteIdx);
-                forwardGroups.computeIfAbsent(forwardOrigin, _ -> new ArrayList<>()).add(group);
-                backwardGroups.computeIfAbsent(backwardOrigin, _ -> new ArrayList<>()).add(group);
-            }
-            List<List<Integer>> forwardOrigins = new ArrayList<>(forwardGroups.keySet());
-            List<List<Integer>> backwardOrigins = new ArrayList<>(backwardGroups.keySet());
-            forwardOrigins.sort(Builder::compareKeys);
-            backwardOrigins.sort(Builder::compareKeys);
-
-            // the slots: of the arrivals of each origin, and of the walks from them to the stops their groups end at
-            List<Integer> slotStops = new ArrayList<>();
-            List<Group[]> governing = new ArrayList<>();
-            List<int[]> walkStops = new ArrayList<>();
-            List<int[]> walkSlotIndices = new ArrayList<>();
-            int[][] arrivalSlots = {filled(numberOfRouteStops), filled(numberOfRouteStops)};
-            Group[][][] routeStopGroups = {new Group[numberOfRouteStops][], new Group[numberOfRouteStops][]};
-            Map<Integer, List<Integer>> forwardStopSlots = new TreeMap<>();
-            Map<Integer, List<Integer>> backwardStopSlots = new TreeMap<>();
-            // the slots of the search departing come first
-            int forwardSlots = 0;
-
-            for (int d = FORWARD; d <= BACKWARD; d++) {
-                boolean forward = d == FORWARD;
-                if (!forward) {
-                    forwardSlots = slotStops.size();
-                }
-                Map<List<Integer>, List<Group>> originGroups = forward ? forwardGroups : backwardGroups;
-                Map<Integer, List<Integer>> stopSlots = forward ? forwardStopSlots : backwardStopSlots;
-                for (List<Integer> origin : forward ? forwardOrigins : backwardOrigins) {
-                    int stopIdx = origin.get(0);
-                    int routeIdx = origin.get(1);
-                    List<Group> originGroupList = Objects.requireNonNull(originGroups.get(origin));
-
-                    // the route stops of the origin start its groups
-                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
-                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
-                        if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
-                            routeStopGroups[d][routeStopIdx] = originGroupList.toArray(NO_GROUPS);
-                        }
-                    }
-                    if (originGroupList.stream().noneMatch(group -> group.restrictive)) {
-                        continue;
-                    }
-
-                    // the arrival slot: the restrictive groups at the stop itself
-                    int arrivalSlot = numberOfStops + slotStops.size();
-                    slotStops.add(stopIdx);
-                    governing.add(originGroupList.stream()
-                            .filter(group -> group.restrictive && group.isAtOneStop())
-                            .toArray(Group[]::new));
-                    stopSlots.computeIfAbsent(stopIdx, _ -> new ArrayList<>()).add(arrivalSlot);
-
-                    // the walk slots, at the other stops of the restrictive groups
-                    TreeMap<Integer, List<Group>> byOtherStop = new TreeMap<>();
-                    for (Group group : originGroupList) {
-                        if (group.restrictive && !group.isAtOneStop()) {
-                            byOtherStop.computeIfAbsent(forward ? group.toStopIdx : group.fromStopIdx,
-                                    _ -> new ArrayList<>()).add(group);
-                        }
-                    }
-                    int[] targets = new int[byOtherStop.size()];
-                    int[] targetSlots = new int[byOtherStop.size()];
-                    walkStops.add(targets);
-                    walkSlotIndices.add(targetSlots);
-                    int i = 0;
-                    for (Map.Entry<Integer, List<Group>> entry : byOtherStop.entrySet()) {
-                        int walkSlot = numberOfStops + slotStops.size();
-                        slotStops.add(entry.getKey());
-                        governing.add(entry.getValue().toArray(Group[]::new));
-                        walkStops.add(null);
-                        walkSlotIndices.add(null);
-                        stopSlots.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(walkSlot);
-                        targets[i] = entry.getKey();
-                        targetSlots[i++] = walkSlot;
-                    }
-
-                    // the arrivals at the route stops of the origin go to the slot
-                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
-                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
-                        if (routeTraversal.routeStops()[routeStopIdx] == stopIdx) {
-                            arrivalSlots[d][routeStopIdx] = arrivalSlot;
-                        }
-                    }
-                }
-            }
-
-            int[][][] stopSlots = {new int[numberOfStops][], new int[numberOfStops][]};
-            forwardStopSlots.forEach((stopIdx, slots) -> stopSlots[FORWARD][stopIdx] = slots.stream()
-                    .mapToInt(Integer::intValue)
-                    .toArray());
-            backwardStopSlots.forEach((stopIdx, slots) -> stopSlots[BACKWARD][stopIdx] = slots.stream()
-                    .mapToInt(Integer::intValue)
-                    .toArray());
-
-            boolean[][] routesWithTransfers = {new boolean[numberOfRoutes], new boolean[numberOfRoutes]};
-            BitSet[] routeStopsWithTransfers = {new BitSet(numberOfRouteStops), new BitSet(numberOfRouteStops)};
-            for (int d = FORWARD; d <= BACKWARD; d++) {
-                for (int routeIdx = 0; routeIdx < numberOfRoutes; routeIdx++) {
-                    for (int offset = 0; offset < routeTraversal.numberOfStops(routeIdx); offset++) {
-                        int routeStopIdx = routeTraversal.firstRouteStops()[routeIdx] + offset;
-                        int stopIdx = routeTraversal.routeStops()[routeStopIdx];
-                        if (routeStopGroups[d][routeStopIdx] != null || stopSlots[d][stopIdx] != null) {
-                            routesWithTransfers[d][routeIdx] = true;
-                            routeStopsWithTransfers[d].set(routeStopIdx);
-                        }
-                    }
-                }
-            }
-
-            // per slot of an arrival, where each walk of its stop lands: the walk slots of the stops its groups end at
-            int[][] walkTargets = new int[slotStops.size()][];
-            int[][] walksToOwnSlots = new int[slotStops.size()][];
-            for (int slot = 0; slot < slotStops.size(); slot++) {
-                int[] targetStops = walkStops.get(slot);
-                if (targetStops == null || targetStops.length == 0) {
-                    continue;
-                }
-                TimeType timeType = slot < forwardSlots ? TimeType.DEPARTURE : TimeType.ARRIVAL;
-                Stop stop = stopContext.stops()[slotStops.get(slot)];
-                Transfer[] walks = stopContext.transfers(timeType);
-                int[] targets = new int[stop.numberOfTransfers(timeType)];
-                List<Integer> toOwnSlots = new ArrayList<>();
-                for (int walk = 0; walk < targets.length; walk++) {
-                    int targetStopIdx = walks[stop.transferIdx(timeType) + walk].targetStopIdx();
-                    int i = Arrays.binarySearch(targetStops, targetStopIdx);
-                    targets[walk] = i < 0 ? targetStopIdx : walkSlotIndices.get(slot)[i];
-                    if (i >= 0) {
-                        toOwnSlots.add(walk);
-                    }
-                }
-                walkTargets[slot] = targets;
-                walksToOwnSlots[slot] = toOwnSlots.stream().mapToInt(Integer::intValue).toArray();
-            }
-
-            // per slot, the groups by the route they end at (routing backward: start from), each one route at the stop
-            int[][] governedRoutes = new int[governing.size()][];
-            Group[][] governingGroups = new Group[governing.size()][];
-            for (int slot = 0; slot < governing.size(); slot++) {
-                ToIntFunction<Group> governedRoute = slot < forwardSlots ? group -> group.toRouteIdx : group -> group.fromRouteIdx;
-                Group[] slotGroups = governing.get(slot);
-                Arrays.sort(slotGroups, Comparator.comparingInt(governedRoute));
-                governingGroups[slot] = slotGroups;
-                governedRoutes[slot] = Arrays.stream(slotGroups).mapToInt(governedRoute).toArray();
-            }
-
+            TripTransfers tripTransfers = assemble(List.copyOf(groups.values()), stopContext, routeTraversal,
+                    routesNamingTrips);
             log.info("Compiled {} groups of trip transfers from {} and to {} routes at stops, into {} slots",
-                    groups.size(), forwardOrigins.size(), backwardOrigins.size(), slotStops.size());
+                    groups.size(), countOrigins(true), countOrigins(false), tripTransfers.numberOfSlots());
 
-            return new TripTransfers(numberOfStops, numberOfGroups,
-                    slotStops.stream().mapToInt(Integer::intValue).toArray(), governedRoutes, governingGroups,
-                    walkTargets, walksToOwnSlots, arrivalSlots, routeStopGroups, stopSlots, routesWithTransfers,
-                    routeStopsWithTransfers, routesNamingTrips);
+            return tripTransfers;
+        }
+
+        /**
+         * Counts the origins of the groups: departing the routes at the stops the groups start at, arriving those at
+         * the stops they end at.
+         */
+        private long countOrigins(boolean forward) {
+            return groups.keySet()
+                    .stream()
+                    .map(key -> forward ? key.subList(0, 2) : key.subList(2, 4))
+                    .distinct()
+                    .count();
         }
     }
 }

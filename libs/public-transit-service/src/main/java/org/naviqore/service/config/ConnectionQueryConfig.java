@@ -2,6 +2,7 @@ package org.naviqore.service.config;
 
 import lombok.Builder;
 import lombok.Value;
+import org.naviqore.service.RealtimeMode;
 import org.naviqore.service.TravelMode;
 
 import java.util.EnumSet;
@@ -41,6 +42,13 @@ public class ConnectionQueryConfig {
 
     @Builder.Default
     EnumSet<TravelMode> travelModes = EnumSet.allOf(TravelMode.class);
+
+    /**
+     * Whether the connections are routed with the realtime update of the schedule, if the service has one, or as
+     * scheduled. See {@link RealtimeMode}.
+     */
+    @Builder.Default
+    RealtimeMode realtimeMode = RealtimeMode.REALTIME;
 
     public static ConnectionQueryConfig defaults() {
         return builder().build();

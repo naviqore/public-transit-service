@@ -13,6 +13,7 @@ import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -26,37 +27,80 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
 
     private final ServiceConfig config;
     private final String updateCron;
-    private PublicTransitService delegate;
+    private final String realtimeUpdateCron;
+    // volatile, so that the queries see the delegate the scheduler sets as soon as it is set
+    private volatile PublicTransitService delegate;
 
     @Autowired
     public PublicTransitSpringService(ServiceConfigParser parser, NaviqoreProperties properties) {
         log.info("Initializing public transit spring service");
         this.config = parser.getServiceConfig();
         this.updateCron = properties.getGtfs().getStaticFeed().getUpdateCron();
+        this.realtimeUpdateCron = properties.getGtfs().getRealtime().getUpdateCron();
         this.delegate = createDelegate();
     }
 
     /**
-     * Schedules the updates of the static GTFS feed by the cron expression of the bound properties, which also hold its
-     * default.
+     * Schedules the updates of the static GTFS feed, and of the realtime feed if there is one, by the cron expressions
+     * of the bound properties, which also hold their defaults. The scheduler has a thread for each (see
+     * spring.task.scheduling.pool.size), so that an update of the static feed does not hold up the realtime updates.
      */
     @Override
     public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {
         taskRegistrar.addCronTask(this::updateStaticScheduleTask, updateCron);
+        if (config.getRealtimeRepository() != null) {
+            taskRegistrar.addCronTask(this::updateRealtimeTask, realtimeUpdateCron);
+        }
     }
 
+    /**
+     * Updates the service with the static feed. The new service is built outside the lock, as that takes long, such as
+     * to download the feed, so that the realtime updates of the service before go on meanwhile; only its realtime
+     * update and the replacement run one at a time with the realtime updates, so that no update replaces the service
+     * another one builds on.
+     */
     public void updateStaticScheduleTask() {
         log.info("Updating public transit service with static GTFS");
         try {
-            // no need to synchronize; the service operates on the old delegate until its reference is set to the new one
-            delegate = createDelegate();
+            PublicTransitService service = createService();
+            // the queries go on with the service before until it is replaced
+            synchronized (this) {
+                delegate = applyRealtime(service);
+            }
             log.info("Successfully updated public transit service with static GTFS");
         } catch (Exception e) {
             log.error("Failed to update public transit service", e);
         }
     }
 
+    /**
+     * Updates the service with the current realtime update of its schedule, which replaces the update before. If the
+     * feed cannot be read, the service keeps answering with the update before, until the next update succeeds.
+     */
+    public synchronized void updateRealtimeTask() {
+        log.info("Updating public transit service with GTFS Realtime");
+        try {
+            delegate = delegate.withRealtime();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted while updating public transit service with GTFS Realtime", e);
+        } catch (Exception e) {
+            log.error("Failed to update public transit service with GTFS Realtime", e);
+        }
+    }
+
+    /**
+     * Creates the service with the current realtime update, if there is a realtime feed, so that it answers with the
+     * update from the start, and after an update of the static feed with no gap until the next realtime update. The
+     * feed answers with the newest feed it has read while it is older or cannot be read, so an update of the static
+     * feed keeps the realtime update. If there is no such feed, or it does not fit the new schedule, the service
+     * answers as scheduled until the next realtime update succeeds.
+     */
     private PublicTransitService createDelegate() {
+        return applyRealtime(createService());
+    }
+
+    private PublicTransitService createService() {
         try {
             return new PublicTransitServiceFactory(config).create();
         } catch (IOException e) {
@@ -67,9 +111,44 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
         }
     }
 
+    private PublicTransitService applyRealtime(PublicTransitService service) {
+        if (config.getRealtimeRepository() == null) {
+            return service;
+        }
+        try {
+            return service.withRealtime();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while creating public transit service", e);
+        } catch (Exception e) {
+            log.error("Failed to update the new public transit service with GTFS Realtime", e);
+            return service;
+        }
+    }
+
+    @Override
+    public PublicTransitService withRealtime() throws IOException, InterruptedException {
+        return delegate.withRealtime();
+    }
+
     @Override
     public Validity getValidity() {
         return delegate.getValidity();
+    }
+
+    @Override
+    public Optional<String> getScheduleVersion() {
+        return delegate.getScheduleVersion();
+    }
+
+    @Override
+    public Instant getScheduleLoadedAt() {
+        return delegate.getScheduleLoadedAt();
+    }
+
+    @Override
+    public Optional<Instant> getRealtimeUpdatedAt() {
+        return delegate.getRealtimeUpdatedAt();
     }
 
     @Override
@@ -106,6 +185,12 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
                                        StopScope stopScope) {
         return delegate.getStopTimes(stop, from, to, timeType, stopScope);
+    }
+
+    @Override
+    public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
+                                       StopScope stopScope, RealtimeMode realtimeMode) {
+        return delegate.getStopTimes(stop, from, to, timeType, stopScope, realtimeMode);
     }
 
     @Override

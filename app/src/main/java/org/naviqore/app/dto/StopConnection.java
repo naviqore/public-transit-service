@@ -17,19 +17,29 @@ import java.time.OffsetDateTime;
 @EqualsAndHashCode
 @ToString
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Schema(description = "The connection of an isoline to a stop, or from it for timeType ARRIVAL.")
+@Schema(description = "The connection of an isoline to a stop, or from it for timeType ARRIVAL. With realtimeMode REALTIME, the stop is reached at the expected times of the connection where it has them.")
 public class StopConnection {
 
     @Schema(description = "The stop.")
     private final Stop stop;
 
-    @Schema(description = "When the connection leaves the source, or the stop for timeType ARRIVAL, as an ISO-8601 date-time with offset.")
+    @Schema(description = "When the connection leaves the source, or the stop for timeType ARRIVAL, as scheduled, as an ISO-8601 date-time with offset.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime departureTime;
 
-    @Schema(description = "When the connection reaches the stop, or the source for timeType ARRIVAL, as an ISO-8601 date-time with offset.")
+    @Schema(description = "When the connection reaches the stop, or the source for timeType ARRIVAL, as scheduled, as an ISO-8601 date-time with offset.")
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     private final OffsetDateTime arrivalTime;
+
+    @Schema(description = "When the connection leaves as expected, shifted as its first ride is expected to depart, as an ISO-8601 date-time with offset; absent if that ride has no expected departure time, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+    @Nullable
+    private final OffsetDateTime expectedDepartureTime;
+
+    @Schema(description = "When the connection arrives as expected, shifted as its last ride is expected to arrive, as an ISO-8601 date-time with offset; absent if that ride has no expected arrival time, as its trip has no realtime data or the data has nothing on the stop, or realtimeMode is OFF.")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+    @Nullable
+    private final OffsetDateTime expectedArrivalTime;
 
     @Schema(description = "Number of transfers of the connection.")
     private final int transfers;

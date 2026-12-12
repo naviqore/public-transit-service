@@ -26,12 +26,20 @@ public class QueryConfig {
     @Builder.Default
     private final boolean allowTargetTransfer = true;
 
+    /**
+     * Whether the trips run as the realtime layer of the routing has them, if it has one, or as scheduled, see
+     * {@link org.naviqore.raptor.router.RaptorRouter#withRealtime}.
+     */
+    @Builder.Default
+    private final boolean realtime = true;
+
     @Builder.Default
     private final EnumSet<TravelMode> travelModes = EnumSet.allOf(TravelMode.class);
 
     private QueryConfig(int maximumWalkDuration, int minimumTransferDuration, int maximumTransfers,
                         int maximumTravelDuration, boolean wheelchairAccessible, boolean bikeAllowed,
-                        boolean allowSourceTransfer, boolean allowTargetTransfer, EnumSet<TravelMode> travelModes) {
+                        boolean allowSourceTransfer, boolean allowTargetTransfer, boolean realtime,
+                        EnumSet<TravelMode> travelModes) {
 
         if (maximumWalkDuration < 0) {
             throw new IllegalArgumentException("Maximum walk duration must be greater than or equal to 0.");
@@ -54,6 +62,7 @@ public class QueryConfig {
         this.bikeAllowed = bikeAllowed;
         this.allowSourceTransfer = allowSourceTransfer;
         this.allowTargetTransfer = allowTargetTransfer;
+        this.realtime = realtime;
         this.travelModes = travelModes;
     }
 

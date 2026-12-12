@@ -18,7 +18,7 @@ class LabelPostprocessor {
     private static final int SECONDS_IN_DAY = 86400;
 
     private final Stop[] stops;
-    private final int[] stopTimes;
+    private final RouteTraversal routeTraversal;
     private final Route[] routes;
     private final int[] firstRouteStops;
     private final int[] routeStops;
@@ -53,7 +53,7 @@ class LabelPostprocessor {
     LabelPostprocessor(RaptorData raptorData, TimeType timeType, LocalDate referenceDate, ZoneId defaultZoneId,
                        int[] sourceStopIndices, int[] sourceTimes, int timeWindow) {
         this.stops = raptorData.getStopContext().stops();
-        this.stopTimes = raptorData.getRouteTraversal().stopTimes();
+        this.routeTraversal = raptorData.getRouteTraversal();
         this.routes = raptorData.getRouteTraversal().routes();
         this.firstRouteStops = raptorData.getRouteTraversal().firstRouteStops();
         this.routeStops = raptorData.getRouteTraversal().routeStops();
@@ -525,6 +525,7 @@ class LabelPostprocessor {
         }
 
         Route route = routes[routeIdx];
+        int[] stopTimes = routeTraversal.stopTimes(routeIdx);
         int firstRouteStopIdx = firstRouteStops[routeIdx];
         int numberOfStops = firstRouteStops[routeIdx + 1] - firstRouteStopIdx;
         // raw local times of the trip: the arrival at its first stop, followed by the departure, and so on

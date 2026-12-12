@@ -70,6 +70,16 @@ public record Arguments(String command, List<String> positional, Map<String, Str
     }
 
     /**
+     * The GTFS Realtime feeds of option {@code --realtime}, separated by commas: the snapshots to apply to a version
+     * after building its service, in order; none if it is not given.
+     */
+    public List<Path> realtime() {
+        return options.containsKey("realtime") ? Arrays.stream(options.get("realtime").split(","))
+                .map(Path::of)
+                .toList() : List.of();
+    }
+
+    /**
      * The directory of the outputs, option {@code --output}; {@code benchmark/output} if none is given.
      */
     public Path output() {

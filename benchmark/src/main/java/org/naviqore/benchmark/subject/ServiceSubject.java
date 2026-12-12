@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.sun.management.ThreadMXBean;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.benchmark.workload.Query;
+import org.naviqore.gtfs.realtime.GtfsRealtimeReader;
 import org.naviqore.gtfs.schedule.GtfsScheduleReader;
 import org.naviqore.service.*;
 import org.naviqore.service.config.ConnectionQueryConfig;
@@ -14,13 +15,19 @@ import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.exception.ConnectionRoutingException;
 import org.naviqore.service.exception.StopNotFoundException;
 import org.naviqore.timetable.model.Timetable;
+import org.naviqore.timetable.realtime.RealtimeUpdate;
+import org.naviqore.timetable.realtime.StopTimeUpdate;
+import org.naviqore.timetable.realtime.TripUpdate;
 import org.naviqore.utils.spatial.GeoCoordinate;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
-import java.time.ZoneId;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -30,7 +37,9 @@ import java.util.stream.Collectors;
  * the {@link PublicTransitService}, as an application does.
  * <p>
  * Answers are text, so that the answers of two versions compare line by line: a connection is its departure and
- * arrival, then each of its legs with its stops, times, trip, distance and duration.
+ * arrival, then each of its legs with its stops, times, trip, distance and duration. With a realtime update, a time
+ * expected otherwise than scheduled follows the scheduled one after a {@code ~}, and the departure and arrival of a
+ * connection are the expected ones.
  */
 public class ServiceSubject implements Subject {
 
@@ -56,6 +65,10 @@ public class ServiceSubject implements Subject {
     private final ListAppender<ILoggingEvent> logEvents = new ListAppender<>();
     private @Nullable Timetable timetable;
     private @Nullable PublicTransitService service;
+    // the realtime feed the next update reads, and how long reading the last one took
+    private @Nullable String realtimeFeed;
+    private long realtimeReadNanos;
+    private @Nullable RealtimeUpdate realtimeUpdate;
 
     private static Logger rootLogger() {
         return (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
@@ -100,8 +113,9 @@ public class ServiceSubject implements Subject {
     }
 
     private static String text(Connection connection) {
-        StringBuilder text = new StringBuilder(
-                connection.getDepartureTime() + " -> " + connection.getArrivalTime() + " |");
+        OffsetDateTime departure = connection.getExpectedDepartureTime().orElse(connection.getDepartureTime());
+        OffsetDateTime arrival = connection.getExpectedArrivalTime().orElse(connection.getArrivalTime());
+        StringBuilder text = new StringBuilder(departure + " -> " + arrival + " |");
         for (Leg leg : connection.getLegs()) {
             text.append(' ').append(text(leg)).append(" ;");
         }
@@ -116,20 +130,31 @@ public class ServiceSubject implements Subject {
                 StopTime departure = ride.getDeparture();
                 StopTime arrival = ride.getArrival();
                 yield String.join(" ", "PT", trip.getId(), trip.getRoute().getId(),
-                        departure.getStop().getId() + "@" + departure.getDepartureTime(), "->",
-                        arrival.getStop().getId() + "@" + arrival.getArrivalTime());
+                        at(departure.getStop().getId(), departure.getDepartureTime(),
+                                departure.getExpectedDepartureTime().orElse(null)), "->",
+                        at(arrival.getStop().getId(), arrival.getArrivalTime(),
+                                arrival.getExpectedArrivalTime().orElse(null)));
             }
-            case Transfer transfer ->
-                    String.join(" ", "TR", transfer.getSourceStop().getId() + "@" + transfer.getDepartureTime(), "->",
-                            transfer.getTargetStop().getId() + "@" + transfer.getArrivalTime());
+            case Transfer transfer -> String.join(" ", "TR",
+                    at(transfer.getSourceStop().getId(), transfer.getDepartureTime(),
+                            transfer.getExpectedDepartureTime().orElse(null)), "->",
+                    at(transfer.getTargetStop().getId(), transfer.getArrivalTime(),
+                            transfer.getExpectedArrivalTime().orElse(null)));
             case Walk walk -> String.join(" ", "WA", walk.getWalkType().name(),
-                    walk.getSourceLocation() + "@" + walk.getDepartureTime(), "->",
-                    walk.getTargetLocation() + "@" + walk.getArrivalTime(),
+                    at(walk.getSourceLocation().toString(), walk.getDepartureTime(),
+                            walk.getExpectedDepartureTime().orElse(null)), "->",
+                    at(walk.getTargetLocation().toString(), walk.getArrivalTime(),
+                            walk.getExpectedArrivalTime().orElse(null)),
                     "stop=" + walk.getStop().map(Stop::getId).orElse("-"));
             default -> "?? " + leg.getLegType();
         };
 
         return text + " d=" + leg.getDistance() + " t=" + leg.getDuration();
+    }
+
+    // a place at a scheduled time, and after a ~ the time expected otherwise, if there is one
+    private static String at(String place, OffsetDateTime scheduled, @Nullable OffsetDateTime expected) {
+        return place + "@" + scheduled + (expected == null ? "" : "~" + expected);
     }
 
     private static String failure(Throwable throwable) {
@@ -155,8 +180,10 @@ public class ServiceSubject implements Subject {
     public void build() {
         Timetable read = Objects.requireNonNull(timetable, "Read a feed first");
         try {
-            service = new PublicTransitServiceFactory(
-                    ServiceConfig.builder().timetableRepository(() -> read).build()).create();
+            service = new PublicTransitServiceFactory(ServiceConfig.builder()
+                    .timetableRepository(() -> read)
+                    .realtimeRepository(this::readRealtime)
+                    .build()).create();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
@@ -168,6 +195,75 @@ public class ServiceSubject implements Subject {
             logEvents.stop();
             setLibraryLogLevel(Level.WARN);
         }
+    }
+
+    @Override
+    public long[] realtime(String feed) {
+        realtimeFeed = feed;
+        long started = System.nanoTime();
+        try {
+            service = service().withRealtime();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while applying the realtime update", e);
+        }
+        long wallTime = System.nanoTime() - started;
+        long timestamp = service().getRealtimeUpdatedAt().map(Instant::getEpochSecond).orElse(-1L);
+
+        return new long[]{wallTime, realtimeReadNanos, timestamp};
+    }
+
+    private RealtimeUpdate readRealtime(Timetable read) throws IOException {
+        long started = System.nanoTime();
+        try (InputStream feed = Files.newInputStream(Path.of(Objects.requireNonNull(realtimeFeed)))) {
+            RealtimeUpdate update = new GtfsRealtimeReader().read(feed, read);
+            realtimeReadNanos = System.nanoTime() - started;
+            realtimeUpdate = update;
+            return update;
+        }
+    }
+
+    @Override
+    public List<String> realtimeCalls(int count, int hours, long seed) {
+        RealtimeUpdate update = realtimeUpdate;
+        if (update == null) {
+            return List.of();
+        }
+        Timetable read = Objects.requireNonNull(timetable, "Read a feed first");
+        Instant from = update.getTimestamp();
+        Instant until = from.plus(Duration.ofHours(hours));
+
+        // the trip updates by trip and day, whose order otherwise may vary between JVM runs
+        List<String> calls = new ArrayList<>();
+        List<TripUpdate> tripUpdates = update.getTripUpdates()
+                .stream()
+                .filter(tripUpdate -> !tripUpdate.canceled())
+                .sorted(Comparator.comparing(TripUpdate::tripId).thenComparing(TripUpdate::serviceDay))
+                .toList();
+        for (TripUpdate tripUpdate : tripUpdates) {
+            org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(read.getTrips().get(tripUpdate.tripId()));
+            ZonedDateTime serviceDayStart = tripUpdate.serviceDay()
+                    .atTime(LocalTime.NOON)
+                    .atZone(trip.getRoute().getAgency().timezone())
+                    .minusHours(12);
+            List<? extends org.naviqore.timetable.model.StopTime> stopTimes = trip.getStopTimes();
+            for (int i = 0; i < stopTimes.size(); i++) {
+                StopTimeUpdate stopTimeUpdate = tripUpdate.stopTimeUpdates().get(i);
+                Instant departure = serviceDayStart.plusSeconds(stopTimeUpdate.departure().getTotalSeconds())
+                        .toInstant();
+                Instant arrival = serviceDayStart.plusSeconds(stopTimeUpdate.arrival().getTotalSeconds()).toInstant();
+                if (!stopTimeUpdate.skipped() && !departure.isBefore(from) && departure.isBefore(until)) {
+                    calls.add(stopTimes.get(i)
+                            .stop()
+                            .getId() + " " + departure.getEpochSecond() + " " + arrival.getEpochSecond() + " " + i + " " + stopTimes.size());
+                }
+            }
+        }
+        Collections.shuffle(calls, new Random(seed));
+
+        return List.copyOf(calls.subList(0, Math.min(count, calls.size())));
     }
 
     @Override

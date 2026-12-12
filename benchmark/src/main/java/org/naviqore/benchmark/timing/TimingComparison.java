@@ -21,6 +21,7 @@ import java.lang.management.OperatingSystemMXBean;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
@@ -96,9 +97,12 @@ public class TimingComparison {
         Feed feed = arguments.feed();
         Version baseline = arguments.version(0);
         Version candidate = arguments.version(1);
+        // both versions apply the same realtime updates, of the same timestamp
+        Instant realtime = null;
         for (Version version : loadOrder == LoadOrder.BASELINE_FIRST ? List.of(baseline, candidate) : List.of(candidate,
                 baseline)) {
             version.build(feed.path());
+            realtime = version.applyRealtime(arguments.realtime()).orElse(null);
         }
 
         int rounds = arguments.number("rounds", DEFAULT_ROUNDS);
@@ -111,7 +115,7 @@ public class TimingComparison {
                 "timing_" + loadOrder.suffix(), ROUND_HEADERS)) {
             for (String name : arguments.workloads(DEFAULT_WORKLOADS)) {
                 // the queries are drawn from the baseline in both load orders, so that both run the same
-                Workload workload = Workloads.of(name, baseline.subject());
+                Workload workload = Workloads.of(name, baseline.subject(), realtime);
                 log.info("Timing workload {}: {} queries, {} rounds after {} to warm up", name,
                         workload.queries().size(), rounds, warmups);
                 for (int round = 1; round <= warmups + rounds; round++) {

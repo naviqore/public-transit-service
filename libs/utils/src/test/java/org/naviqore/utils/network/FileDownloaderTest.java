@@ -1,5 +1,6 @@
 package org.naviqore.utils.network;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,15 +11,20 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,12 +52,13 @@ class FileDownloaderTest {
     void shouldDownloadFileSuccessfully() throws IOException, InterruptedException {
         HttpResponse<?> responseMock = mock(HttpResponse.class);
         when(responseMock.statusCode()).thenReturn(200);
-        when(httpClientMock.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(responseMock);
+        doReturn(CompletableFuture.completedFuture(responseMock)).when(httpClientMock)
+                .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 
         fileDownloader.downloadTo(tempDirectory, TEST_FILE_NAME, false);
 
         ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClientMock).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        verify(httpClientMock).sendAsync(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
 
         HttpRequest capturedRequest = requestCaptor.getValue();
         assertEquals(URI.create(TEST_FILE_URL), capturedRequest.uri());
@@ -62,13 +69,14 @@ class FileDownloaderTest {
     void shouldOverwriteExistingFile() throws IOException, InterruptedException {
         HttpResponse<?> responseMock = mock(HttpResponse.class);
         when(responseMock.statusCode()).thenReturn(200);
-        when(httpClientMock.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(responseMock);
+        doReturn(CompletableFuture.completedFuture(responseMock)).when(httpClientMock)
+                .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 
         Files.createFile(tempDirectory.resolve(TEST_FILE_NAME));
 
         fileDownloader.downloadTo(tempDirectory, TEST_FILE_NAME, true);
 
-        verify(httpClientMock).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verify(httpClientMock).sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
     @SuppressWarnings("unchecked")
@@ -78,7 +86,7 @@ class FileDownloaderTest {
 
         fileDownloader.downloadTo(tempDirectory, TEST_FILE_NAME, false);
 
-        verify(httpClientMock, never()).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verify(httpClientMock, never()).sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
     @SuppressWarnings("unchecked")
@@ -86,11 +94,46 @@ class FileDownloaderTest {
     void shouldHandleDownloadFailure() throws IOException, InterruptedException {
         HttpResponse<?> responseMock = mock(HttpResponse.class);
         when(responseMock.statusCode()).thenReturn(500);
-        when(httpClientMock.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(responseMock);
+        doReturn(CompletableFuture.completedFuture(responseMock)).when(httpClientMock)
+                .sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 
         fileDownloader.downloadTo(tempDirectory, TEST_FILE_NAME, false);
 
-        verify(httpClientMock).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verify(httpClientMock).sendAsync(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         assertFalse(Files.exists(tempDirectory.resolve(TEST_FILE_NAME)));
+    }
+
+    @Test
+    void shouldTimeOutAndDeleteTheFileIfTheDownloadStalls() throws IOException {
+        // the server sends the headers and the first bytes of the file, then nothing until the test ends
+        CountDownLatch released = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/file.zip", exchange -> {
+            exchange.sendResponseHeaders(200, 1000);
+            OutputStream body = exchange.getResponseBody();
+            body.write(new byte[]{1, 2});
+            body.flush();
+            try {
+                released.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            InetSocketAddress address = server.getAddress();
+            URI url = URI.create("http://" + address.getHostString() + ":" + address.getPort() + "/file.zip");
+            FileDownloader downloader = new FileDownloader(HttpClient.newHttpClient(), url, Duration.ofMillis(500));
+
+            IOException exception = assertThrows(IOException.class,
+                    () -> downloader.downloadTo(tempDirectory, TEST_FILE_NAME, false));
+
+            assertTrue(exception.getMessage().startsWith("Timed out downloading"), exception.getMessage());
+            assertFalse(Files.exists(tempDirectory.resolve(TEST_FILE_NAME)));
+        } finally {
+            released.countDown();
+            server.stop(0);
+        }
     }
 }

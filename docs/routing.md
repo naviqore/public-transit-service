@@ -148,21 +148,22 @@ A trip transfer is a rule for particular routes or trips: from the trips of a ro
 the trips of a route, or a trip, departing from the same stop or another one. It allows the transfer in a time of its
 own, refuses it, or lets the rider stay on board while the vehicle continues as the departing trip. Of the rules for a
 pair of trips, the most specific applies, as GTFS ranks them: the one naming both trips, a trip and the other route, a
-trip, both routes, a route; where none applies, the transfers of the stops do. At one stop, the time of a rule is a
-same stop transfer time, at least the minimum transfer duration of the query; between two stops it is a walk, no
-longer than the longest walk of the query, to which that duration is added. Staying on board takes no time and no
-minimum, but is a ride of its own, so a transfer. It needs no pickup or drop-off where the vehicle continues, as the
-rider neither alights nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there
-to change or walk from, and the departing trip is boarded there only by staying on board. Where the departing trip
-leaves from another stop than the arriving one ends at, staying on board is no walk either: the connection goes on with
-the ride of the departing trip from its stop. A vehicle continues as the trip of the same service day, or as that of
-the next service day if it leaves earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip
-of another day is another vehicle, however soon it leaves, so the next most specific rule applies to it. The router
-tells that a trip leaves earlier in the day by its leaving less than 24 hours after the vehicle arrives, which differs
-only in the night of a change of time, for a trip leaving 23 to 25 hours after the arrival: GTFS has a linked trip leave
-close to the arrival. The vehicle continues from the last call of the arriving trip at the stop as the departing trip
-from its first call there, as trips are linked from the last stop of one to the first stop of the next; at the other
-calls of a route that calls at the stop twice, the next most specific rule applies too.
+trip, both routes, a route; where none applies, the transfers of the stops do. At one stop, the time of a rule is a same
+stop transfer time, at least the minimum transfer duration of the query; between two stops it is a walk, no longer than
+the longest walk of the query, to which that duration is added. Staying on board takes no time and no minimum, but is a
+ride of its own, so a transfer. It needs no pickup or drop-off where the vehicle continues, as the rider neither alights
+nor boards: the arriving trip reaches the stop then only to stay on board, with no arrival there to change or walk from,
+and the departing trip is boarded there only by staying on board. Where the departing trip leaves from another stop than
+the arriving one ends at, staying on board is no walk either: the connection goes on with the ride of the departing trip
+from its stop. A vehicle continues as the trip of the same service day, or as that of the next service day if it leaves
+earlier in the day than the vehicle arrives, as GTFS links trips: the departing trip of another day is another vehicle,
+however soon it leaves, so the next most specific rule applies to it. The router tells that a trip leaves earlier in the
+day by its leaving less than 12 hours after the vehicle arrives: GTFS has a linked trip leave close to the arrival, and
+a trip of the next day leaving about a day later is another vehicle, also when a realtime update has the vehicle arrive
+later than that trip leaves, as when the trip of its own day is canceled. The vehicle continues from the last call of
+the arriving trip at the stop as the departing trip from its first call there, as trips are linked from the last stop of
+one to the first stop of the next; at the other calls of a route that calls at the stop twice, the next most specific
+rule applies too.
 
 Rules that differ by trip do not fit the labels of a stop: a restrictive rule, which refuses the transfer or takes
 longer than the stop, would hide an arrival on another route that transfers as the stop allows. So the router keeps
@@ -332,6 +333,87 @@ earliest of them (the latest, for an arrival query), so that it ranks departures
 does. A query with a time window does not need it: the range query reports the latest departures in the window anyway.
 It is switched by `ServiceConfig.optimizeTravelTime`, `naviqore.service.optimize-travel-time` in the application.
 
+### Realtime
+
+The service answers with its schedule alone, or with a realtime update of it. `PublicTransitService.withRealtime()`
+builds the service anew with the current update, which the realtime repository of `ServiceConfig` reads, such as a GTFS
+Realtime feed; the service itself does not change, so it answers until the new one replaces it. The application builds
+the service with the current update when it starts and after each update of the static feed, and updates it by
+`naviqore.gtfs.realtime.update-cron`; the realtime updates go on while an update of the static feed builds the service.
+It downloads the feed within 30 s, so at the start, a feed that does not answer delays the first answer by up to 30 s.
+If the feed cannot be read, or is older than the newest feed read before, such as from a cache, the application reads
+that one again, for the schedule of the service: the service answers as before, also after an update of the static
+feed. Only if that feed names another `feed_version` than a new schedule, or there is none
+yet at the start, does the service answer as scheduled until an update succeeds. An update holds the whole realtime
+state, not the changes since the one before. It does not expire: the service answers with it until a newer one replaces
+it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /schedule`.
+
+- **Trips of an update.** An update names trips of the timetable on a service day: canceled, deleted, or expected at
+  each of their stops at a time, or skipping a stop. A deleted trip is canceled and not shown, such as one replaced by
+  another. A trip the update changes does not run as scheduled that day, but as a realtime trip of its own at the
+  expected times, which a realtime layer over the router holds in a route beside the route of its sub-route, see Cost
+  below. The transfer rules of a trip apply to its realtime trips as well, whatever their service days, as they do to
+  the trips of the timetable: a feeder that arrives after midnight and a trip that departs on the next service day keep
+  their rule when both are late. A trip the update expects as scheduled runs as scheduled.
+- **Realtime mode.** A query sets `realtimeMode` (`realtime` of the router's `QueryConfig`): `REALTIME`, the default,
+  takes the update, `OFF` the schedule, as if the service had no update. Without an update, `REALTIME` answers as
+  scheduled as well, without an error. With `OFF`, the query routes with the router alone, without the realtime layer.
+- **Routing** takes the expected times. A skipped stop is neither boarded nor left, and a canceled or deleted trip is
+  not ridden.
+  The time window, the maximum travel duration, which connections beat others and their order apply to the times a
+  connection is routed by, the expected ones.
+- **Times of an answer.** `departureTime` and `arrivalTime` are the planned times, as without realtime data. A stop time
+  of a trip with realtime data has its expected times beside them, `expectedDepartureTime` and `expectedArrivalTime`,
+  which may equal the planned ones; a trip without realtime data, a canceled trip, a stop the data has nothing on and an
+  answer of `OFF` have none. A walk is shifted as the ride that times it: the ride it leaves from as that arrives, else
+  the ride it reaches as that departs, else the nearest ride before it, else the one after it; it has expected times if
+  that ride has an expected time at the stop, which it has not if its trip has no realtime data or the data has nothing
+  on the stop. A connection and the stop of an isoline expect their departure as their first ride expects its departure
+  and their arrival as their last ride expects its arrival, each only if that ride has that expected time. As a
+  connection is routed by the expected times, its planned times may not make a connection by the schedule, such as a
+  transfer to a trip that leaves before a feeder arrives as planned, but after it arrives as expected.
+- **Stop times of a stop** (`/schedule/stops/{stopId}/times`) are, with `REALTIME`, those whose expected time, or
+  planned time without one, lies in the window, in the order of these times; a canceled trip is given at its planned
+  times, as it is by its id, and a deleted trip not at all, nor by its id on that day. With `OFF`, they are those
+  planned in the window.
+- **State of the data.** `GET /schedule` gives it once, not each answer: `scheduleVersion`, the `feed_version` of
+  `feed_info.txt` if the feed has one, `scheduleLoadedAt`, when the service loaded the schedule, and
+  `realtimeUpdatedAt`, when the realtime feed created the update the service answers with, if it has one;
+  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java.
+- **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
+  format, as a full dataset. An update names its stop time by its `stop_sequence`, which tells the visits of a trip to
+  the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, and an update of a
+  higher one is matched by its `stop_id`, if it names one, though not to a stop time whose stop sequence the schedule
+  keeps as another. A delay is propagated to the following stops up to the next update, through a skipped stop but not
+  past one without data; the stops from there on, and those before the first update unless the trip has a delay of its
+  own, have no data: the trip is routed there as scheduled, without expected times. The times without an update of their
+  own are moved earlier where needed to keep them in order, the times of updates that run backward later, and a time up
+  to 15 minutes before the start of the service day, such as that of a trip expected early that leaves just after it,
+  to the start; a stop without data whose times are moved has them as expected times, as the trip is routed at them, so
+  that its stop times, its connections and the stop times of its stops agree. A time more than 15 minutes before the
+  start, or more than 12 hours before its scheduled time, is of another day, such as with a `start_date` a day late:
+  the trip runs as scheduled, and the reader warns of it. An update of another stop of the same station, such as
+  another platform, or with an `assigned_stop_id`, updates the times at the scheduled stop: the trip is routed and shown
+  at its scheduled stops. Trips the feed adds, duplicates or replaces are not read; the reader logs how many updates it
+  left out for which reason. The feed has to refer to the version of the static feed the service is built from, since it
+  names its trips by their ids: a feed whose header names another `feed_version` than the schedule is refused, so that
+  the service keeps the update before, and a feed or schedule without a version is read. A feed without the `timestamp`
+  of its header is refused too, as the service tells by it whether an update is newer and how old it is. A trip update
+  without `start_date` is of the service day on which the trip runs closest to the first time the update gives for a
+  stop, or, if it gives none, as it cancels the trip or gives delays only, closest to the time of the feed, as GTFS
+  Realtime suggests; such an update of a trip that runs many hours later may be of another day, so a feed should give
+  the `start_date`.
+- **Cost.** An update does not build the router again, which takes seconds on a large feed, but a realtime layer over it
+  (`RealtimeLayer` of `naviqore-raptor`): the layer holds the realtime trips in realtime routes beside the routes of
+  their scheduled trips, numbered and ordered among the routes of the router as a router built with them would, so that
+  a query routes as with such a router; it has the trip transfers of the realtime trips and the stop times of the days
+  it changes, which it caches, and shares the rest with the router, which all services of a timetable share. On the
+  Swiss feed, a layer of about 14 000 realtime trips is built in about 0.5 s and takes about 75 MB; with reading the
+  feed and the stop times of the days the queries take, an update takes about 0.8 s, the first one about 2 s, and the
+  service about 185 MB more heap than without realtime data. Only an update with new information builds a layer: one
+  that is not newer than the update of the service leaves the service as it is, and one that changes the trips as the
+  one before, differing only in the trips it expects as scheduled, keeps the layer.
+
 ## Options
 
 ### Query
@@ -351,6 +433,7 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                          |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                   |
 | `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                    |
+| `realtimeMode`            | `realtime`                | `realtimeMode`         | `REALTIME` to route with the realtime update, the default, or `OFF` as scheduled, see [realtime](#realtime).                                                  |
 | –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only. |
 | –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                 |
 | –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                |
@@ -373,6 +456,7 @@ is passed to the router.
 | `naviqore.raptor.same-stop-transfer-duration-default`      | `raptorSameStopTransferDurationDefault` | `sameStopTransferDurationDefault` | 120                 | Same stop transfer time where the timetable gives none, in seconds.                                          |
 | `naviqore.raptor.stop-time-cache-size`                     | `raptorStopTimeCacheSize`               | `stopTimeCacheSize`               | 30                  | Service days whose stop times are cached.                                                                    |
 | `naviqore.raptor.stop-time-cache-strategy`                 | `raptorStopTimeCacheStrategy`           | `stopTimeCacheStrategy`           | `LRU`               | Which service day a full cache evicts: `LRU` or `MRU`.                                                       |
+| `naviqore.gtfs.realtime.uri`                               | `realtimeRepository`                    | –                                 | none                | GTFS Realtime feed of the trip updates the service answers with, see [realtime](#realtime).                  |
 | `naviqore.routing.time-window-duration-maximum`            | –                                       | –                                 | 86 400, a day       | Longest time window of a request to the application, in seconds; a longer one is refused.                    |
 
 ## Decisions

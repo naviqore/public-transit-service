@@ -11,6 +11,7 @@ import org.naviqore.service.raptor.convert.TransferGenerator;
 import org.naviqore.service.raptor.convert.WalkTransferGenerator;
 import org.naviqore.service.walk.BeeLineWalkCalculator;
 import org.naviqore.service.walk.WalkCalculator;
+import org.naviqore.timetable.RoutePartitioner;
 import org.naviqore.timetable.model.Stop;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.utils.cache.EvictionCache;
@@ -20,6 +21,7 @@ import org.naviqore.utils.spatial.index.KDTree;
 import org.naviqore.utils.spatial.index.KDTreeBuilder;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -30,15 +32,18 @@ public class RaptorServiceInitializer {
 
     private final ServiceConfig config;
     private final Timetable schedule;
+    private final Instant scheduleLoadedAt;
     private final WalkCalculator walkCalculator;
     private final SearchIndex<Stop> stopSearchIndex;
     private final KDTree<Stop> spatialStopIndex;
+    private final RoutePartitioner partitioner;
     private final RaptorRouter raptorRouter;
 
     public RaptorServiceInitializer(ServiceConfig config) throws IOException, InterruptedException {
         log.debug("Initializing with config: {}", config);
         this.config = config;
         this.schedule = config.getTimetableRepository().get();
+        this.scheduleLoadedAt = Instant.now();
         this.walkCalculator = initializeWalkCalculator(config);
         this.stopSearchIndex = createStopSearchIndex(schedule);
         this.spatialStopIndex = createSpatialStopIndex(schedule);
@@ -46,7 +51,8 @@ public class RaptorServiceInitializer {
         // generate walks between stops unless their minimum duration is negative
         List<TransferGenerator> transferGenerators = config.getTransferDurationBetweenStopsMinimum() >= 0 ? createTransferGenerators(
                 config, walkCalculator, spatialStopIndex) : Collections.emptyList();
-        this.raptorRouter = createRaptorRouter(config, schedule, transferGenerators);
+        this.partitioner = new RoutePartitioner(schedule);
+        this.raptorRouter = createRaptorRouter(config, schedule, partitioner, transferGenerators);
     }
 
     private static WalkCalculator initializeWalkCalculator(ServiceConfig config) {
@@ -79,6 +85,7 @@ public class RaptorServiceInitializer {
     }
 
     private static RaptorRouter createRaptorRouter(ServiceConfig config, Timetable schedule,
+                                                   RoutePartitioner partitioner,
                                                    List<TransferGenerator> transferGenerators) {
         // setup cache and trip mask provider
         EvictionCache.Strategy cacheStrategy = EvictionCache.Strategy.valueOf(
@@ -95,11 +102,16 @@ public class RaptorServiceInitializer {
                 .maskProvider(tripMaskProvider)
                 .build();
 
-        return new TimetableToRaptorConverter(raptorConfig, schedule, transferGenerators).run();
+        return new TimetableToRaptorConverter(raptorConfig, schedule, partitioner, transferGenerators).run();
     }
 
+    /**
+     * Gets the service, which answers with the schedule alone; a realtime update is a layer over its router, see
+     * {@link RaptorService#withRealtime()}.
+     */
     public RaptorService get() {
-        return new RaptorService(config, schedule, spatialStopIndex, stopSearchIndex, walkCalculator, raptorRouter);
+        return new RaptorService(config, schedule, scheduleLoadedAt, spatialStopIndex, stopSearchIndex, walkCalculator,
+                raptorRouter, partitioner);
     }
 
 }

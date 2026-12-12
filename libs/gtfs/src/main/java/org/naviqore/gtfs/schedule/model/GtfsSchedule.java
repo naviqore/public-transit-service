@@ -1,5 +1,6 @@
 package org.naviqore.gtfs.schedule.model;
 
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +32,9 @@ import java.util.function.Function;
 @Getter
 public class GtfsSchedule implements Timetable {
 
+    // the feed_version of feed_info.txt, if the feed has it
+    @Getter(AccessLevel.NONE)
+    private final @Nullable String feedVersion;
     private final Map<String, Agency> agencies;
     private final Map<String, Calendar> calendars;
     private final Map<String, Stop> stops;
@@ -52,8 +56,9 @@ public class GtfsSchedule implements Timetable {
      * Each map passed to this constructor is copied into an immutable map to prevent further modification and to
      * enhance memory efficiency and thread-safety in a concurrent environment.
      */
-    GtfsSchedule(Map<String, Agency> agencies, Map<String, Calendar> calendars, Map<String, Stop> stops,
-                 Map<String, Route> routes, Map<String, Trip> trips) {
+    GtfsSchedule(@Nullable String feedVersion, Map<String, Agency> agencies, Map<String, Calendar> calendars,
+                 Map<String, Stop> stops, Map<String, Route> routes, Map<String, Trip> trips) {
+        this.feedVersion = feedVersion;
         this.agencies = Map.copyOf(agencies);
         this.calendars = Map.copyOf(calendars);
         this.stops = Map.copyOf(stops);
@@ -188,6 +193,11 @@ public class GtfsSchedule implements Timetable {
      *
      * @return the start date of the schedule
      */
+    @Override
+    public Optional<String> getVersion() {
+        return Optional.ofNullable(feedVersion);
+    }
+
     @Override
     public LocalDate getStartDate() {
         return getMinOrMaxDate(Calendar::getStartDate, false);

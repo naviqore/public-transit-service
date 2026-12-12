@@ -11,9 +11,14 @@ import org.naviqore.raptor.TimeType;
 
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 /**
  * RAPTOR algorithm implementation
+ * <p>
+ * The router routes the trips as scheduled. A realtime update does not change it: it is a layer over the router, see
+ * {@link #withRealtime(RealtimeLayer)}.
  */
 @Slf4j
 public class RaptorRouter implements RaptorAlgorithm, RaptorData {
@@ -43,13 +48,33 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
      */
     private final @Nullable ZoneId zoneId;
 
+    /**
+     * The first and last service day of the timetable, if known, by which a realtime layer splits its realtime routes
+     * as the router split its routes (see {@link RouteBuilder#dayLengths}).
+     */
+    private final @Nullable LocalDate firstServiceDay;
+    private final @Nullable LocalDate lastServiceDay;
+
+    /**
+     * For each route a realtime layer asked for, the positions of its trips in its trip mask, in the order of their
+     * ids: the realtime updates come back to most routes, so at most four bytes for each trip of the timetable.
+     */
+    private final Map<String, int[]> tripPositionsById = new ConcurrentHashMap<>();
+
+    /**
+     * The lengths of the service days of each time zone, as the router split its routes by them.
+     */
+    private final Map<ZoneId, int[]> dayLengths = new ConcurrentHashMap<>();
+
     RaptorRouter(Lookup lookup, StopContext stopContext, RouteTraversal routeTraversal, TripTransfers tripTransfers,
-                 RaptorConfig config) {
+                 RaptorConfig config, @Nullable LocalDate firstServiceDay, @Nullable LocalDate lastServiceDay) {
         this.lookup = lookup;
         this.stopContext = stopContext;
         this.routeTraversal = routeTraversal;
         this.tripTransfers = tripTransfers;
         this.config = config;
+        this.firstServiceDay = firstServiceDay;
+        this.lastServiceDay = lastServiceDay;
         config.getMaskProvider().setTripIds(lookup.routeTripIds());
         this.stopTimeProvider = new StopTimeProvider(this, config.getMaskProvider(), config.getStopTimeCacheSize(),
                 config.getStopTimeCacheStrategy());
@@ -66,38 +91,127 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
         stopTimeProvider.getStopTimesForDate(date, QueryConfig.defaults());
     }
 
+    /**
+     * Prepares the stop times of a date with a realtime layer, so that the first query with the layer finds them.
+     */
+    public void prepareStopTimesForDate(LocalDate date, RealtimeLayer realtimeLayer) {
+        dataOf(realtimeLayer).getStopTimeProvider().getStopTimesForDate(date, QueryConfig.defaults());
+    }
+
+    /**
+     * Starts a realtime layer over this router.
+     */
+    public RealtimeLayer.Builder realtimeLayerBuilder() {
+        return new RealtimeLayer.Builder(this, config.getStopTimeCacheSize(), config.getStopTimeCacheStrategy());
+    }
+
+    /**
+     * Routes with a realtime layer: the trips run as the layer has them, unless a query config asks for the trips as
+     * scheduled (see {@code realtime} of {@link QueryConfig}). The router stays as it is, and so do the queries routed
+     * with another layer.
+     *
+     * @param realtimeLayer the realtime layer, built over this router.
+     * @return the routing with the layer.
+     */
+    public RaptorAlgorithm withRealtime(RealtimeLayer realtimeLayer) {
+        return new RealtimeRouting(dataOf(realtimeLayer));
+    }
+
     @Override
     public List<Connection> connectionQuery(Map<String, OffsetDateTime> sourceStops, Map<String, Integer> targetStops,
                                             TimeType timeType, QueryConfig config) {
-        return routeConnections(sourceStops, targetStops, timeType, 0, config);
+        return routeConnections(sourceStops, targetStops, timeType, 0, config, this);
     }
 
     @Override
     public List<Connection> connectionRangeQuery(Map<String, OffsetDateTime> sourceStops,
                                                  Map<String, Integer> targetStops, TimeType timeType,
                                                  Duration timeWindow, QueryConfig config) {
-        List<Connection> connections = new ArrayList<>(
-                routeConnections(sourceStops, targetStops, timeType, InputValidator.validateTimeWindow(timeWindow),
-                        config));
-        connections.sort(Comparator.comparing(Connection::getDepartureTime).thenComparing(Connection::getArrivalTime));
-
-        return connections;
+        return routeConnectionRange(sourceStops, targetStops, timeType, timeWindow, config, this);
     }
 
     @Override
     public Map<String, Connection> isolineQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
                                                 QueryConfig config) {
-        return routeIsolines(sourceStops, timeType, 0, config);
+        return routeIsolines(sourceStops, timeType, 0, config, this);
     }
 
     @Override
     public Map<String, Connection> isolineRangeQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
                                                      Duration timeWindow, QueryConfig config) {
-        return routeIsolines(sourceStops, timeType, InputValidator.validateTimeWindow(timeWindow), config);
+        return routeIsolines(sourceStops, timeType, InputValidator.validateTimeWindow(timeWindow), config, this);
+    }
+
+    /**
+     * The position of a trip in the trip mask of its route, see {@link RaptorTripMaskProvider}.
+     *
+     * @throws IllegalArgumentException if the route or the trip does not exist.
+     */
+    int tripPosition(String routeId, String tripId) {
+        String[] tripIds = lookup.routeTripIds().get(routeId);
+        if (tripIds == null) {
+            throw new IllegalArgumentException("Route " + routeId + " does not exist");
+        }
+        int[] positions = tripPositionsById.computeIfAbsent(routeId, _ -> IntStream.range(0, tripIds.length)
+                .boxed()
+                .sorted(Comparator.comparing(position -> tripIds[position]))
+                .mapToInt(Integer::intValue)
+                .toArray());
+        int low = 0;
+        int high = positions.length - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int comparison = tripIds[positions[middle]].compareTo(tripId);
+            if (comparison == 0) {
+                return positions[middle];
+            }
+            if (comparison < 0) {
+                low = middle + 1;
+            } else {
+                high = middle - 1;
+            }
+        }
+        throw new IllegalArgumentException("Trip " + tripId + " does not exist on route " + routeId);
+    }
+
+    /**
+     * The lengths of the service days of a time zone, by which the router split its routes, see
+     * {@link RouteBuilder#dayLengths}.
+     */
+    int[] dayLengths(ZoneId zoneId) {
+        return dayLengths.computeIfAbsent(zoneId, id -> RouteBuilder.dayLengths(id, firstServiceDay, lastServiceDay));
+    }
+
+    /**
+     * The data to route with a realtime layer: its own, or those of the router if it changes no trip.
+     *
+     * @throws IllegalArgumentException if the layer was built over another router.
+     */
+    private RaptorData dataOf(RealtimeLayer realtimeLayer) {
+        RealtimeData data = realtimeLayer.data();
+        if (data == null) {
+            return this;
+        }
+        if (!data.getRouter().equals(this)) {
+            throw new IllegalArgumentException("Realtime layer was built over another router");
+        }
+
+        return data;
+    }
+
+    private List<Connection> routeConnectionRange(Map<String, OffsetDateTime> sourceStops,
+                                                  Map<String, Integer> targetStops, TimeType timeType,
+                                                  Duration timeWindow, QueryConfig config, RaptorData data) {
+        List<Connection> connections = new ArrayList<>(
+                routeConnections(sourceStops, targetStops, timeType, InputValidator.validateTimeWindow(timeWindow),
+                        config, data));
+        connections.sort(Comparator.comparing(Connection::getDepartureTime).thenComparing(Connection::getArrivalTime));
+
+        return connections;
     }
 
     private Map<String, Connection> routeIsolines(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
-                                                  int timeWindow, QueryConfig config) {
+                                                  int timeWindow, QueryConfig config, RaptorData data) {
         InputValidator.checkNonNullOrEmptyStops(sourceStops, "Source");
         InputValidator.validateSourceStopTimes(sourceStops);
 
@@ -113,10 +227,10 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
 
         int[] sourceStopIndices = validatedSourceStopIdx.keySet().stream().mapToInt(Integer::intValue).toArray();
         int[] refStopTimes = validatedSourceStopIdx.values().stream().mapToInt(Integer::intValue).toArray();
-        QueryState.@Nullable Label[] labels = new Query(this, sourceStopIndices, new int[]{}, refStopTimes, new int[]{},
+        QueryState.@Nullable Label[] labels = new Query(data, sourceStopIndices, new int[]{}, refStopTimes, new int[]{},
                 config, timeType, timeWindow, referenceDateTime, this.config).routeIsolines();
 
-        return new LabelPostprocessor(this, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
+        return new LabelPostprocessor(data, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
                 refStopTimes, timeWindow).reconstructIsolines(labels);
     }
 
@@ -134,10 +248,11 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
      * @param timeType    is the type of time to route for (arrival or departure)
      * @param timeWindow  is the time window of a range query in seconds, 0 for a query at the source times
      * @param config      is the query configuration
+     * @param data        is the data to route with: those of the router, or of a realtime layer
      * @return a list of pareto-optimal connections
      */
     private List<Connection> routeConnections(Map<String, OffsetDateTime> sourceStops, Map<String, Integer> targetStops,
-                                              TimeType timeType, int timeWindow, QueryConfig config) {
+                                              TimeType timeType, int timeWindow, QueryConfig config, RaptorData data) {
         InputValidator.checkNonNullOrEmptyStops(sourceStops, "Source");
         InputValidator.checkNonNullOrEmptyStops(targetStops, "Target");
         InputValidator.validateSourceStopTimes(sourceStops);
@@ -159,10 +274,10 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
         int[] targetStopIndices = validatedTargetStops.keySet().stream().mapToInt(Integer::intValue).toArray();
         int[] walkDurationsToTarget = validatedTargetStops.values().stream().mapToInt(Integer::intValue).toArray();
 
-        List<QueryState.Label> targetLabels = new Query(this, sourceStopIndices, targetStopIndices, sourceTimes,
+        List<QueryState.Label> targetLabels = new Query(data, sourceStopIndices, targetStopIndices, sourceTimes,
                 walkDurationsToTarget, config, timeType, timeWindow, referenceDateTime, this.config).routeConnections();
 
-        return new LabelPostprocessor(this, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
+        return new LabelPostprocessor(data, timeType, referenceDate, queryDateTime.getOffset(), sourceStopIndices,
                 sourceTimes, timeWindow).reconstructConnections(targetLabels);
     }
 
@@ -275,6 +390,46 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
             }
 
             return validStopIds;
+        }
+    }
+
+    /**
+     * Routes with a realtime layer, see {@link #withRealtime(RealtimeLayer)}.
+     */
+    @RequiredArgsConstructor
+    private class RealtimeRouting implements RaptorAlgorithm {
+
+        private final RaptorData realtimeData;
+
+        @Override
+        public List<Connection> connectionQuery(Map<String, OffsetDateTime> sourceStops,
+                                                Map<String, Integer> targetStops, TimeType timeType,
+                                                QueryConfig config) {
+            return routeConnections(sourceStops, targetStops, timeType, 0, config, layerFor(config));
+        }
+
+        @Override
+        public List<Connection> connectionRangeQuery(Map<String, OffsetDateTime> sourceStops,
+                                                     Map<String, Integer> targetStops, TimeType timeType,
+                                                     Duration timeWindow, QueryConfig config) {
+            return routeConnectionRange(sourceStops, targetStops, timeType, timeWindow, config, layerFor(config));
+        }
+
+        @Override
+        public Map<String, Connection> isolineQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
+                                                    QueryConfig config) {
+            return routeIsolines(sourceStops, timeType, 0, config, layerFor(config));
+        }
+
+        @Override
+        public Map<String, Connection> isolineRangeQuery(Map<String, OffsetDateTime> sourceStops, TimeType timeType,
+                                                         Duration timeWindow, QueryConfig config) {
+            return routeIsolines(sourceStops, timeType, InputValidator.validateTimeWindow(timeWindow), config,
+                    layerFor(config));
+        }
+
+        private RaptorData layerFor(QueryConfig config) {
+            return config.isRealtime() ? realtimeData : RaptorRouter.this;
         }
     }
 
