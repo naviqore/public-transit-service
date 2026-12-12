@@ -29,6 +29,7 @@ public final class FileDownloader {
 
     private final HttpClient httpClient;
     private final URI url;
+    private final Duration responseTimeout;
     private final Duration timeout;
 
     /**
@@ -50,19 +51,21 @@ public final class FileDownloader {
      * @param url        the URI to download the file from
      */
     FileDownloader(HttpClient httpClient, URI url) {
-        this(httpClient, url, DOWNLOAD_TIMEOUT);
+        this(httpClient, url, RESPONSE_TIMEOUT, DOWNLOAD_TIMEOUT);
     }
 
     /**
-     * Constructs a new FileDownloader for the specified URL and HttpClient, which downloads within the given time.
+     * Constructs a new FileDownloader for the specified URL and HttpClient, which downloads within the given times.
      *
-     * @param httpClient the HttpClient to use for the request
-     * @param url        the URI to download the file from
-     * @param timeout    the time to download the file within
+     * @param httpClient      the HttpClient to use for the request
+     * @param url             the URI to download the file from
+     * @param responseTimeout the time to receive the response headers within
+     * @param timeout         the time to download the file within
      */
-    FileDownloader(HttpClient httpClient, URI url, Duration timeout) {
+    FileDownloader(HttpClient httpClient, URI url, Duration responseTimeout, Duration timeout) {
         this.httpClient = httpClient;
         this.url = url;
+        this.responseTimeout = responseTimeout;
         this.timeout = timeout;
     }
 
@@ -100,17 +103,25 @@ public final class FileDownloader {
             Files.delete(filePath);
         }
         log.info("Downloading file: {}", url);
-        HttpRequest request = HttpRequest.newBuilder().uri(url).timeout(RESPONSE_TIMEOUT).build();
-        // the timeout of the request holds until the headers arrive, that of the future for the whole body too
-        CompletableFuture<HttpResponse<Path>> download = httpClient.sendAsync(request,
-                HttpResponse.BodyHandlers.ofFile(filePath));
+        // the request has no timeout, as from JDK 26 on that holds for the body as well: the headers are awaited apart
+        HttpRequest request = HttpRequest.newBuilder().uri(url).build();
+        CompletableFuture<Void> headers = new CompletableFuture<>();
+        HttpResponse.BodyHandler<Path> toFile = responseInfo -> {
+            headers.complete(null);
+            return HttpResponse.BodyHandlers.ofFile(filePath).apply(responseInfo);
+        };
+        long deadline = System.nanoTime() + timeout.toNanos();
+        CompletableFuture<HttpResponse<Path>> download = httpClient.sendAsync(request, toFile);
         HttpResponse<Path> response;
         try {
-            response = download.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            // the download may fail before the headers arrive
+            CompletableFuture.anyOf(headers, download).get(responseTimeout.toNanos(), TimeUnit.NANOSECONDS);
+            response = download.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             download.cancel(true);
             Files.deleteIfExists(filePath);
-            throw new IOException("Timed out downloading " + url + " after " + timeout + ".", e);
+            String waited = "the headers did not arrive within " + responseTimeout + " or the file within " + timeout;
+            throw new IOException("Timed out downloading " + url + ": " + waited + ".", e);
         } catch (InterruptedException e) {
             download.cancel(true);
             Files.deleteIfExists(filePath);

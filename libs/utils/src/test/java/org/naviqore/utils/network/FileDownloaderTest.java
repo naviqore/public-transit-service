@@ -124,13 +124,81 @@ class FileDownloaderTest {
         try {
             InetSocketAddress address = server.getAddress();
             URI url = URI.create("http://" + address.getHostString() + ":" + address.getPort() + "/file.zip");
-            FileDownloader downloader = new FileDownloader(HttpClient.newHttpClient(), url, Duration.ofMillis(500));
+            FileDownloader downloader = new FileDownloader(HttpClient.newHttpClient(), url, Duration.ofSeconds(5),
+                    Duration.ofMillis(500));
 
             IOException exception = assertThrows(IOException.class,
                     () -> downloader.downloadTo(tempDirectory, TEST_FILE_NAME, false));
 
             assertTrue(exception.getMessage().startsWith("Timed out downloading"), exception.getMessage());
             assertFalse(Files.exists(tempDirectory.resolve(TEST_FILE_NAME)));
+        } finally {
+            released.countDown();
+            server.stop(0);
+        }
+    }
+
+    /**
+     * The headers arrive at once, the body takes longer than the headers may: the download is done, as on a slow
+     * connection, also on a JDK whose timeout of a request holds for the body.
+     */
+    @Test
+    void shouldDownloadABodyTakingLongerThanTheHeadersMay() throws IOException, InterruptedException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/file.zip", exchange -> {
+            exchange.sendResponseHeaders(200, 4);
+            OutputStream body = exchange.getResponseBody();
+            try {
+                for (int i = 0; i < 4; i++) {
+                    body.write(i);
+                    body.flush();
+                    Thread.sleep(150);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            InetSocketAddress address = server.getAddress();
+            URI url = URI.create("http://" + address.getHostString() + ":" + address.getPort() + "/file.zip");
+            FileDownloader downloader = new FileDownloader(HttpClient.newHttpClient(), url, Duration.ofMillis(300),
+                    Duration.ofSeconds(5));
+
+            downloader.downloadTo(tempDirectory, TEST_FILE_NAME, false);
+
+            assertEquals(4, Files.size(tempDirectory.resolve(TEST_FILE_NAME)));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void shouldTimeOutIfTheHeadersDoNotArrive() throws IOException {
+        CountDownLatch released = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/file.zip", exchange -> {
+            try {
+                released.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            InetSocketAddress address = server.getAddress();
+            URI url = URI.create("http://" + address.getHostString() + ":" + address.getPort() + "/file.zip");
+            FileDownloader downloader = new FileDownloader(HttpClient.newHttpClient(), url, Duration.ofMillis(300),
+                    Duration.ofSeconds(30));
+
+            long start = System.nanoTime();
+            IOException exception = assertThrows(IOException.class,
+                    () -> downloader.downloadTo(tempDirectory, TEST_FILE_NAME, false));
+
+            assertTrue(exception.getMessage().startsWith("Timed out downloading"), exception.getMessage());
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(10)) < 0);
         } finally {
             released.countDown();
             server.stop(0);

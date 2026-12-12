@@ -58,7 +58,8 @@ public class GtfsRealtimeUrl extends GtfsRealtimeFeed {
             request.header("Authorization", authorization);
         }
 
-        // the timeout of the request holds until the headers arrive, that of the future for the whole body too
+        // the timeout of the request holds until the headers arrive, from JDK 26 on for the body as well, as does that
+        // of the future
         CompletableFuture<HttpResponse<byte[]>> download = httpClient.sendAsync(request.build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         HttpResponse<byte[]> response;
