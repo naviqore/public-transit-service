@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 import org.naviqore.service.*;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
@@ -67,9 +66,9 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
      * Gets the walk at its expected times, which are its times, and at its scheduled times, which are as much earlier
      * as the ride that times it is expected later.
      */
-    RaptorServiceWalk expectedLaterBy(Duration shift) {
-        return new RaptorServiceWalk(getDistance(), getDuration(), walkType, departureTime.minus(shift),
-                arrivalTime.minus(shift), departureTime, arrivalTime, sourceLocation, targetLocation, stop);
+    RaptorServiceWalk expectedLaterBy(TypeMapper.Shift shift) {
+        return new RaptorServiceWalk(getDistance(), getDuration(), walkType, shift.toScheduled(departureTime),
+                shift.toScheduled(arrivalTime), departureTime, arrivalTime, sourceLocation, targetLocation, stop);
     }
 
     @Override

@@ -10,7 +10,6 @@ import org.naviqore.service.LegVisitor;
 import org.naviqore.service.Stop;
 import org.naviqore.service.Transfer;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
@@ -49,9 +48,9 @@ public class RaptorServiceTransfer extends RaptorServiceLeg implements Transfer 
      * Gets the transfer at its expected times, which are its times, and at its scheduled times, which are as much
      * earlier as the ride that times it is expected later.
      */
-    RaptorServiceTransfer expectedLaterBy(Duration shift) {
-        return new RaptorServiceTransfer(getDistance(), getDuration(), departureTime.minus(shift),
-                arrivalTime.minus(shift), departureTime, arrivalTime, sourceStop, targetStop);
+    RaptorServiceTransfer expectedLaterBy(TypeMapper.Shift shift) {
+        return new RaptorServiceTransfer(getDistance(), getDuration(), shift.toScheduled(departureTime),
+                shift.toScheduled(arrivalTime), departureTime, arrivalTime, sourceStop, targetStop);
     }
 
     @Override

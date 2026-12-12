@@ -553,6 +553,35 @@ class RealtimeTest {
                 .containsExactly("feeder", "later");
     }
 
+    /**
+     * The clocks go forward from 02:00 to 03:00 on 29 March 2026: the trip, scheduled to leave at 01:50, is expected 20
+     * minutes later, at 03:10, so the connection is scheduled to leave at 01:50 as well, not at 02:50, which the clock
+     * did not show.
+     */
+    @Test
+    void connectionExpectedAfterTheClocksGoForward_isScheduledAtTheTimeOnTheClockBefore() throws Exception {
+        LocalDate dayBefore = LocalDate.of(2026, Month.MARCH, 28);
+        GtfsScheduleBuilder builder = GtfsSchedule.builder();
+        builder.addAgency("agency", "Agency", "", ZONE_ID);
+        builder.addCalendar("daily", EnumSet.allOf(DayOfWeek.class), dayBefore, dayBefore);
+        builder.addStop("A", "A", 47.0, 8.0);
+        builder.addStop("B", "B", 47.1, 8.0);
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addRoute("route", "agency", "1", "A - C", RouteType.parse(3));
+        addTrip(builder, "night", "A", "25:50:00", "B", "26:00:00", "C", "26:10:00");
+        setUp(builder);
+        tripUpdates.add(delayed(trip("night"), dayBefore, 0, 20));
+        service = service.withRealtime();
+
+        Connection connection = connection("A", "C", OffsetDateTime.parse("2026-03-29T01:45+01:00"));
+
+        // by their text, as isEqualTo of AssertJ compares the instants alone, which the offset after the change keeps
+        assertThat(connection.getDepartureTime()).hasToString("2026-03-29T01:50+01:00");
+        assertThat(connection.getExpectedDepartureTime()).contains(OffsetDateTime.parse("2026-03-29T03:10+02:00"));
+        assertThat(connection.getArrivalTime()).hasToString("2026-03-29T03:10+02:00");
+        assertThat(ride(connection).getDeparture().getDepartureTime()).hasToString("2026-03-29T01:50+01:00");
+    }
+
     @Test
     void walkAfterADelayedRide_isShiftedAsTheRide() throws Exception {
         setUpWalkBetweenTrips();

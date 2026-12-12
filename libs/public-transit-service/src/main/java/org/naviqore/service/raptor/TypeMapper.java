@@ -17,6 +17,7 @@ import org.naviqore.utils.search.SearchIndex;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.time.*;
+import java.time.zone.ZoneRules;
 import java.util.*;
 
 @NoArgsConstructor(access = AccessLevel.NONE)
@@ -71,7 +72,7 @@ public final class TypeMapper {
                 map(trip.getRoute()), stopTimes.stream().map(stopTime -> (StopTime) stopTime).toList(),
                 trip.getBikesAllowed() == BikeInformation.ALLOWED,
                 trip.getWheelchairAccessible() == AccessibilityInformation.ACCESSIBLE, update != null,
-                update != null && update.canceled());
+                update != null && update.canceled(), zoneId);
 
         // set trip on stop times
         stopTimes.forEach(stopTime -> stopTime.setTrip(raptorServiceTrip));
@@ -95,9 +96,17 @@ public final class TypeMapper {
         return map(stopTime.trip(), date, update).getStopTimes().get(indexOf(stopTime));
     }
 
-    // the position of a stop time in its trip, which may call at a stop more than once, but not at the same times
+    // the position of a stop time in its trip, which may call at a stop more than once at the same times, and with stop
+    // sequences too high to keep, so that two stop times may be equal: the stop time itself, else one equal to it
+    @SuppressWarnings("ReferenceEquality")
     private static int indexOf(org.naviqore.timetable.model.StopTime stopTime) {
-        int index = stopTime.trip().getStopTimes().indexOf(stopTime);
+        List<? extends org.naviqore.timetable.model.StopTime> stopTimes = stopTime.trip().getStopTimes();
+        for (int i = 0; i < stopTimes.size(); i++) {
+            if (stopTimes.get(i) == stopTime) {
+                return i;
+            }
+        }
+        int index = stopTimes.indexOf(stopTime);
         if (index < 0) {
             throw new IllegalArgumentException("Stop time is not one of its trip " + stopTime.trip().getId() + ".");
         }
@@ -155,8 +164,8 @@ public final class TypeMapper {
 
         PublicTransitLeg firstRide = getRide(legs, 0, true);
         PublicTransitLeg lastRide = getRide(legs, legs.size() - 1, false);
-        Duration departureShift = firstRide == null ? null : getDepartureShift(firstRide);
-        Duration arrivalShift = lastRide == null ? null : getArrivalShift(lastRide);
+        Shift departureShift = firstRide == null ? null : getDepartureShift(firstRide);
+        Shift arrivalShift = lastRide == null ? null : getArrivalShift(lastRide);
 
         List<Leg> scheduledLegs = new ArrayList<>(legs.size());
         for (int i = 0; i < legs.size(); i++) {
@@ -164,8 +173,8 @@ public final class TypeMapper {
         }
 
         return new RaptorServiceConnection(scheduledLegs,
-                departureShift == null ? departureTime : departureTime.minus(departureShift),
-                arrivalShift == null ? arrivalTime : arrivalTime.minus(arrivalShift),
+                departureShift == null ? departureTime : departureShift.toScheduled(departureTime),
+                arrivalShift == null ? arrivalTime : arrivalShift.toScheduled(arrivalTime),
                 departureShift == null ? null : departureTime, arrivalShift == null ? null : arrivalTime);
     }
 
@@ -188,7 +197,7 @@ public final class TypeMapper {
             return leg;
         }
 
-        Duration shift = getWalkShift(legs, index);
+        Shift shift = getWalkShift(legs, index);
         if (shift == null) {
             return leg;
         }
@@ -207,7 +216,7 @@ public final class TypeMapper {
      *
      * @return the shift, or null if that ride has no realtime update or there is no ride
      */
-    private static @Nullable Duration getWalkShift(List<Leg> legs, int index) {
+    private static @Nullable Shift getWalkShift(List<Leg> legs, int index) {
         for (int i = index; i > 0 && isWithoutWait(legs.get(i - 1), legs.get(i)); i--) {
             if (legs.get(i - 1) instanceof PublicTransitLeg ride) {
                 return getArrivalShift(ride);
@@ -261,19 +270,26 @@ public final class TypeMapper {
     }
 
     // how much later than scheduled a ride is expected to depart, or null if it has no expected departure
-    private static @Nullable Duration getDepartureShift(PublicTransitLeg ride) {
+    private static @Nullable Shift getDepartureShift(PublicTransitLeg ride) {
         StopTime departure = ride.getDeparture();
         return departure.getExpectedDepartureTime()
-                .map(expected -> Duration.between(departure.getDepartureTime(), expected))
+                .map(expected -> new Shift(Duration.between(departure.getDepartureTime(), expected),
+                        getZoneId(ride, departure.getDepartureTime())))
                 .orElse(null);
     }
 
     // how much later than scheduled a ride is expected to arrive, or null if it has no expected arrival
-    private static @Nullable Duration getArrivalShift(PublicTransitLeg ride) {
+    private static @Nullable Shift getArrivalShift(PublicTransitLeg ride) {
         StopTime arrival = ride.getArrival();
         return arrival.getExpectedArrivalTime()
-                .map(expected -> Duration.between(arrival.getArrivalTime(), expected))
+                .map(expected -> new Shift(Duration.between(arrival.getArrivalTime(), expected),
+                        getZoneId(ride, arrival.getArrivalTime())))
                 .orElse(null);
+    }
+
+    // the zone whose clock gives the times of a ride, else the offset of one of its times
+    private static ZoneId getZoneId(PublicTransitLeg ride, OffsetDateTime time) {
+        return ride.getTrip() instanceof RaptorServiceTrip trip ? trip.getZoneId() : time.getOffset();
     }
 
     public static Leg map(org.naviqore.raptor.Leg leg, Timetable schedule) {
@@ -518,6 +534,24 @@ public final class TypeMapper {
                 new RideCalls(Calls.SERVED, Calls.NOT_SKIPPED), new RideCalls(Calls.NOT_SKIPPED, Calls.SERVED),
                 new RideCalls(Calls.NOT_SKIPPED, Calls.NOT_SKIPPED), new RideCalls(Calls.ANY, Calls.ANY));
 
+    }
+
+    /**
+     * How much later than scheduled a ride is expected, and the zone whose clock gives its times, to give the times of
+     * a walk or connection it times as scheduled: as much earlier, at the offset of that clock then, which on the day
+     * the clocks change may differ from the offset at the expected time.
+     */
+    record Shift(Duration duration, ZoneId zoneId) {
+
+        OffsetDateTime toScheduled(OffsetDateTime time) {
+            OffsetDateTime scheduled = time.minus(duration);
+            ZoneRules rules = zoneId.getRules();
+            // the router gives the times of trips of several zones at the offset of the query, which they keep
+            if (!rules.getOffset(time.toInstant()).equals(time.getOffset())) {
+                return scheduled;
+            }
+            return scheduled.withOffsetSameInstant(rules.getOffset(scheduled.toInstant()));
+        }
     }
 
     /**
