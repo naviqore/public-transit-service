@@ -13,10 +13,11 @@ import java.time.Instant;
 
 /**
  * A GTFS Realtime feed of trip updates, read each time it is asked for the current update, which answers with the
- * newest feed it has read: if the feed is older than that one, such as from a cache, or cannot be read, it reads that
- * one instead. An update of the static feed builds a new service with the current realtime update, so the new service
- * keeps the realtime update of the one before; the newest feed is read for its timetable as any feed, so it is refused
- * if it names another version of the schedule, and a feed read for the timetable replaces it, even if older.
+ * newest feed it has read: if the feed is older than that one, such as from a cache, of the same time, or cannot be
+ * read, it reads that one instead. An update of the static feed builds a new service with the current realtime update,
+ * so the new service keeps the realtime update of the one before; the newest feed is read for its timetable as any
+ * feed, so it is refused if it names another version of the schedule, and a feed read for the timetable replaces it,
+ * even if older.
  */
 @Slf4j
 public abstract class GtfsRealtimeFeed implements RealtimeRepository {
@@ -48,14 +49,21 @@ public abstract class GtfsRealtimeFeed implements RealtimeRepository {
             if (newest == null) {
                 throw e;
             }
-            log.warn("Failed to read the GTFS Realtime feed, reading the newest one read before, of {}",
-                    newest.timestamp(), e);
+            // without the stack trace, as a feed that cannot be read may fail so on every update
+            log.warn("Failed to read the GTFS Realtime feed, reading the newest one read before, of {}: {}",
+                    newest.timestamp(), e.toString());
+            log.debug("Failed to read the GTFS Realtime feed", e);
             return readNewest(timetable, e);
         }
 
-        if (newest != null && update.getTimestamp().isBefore(newest.timestamp())) {
-            log.info("The GTFS Realtime feed of {} is older than the one of {} read before, reading that one instead",
-                    update.getTimestamp(), newest.timestamp());
+        // a feed of the same time as the newest is taken as that one, as the service takes the first update of a time
+        if (newest != null && !update.getTimestamp().isAfter(newest.timestamp())) {
+            if (update.getTimestamp().isBefore(newest.timestamp())) {
+                String message = """
+                        The GTFS Realtime feed of {} is older than the one of {} read before, reading that one \
+                        instead""";
+                log.info(message, update.getTimestamp(), newest.timestamp());
+            }
             try {
                 return readNewest(timetable, null);
             } catch (IOException | IllegalArgumentException e) {

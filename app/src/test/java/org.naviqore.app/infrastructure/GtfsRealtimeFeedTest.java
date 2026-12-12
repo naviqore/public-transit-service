@@ -130,6 +130,22 @@ class GtfsRealtimeFeedTest {
         assertThat(updateOfAnOlderFeed).isSameAs(update);
     }
 
+    /**
+     * The feed is of the same time as the newest feed read before, but no longer cancels the trip: the newest is read
+     * for the timetable of an update of the static feed as well, as the service took it and keeps it.
+     */
+    @Test
+    void feedOfTheSameTime_givesWayToTheNewestFeedReadBefore_alsoForANewTimetable() throws Exception {
+        fetched.add(feed(CREATED_AT, false));
+        fetched.add(feed(CREATED_AT, false));
+
+        RealtimeUpdate update = feed.get(timetable);
+        RealtimeUpdate updateOfTheNewTimetable = feed.get(timetable("1"));
+
+        assertThat(cancels(update)).isTrue();
+        assertThat(cancels(updateOfTheNewTimetable)).isTrue();
+    }
+
     @Test
     void newestFeedReadBefore_isRefusedForATimetableOfAnotherVersion() {
         fetched.add(feed(CREATED_AT.minusSeconds(30), false));

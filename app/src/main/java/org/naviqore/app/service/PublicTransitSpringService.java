@@ -43,7 +43,8 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     /**
      * Schedules the updates of the static GTFS feed, and of the realtime feed if there is one, by the cron expressions
      * of the bound properties, which also hold their defaults. The scheduler has a thread for each (see
-     * spring.task.scheduling.pool.size), so that an update of the static feed does not hold up the realtime updates.
+     * spring.task.scheduling.pool.size, which the application sets by default), so that an update of the static feed
+     * does not hold up the realtime updates.
      */
     @Override
     public void configureTasks(ScheduledTaskRegistrar taskRegistrar) {

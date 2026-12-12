@@ -214,7 +214,8 @@ public class DtoMapper {
 
     /**
      * Finds the position of the departure or arrival of a ride among the stop times of its trip, which it is one of. A
-     * trip may be at a stop twice at the same time, so the stop time is found as it is, not by its stop and time.
+     * trip may be at a stop twice at the same time, so the stop time is found as it is, not by its stop and time, else
+     * as the only one equal to it, as a ride of another implementation may give its stop times of another trip object.
      */
     // stop times of two calls at the same stop at the same time are equal, so only the reference tells them apart
     @SuppressWarnings("ReferenceEquality")
@@ -224,6 +225,10 @@ public class DtoMapper {
             if (stopTimes.get(i) == stopTime) {
                 return i;
             }
+        }
+        int index = stopTimes.indexOf(stopTime);
+        if (index >= 0 && index == stopTimes.lastIndexOf(stopTime)) {
+            return index;
         }
 
         throw new IllegalStateException("The stop time of the ride is not one of its trip.");
