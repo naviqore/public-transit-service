@@ -19,7 +19,7 @@ import java.util.List;
 @ToString
 @Getter
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Schema(description = "A connection from an origin to a destination. Its times are as scheduled, and as expected where its rides have realtime data; with realtimeMode REALTIME, it is routed, ordered and limited by its expected times where it has them.")
+@Schema(description = "A connection from an origin to a destination. Its times are as scheduled, and as expected where its first or last ride has an expected time at the stop; with realtimeMode REALTIME, it is routed, ordered and limited by its expected times where it has them.")
 public class Connection {
 
     @Schema(description = "The legs in the order they are traveled: rides and walks.")

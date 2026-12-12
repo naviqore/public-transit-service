@@ -12,7 +12,7 @@ import java.util.Optional;
 /**
  * A connection with the time it leaves the origin and reaches the destination, which include the access and egress time
  * and a first or last walk too short to be a leg of its own: as scheduled, and as expected if its first or last ride
- * has a realtime update.
+ * has an expected time at the stop, as its trip has a realtime update that has data on the stop.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Getter

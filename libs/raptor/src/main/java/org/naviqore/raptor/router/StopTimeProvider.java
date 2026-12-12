@@ -29,8 +29,8 @@ import java.util.Objects;
 class StopTimeProvider {
 
     /**
-     * The cache for the stop times. The stop times of a date are mapped to its service id, because multiple dates may
-     * have the same service id.
+     * The cache for the stop times. The stop times of a date are mapped to its services, because multiple dates may
+     * have the same services, and to the date where the realtime layer changes it, see {@link StopTimesKey}.
      */
     private final EvictionCache<StopTimesKey, DayStopTimes> stopTimeCache;
 

@@ -168,8 +168,8 @@ public interface ScheduleInformationService {
      * @param tripId the ID of the trip to retrieve
      * @param date   the date on which the trip should take place
      * @return the trip with the specified ID
-     * @throws TripNotFoundException if no trip with the specified ID is found
-     * @throws TripNotFoundException if the trip is found but not active on specified date
+     * @throws TripNotFoundException  if no trip with the specified ID is found
+     * @throws TripNotActiveException if the trip is found but not active on specified date, or deleted on it
      */
     Trip getTripById(String tripId, LocalDate date) throws TripNotFoundException, TripNotActiveException;
 

@@ -37,8 +37,8 @@ import java.util.stream.Collectors;
  * the {@link PublicTransitService}, as an application does.
  * <p>
  * Answers are text, so that the answers of two versions compare line by line: a connection is its departure and
- * arrival, then each of its legs with its stops, times, trip, distance and duration. With a realtime update, a time
- * expected otherwise than scheduled follows the scheduled one after a {@code ~}, and the departure and arrival of a
+ * arrival, then each of its legs with its stops, times, trip, distance and duration. With a realtime update, an
+ * expected time, also one as scheduled, follows the scheduled one after a {@code ~}, and the departure and arrival of a
  * connection are the expected ones.
  */
 public class ServiceSubject implements Subject {

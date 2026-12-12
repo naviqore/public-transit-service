@@ -13,7 +13,7 @@ import java.time.OffsetDateTime;
 @ToString
 @Getter
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Schema(description = "The times a trip calls at a stop: as scheduled, and as expected if the trip has realtime data (see realtime of the trip).")
+@Schema(description = "The times a trip calls at a stop: as scheduled, and as expected if the trip has realtime data on the stop (see realtime of the trip).")
 public class StopTime {
 
     @Schema(description = "The stop as scheduled, also where the realtime data has the trip call at another stop of its station, such as another platform.")

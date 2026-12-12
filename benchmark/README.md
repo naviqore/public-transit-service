@@ -54,10 +54,12 @@ path.
 version applies them to its service after building it, one after the other, as an application does on each update,
 and the log shows how long each update took; `load` also shows the heap after each. The workloads then query the day
 of the last update, in the hours after it (see below), and the answers show the expected times. A feed refers to the
-trips of the static feed it was published with: pass that one with `--feed`.
+trips of the static feed it was published with: pass that one with `--feed`. Each version needs a subject that applies
+realtime updates, as that of 5.1 and later; a version whose subject does not, such as one before 5.1, fails with
+`--realtime`.
 
 ```bash
-benchmark/bench.sh compare feat/gtfs-realtime --feed switzerland.zip --realtime feed-1.pb
+benchmark/bench.sh compare main --feed switzerland.zip --realtime feed-1.pb
 benchmark/bench.sh load --feed switzerland.zip --realtime feed-1.pb,feed-2.pb,feed-3.pb
 ```
 

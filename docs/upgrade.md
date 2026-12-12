@@ -29,10 +29,11 @@ updates.
 | `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute      |
 
 The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
-with values that are not negative: a feed without it is refused. Its download from a URL has to connect and receive the
-response headers within a minute and be done within half an hour, so that a connection that stalls does not hold up the
-next updates; the update then fails, and the service answers with the schedule before. The realtime updates go on while
-the static feed is downloaded and read.
+with values that are not negative: a feed without it is refused. The stop times of a trip that leave at the same time
+are in the order of their `stop_sequence`, not of the file. A download of the feed from a URL has to connect and receive
+the response headers within a minute and be done within half an hour, so that a connection that stalls does not hold up
+the next updates; the update then fails, and the service answers with the schedule before. The realtime updates go on
+while the static feed is downloaded and read.
 
 ## REST API
 
@@ -42,8 +43,8 @@ the expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, i
 `scheduleVersion`.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
-  their trip has realtime data; a trip tells whether it has an update and whether it is canceled, and a stop time
-  whether its trip skips the stop.
+  their trip has realtime data on the stop; a trip tells whether it has an update and whether it is canceled, and a stop
+  time whether its trip skips the stop.
 - Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `OFF`.
 - `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`.
 
@@ -52,7 +53,9 @@ the expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, i
 Compatible with 5.0: the constructors and methods of 5.0 stay, and a method added to an interface has a default for
 implementations of 5.0, which have no realtime data. One class of the service changed beyond that:
 `RaptorServiceInitializer` lost the constructor Lombok generated from its fields, as it now builds its router itself, so
-it is built from a `ServiceConfig`.
+it is built from a `ServiceConfig`. The record `StopTime` of `naviqore-gtfs` has the stop sequence as a component of its
+own, `packedStopSequence`: a record pattern of 5.0 does not compile, and two stop times that differ in it only are not
+equal; a stop time built with a constructor of 5.0 has none, `NO_STOP_SEQUENCE`.
 
 - `org.naviqore.timetable.realtime` holds a realtime update of a timetable (`RealtimeUpdate`, `TripUpdate`,
   `StopTimeUpdate`), which `GtfsRealtimeReader` of `naviqore-gtfs` reads from a feed.
