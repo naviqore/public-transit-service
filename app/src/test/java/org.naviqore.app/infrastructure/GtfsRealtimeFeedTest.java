@@ -54,13 +54,17 @@ class GtfsRealtimeFeedTest {
         return builder.build();
     }
 
-    // a feed of the time it was created at, which cancels the trip on the day if asked to
     private static byte[] feed(Instant createdAt, boolean canceled) {
+        return feed("1", createdAt, canceled);
+    }
+
+    // a feed of a version of the schedule and the time it was created at, which cancels the trip on the day if asked to
+    private static byte[] feed(String version, Instant createdAt, boolean canceled) {
         GtfsRealtime.FeedMessage.Builder feed = GtfsRealtime.FeedMessage.newBuilder()
                 .setHeader(GtfsRealtime.FeedHeader.newBuilder()
                         .setGtfsRealtimeVersion("2.0")
                         .setIncrementality(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET)
-                        .setFeedVersion("1")
+                        .setFeedVersion(version)
                         .setTimestamp(createdAt.getEpochSecond()));
         if (canceled) {
             feed.addEntity(GtfsRealtime.FeedEntity.newBuilder()
@@ -131,6 +135,24 @@ class GtfsRealtimeFeedTest {
         fetched.add(feed(CREATED_AT.minusSeconds(30), false));
 
         assertThatThrownBy(() -> feed.get(timetable("2"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * The first feed of a new version of the schedule is older than the newest feed of the version before, as the clock
+     * of that one was ahead, so the newest feed does not fit the new timetable and the older feed replaces it.
+     */
+    @Test
+    void olderFeedOfANewVersion_replacesTheNewestFeedOfTheVersionBefore() throws Exception {
+        Timetable newTimetable = timetable("2");
+        fetched.add(feed("2", CREATED_AT.minusSeconds(60), false));
+        fetched.add(feed("2", CREATED_AT.minusSeconds(90), true));
+
+        RealtimeUpdate update = feed.get(newTimetable);
+        RealtimeUpdate updateOfAnOlderFeed = feed.get(newTimetable);
+
+        assertThat(update.getTimestamp()).isEqualTo(CREATED_AT.minusSeconds(60));
+        assertThat(cancels(update)).isFalse();
+        assertThat(updateOfAnOlderFeed).isSameAs(update);
     }
 
     @Test

@@ -16,7 +16,7 @@ import java.time.Instant;
  * newest feed it has read: if the feed is older than that one, such as from a cache, or cannot be read, it reads that
  * one instead. An update of the static feed builds a new service with the current realtime update, so the new service
  * keeps the realtime update of the one before; the newest feed is read for its timetable as any feed, so it is refused
- * if it names another version of the schedule.
+ * if it names another version of the schedule, and a feed read for the timetable replaces it, even if older.
  */
 @Slf4j
 public abstract class GtfsRealtimeFeed implements RealtimeRepository {
@@ -56,7 +56,13 @@ public abstract class GtfsRealtimeFeed implements RealtimeRepository {
         if (newest != null && update.getTimestamp().isBefore(newest.timestamp())) {
             log.info("The GTFS Realtime feed of {} is older than the one of {} read before, reading that one instead",
                     update.getTimestamp(), newest.timestamp());
-            return readNewest(timetable, null);
+            try {
+                return readNewest(timetable, null);
+            } catch (IOException | IllegalArgumentException e) {
+                // such as a feed of the version of the schedule before, whose clock was ahead of that of the new one
+                log.warn("The GTFS Realtime feed of {} does not fit the timetable, taking the one of {}",
+                        newest.timestamp(), update.getTimestamp(), e);
+            }
         }
 
         newest = new Newest(feed, update.getTimestamp());
