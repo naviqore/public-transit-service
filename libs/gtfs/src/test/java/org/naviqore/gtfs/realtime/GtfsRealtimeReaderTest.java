@@ -4,6 +4,8 @@ import com.google.transit.realtime.GtfsRealtime;
 import com.google.transit.realtime.GtfsRealtime.TripDescriptor.ScheduleRelationship;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.naviqore.gtfs.schedule.model.GtfsSchedule;
 import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
 import org.naviqore.gtfs.schedule.type.RouteType;
@@ -130,6 +132,13 @@ class GtfsRealtimeReaderTest {
         return new GtfsRealtimeReader().read(feed.build(), versioned);
     }
 
+    private static void addStopTime(GtfsScheduleBuilder builder, String tripId, String stopId, int stopSequence,
+                                    String time) {
+        ServiceDayTime serviceDayTime = ServiceDayTime.parse(time);
+        builder.addStopTime(tripId, stopId, stopSequence, serviceDayTime, serviceDayTime, PickupDropOffType.REGULAR,
+                PickupDropOffType.REGULAR);
+    }
+
     @BeforeEach
     void setUp() {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
@@ -168,6 +177,17 @@ class GtfsRealtimeReaderTest {
             builder.addStopTime("high", high.get(i), stopSequence, time, time, PickupDropOffType.REGULAR,
                     PickupDropOffType.REGULAR);
         }
+        // calls at A without a stop sequence, as the builder adds a stop time without one, and at B and C with one
+        builder.addTrip("mixed", "route", "daily", "C");
+        builder.addStopTime("mixed", "A", ServiceDayTime.parse("10:00:00"), ServiceDayTime.parse("10:00:00"));
+        addStopTime(builder, "mixed", "B", 25, "10:10:00");
+        addStopTime(builder, "mixed", "C", 32, "10:20:00");
+        // calls at B and C at the same time, which the file gives in another order than their stop sequences
+        builder.addTrip("tied", "route", "daily", "D");
+        addStopTime(builder, "tied", "A", 10, "10:00:00");
+        addStopTime(builder, "tied", "C", 30, "10:05:00");
+        addStopTime(builder, "tied", "B", 20, "10:05:00");
+        addStopTime(builder, "tied", "D", 40, "10:11:00");
         schedule = builder.build();
     }
 
@@ -490,6 +510,31 @@ class GtfsRealtimeReaderTest {
         assertThat(readTrip(night)).isEmpty();
     }
 
+    /**
+     * The updates have the start date of the day before the trips they mean, as a producer may give the date in UTC, so
+     * their times are a day after those of the trips on the start date.
+     */
+    @Test
+    void startDateADayEarly_withTheTimesOfTheTripOfTheDayAfter_leavesTheTripAsScheduled() {
+        GtfsRealtime.TripUpdate.Builder trip = tripUpdate("trip").addStopTimeUpdate(
+                stop("A").setDeparture(time(DAY, 10, 5)));
+        trip.getTripBuilder().setStartDate("20261213");
+        GtfsRealtime.TripUpdate.Builder early = tripUpdate("early").addStopTimeUpdate(
+                stop("A").setDeparture(time(DAY, 0, 3)));
+        early.getTripBuilder().setStartDate("20261213");
+
+        assertThat(readTrip(trip)).isEmpty();
+        assertThat(readTrip(early)).isEmpty();
+    }
+
+    @Test
+    void delayOfHalfADay_isApplied_andALongerOneLeavesTheTripAsScheduled() {
+        TripUpdate update = readTrip(tripUpdate("trip").addStopTimeUpdate(stop("D").setArrival(delay(43_200)))).get();
+        assertThat(times(update)).endsWith("22:30:00-22:30:00");
+
+        assertThat(readTrip(tripUpdate("trip").addStopTimeUpdate(stop("D").setArrival(delay(43_201))))).isEmpty();
+    }
+
     @Test
     void feedOfAnotherVersionOfTheSchedule_isRefused() {
         assertThatThrownBy(() -> readVersioned("2", "1")).isInstanceOf(IllegalArgumentException.class)
@@ -510,6 +555,57 @@ class GtfsRealtimeReaderTest {
         assertThatThrownBy(() -> new GtfsRealtimeReader().read(feed.build(), schedule)).isInstanceOf(
                         IllegalArgumentException.class)
                 .hasMessage("The feed does not tell the time it was created at in its header.");
+    }
+
+    @Test
+    void stopSequenceOfAnUpdate_isFoundAfterAStopTimeWithoutOne() {
+        TripUpdate update = readTrip(tripUpdate("mixed").addStopTimeUpdate(
+                GtfsRealtime.TripUpdate.StopTimeUpdate.newBuilder()
+                        .setStopSequence(25)
+                        .setScheduleRelationship(
+                                GtfsRealtime.TripUpdate.StopTimeUpdate.ScheduleRelationship.SKIPPED))).get();
+
+        assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:10:00-10:10:00x", "10:20:00-10:20:00");
+    }
+
+    @Test
+    void stopTimesAtTheSameTime_areInTheOrderOfTheirStopSequences_andUpdatedSo() {
+        GtfsRealtime.TripUpdate.Builder tripUpdate = tripUpdate("tied").addStopTimeUpdate(
+                        GtfsRealtime.TripUpdate.StopTimeUpdate.newBuilder().setStopSequence(20).setArrival(delay(60)))
+                .addStopTimeUpdate(GtfsRealtime.TripUpdate.StopTimeUpdate.newBuilder()
+                        .setStopSequence(30)
+                        .setScheduleRelationship(GtfsRealtime.TripUpdate.StopTimeUpdate.ScheduleRelationship.SKIPPED));
+
+        TripUpdate update = readTrip(tripUpdate).get();
+
+        assertThat(schedule.getTrips().get("tied").getStopTimes()).extracting(stopTime -> stopTime.stop().getId())
+                .containsExactly("A", "B", "C", "D");
+        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::skipped)
+                .containsExactly(false, false, true, false);
+    }
+
+    @Test
+    void feedOfATimeOutOfRange_isRefused() {
+        GtfsRealtime.FeedMessage.Builder feed = feed(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET).toBuilder();
+        // the nanoseconds since the epoch rather than the seconds
+        feed.getHeaderBuilder().setTimestamp(DAY.atStartOfDay(ZONE_ID).toEpochSecond() * 1_000_000_000L);
+
+        assertThatThrownBy(() -> new GtfsRealtimeReader().read(feed.build(), schedule)).isInstanceOf(
+                IllegalArgumentException.class).hasMessage("The time the feed was created at is out of range.");
+    }
+
+    /**
+     * Without a start date, the first time of an update tells its service day, but not if it is days from the time of
+     * the feed: the time 0, or a time in milliseconds or nanoseconds rather than in seconds.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1_797_000_000_000L, 1_797_000_000_000_000_000L})
+    void withoutStartDate_aTimeDaysFromTheFeed_leavesTheTripAsScheduled(long time) {
+        GtfsRealtime.TripUpdate.Builder tripUpdate = tripUpdate("trip").addStopTimeUpdate(
+                stop("B").setArrival(GtfsRealtime.TripUpdate.StopTimeEvent.newBuilder().setTime(time)));
+        tripUpdate.getTripBuilder().clearStartDate();
+
+        assertThat(readTrip(tripUpdate)).isEmpty();
     }
 
     @Test

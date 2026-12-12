@@ -14,10 +14,7 @@ import org.naviqore.timetable.type.ServiceDayTime;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -42,16 +39,19 @@ import java.util.*;
  * runs closest to the time of the feed.
  * <p>
  * A trip update that cannot be applied to the timetable, as its trip is unknown or does not run on its service day, or
- * its times are of another day, such as with a start date a day late, is left out, and the reader logs how many were
- * left out for which reason and warns of those with times of another day. If most trip updates name trips the timetable
- * does not have, the feed likely refers to another version of the GTFS schedule, and the reader warns of that; a feed
- * whose header names another version than the feed_version of the timetable it refuses, as it does a feed without the
- * time of its header.
+ * its times are of another day, such as with a start date a day late or early, is left out, and the reader logs how
+ * many were left out for which reason and warns of those with times of another day. If most trip updates name trips the
+ * timetable does not have, the feed likely refers to another version of the GTFS schedule, and the reader warns of
+ * that; a feed whose header names another version than the feed_version of the timetable it refuses, as it does a feed
+ * without the time of its header.
  */
 @Slf4j
 public class GtfsRealtimeReader {
 
     private static final int SECONDS_IN_DAY = ServiceDayTime.HOURS_IN_DAY * ServiceDayTime.SECONDS_IN_HOUR;
+    // how far from the time of the feed the first time of an update without a start date may be, so that it tells the
+    // service day of the update, as the update of a trip of the day before is about a day from it
+    private static final long MAXIMUM_FIRST_TIME_DISTANCE = Duration.ofDays(2).toSeconds();
     // the relationships of a trip that does not run; the deprecated ADDED is unsupported, as are NEW and the others
     private static final Set<ScheduleRelationship> CANCELLATIONS = EnumSet.of(ScheduleRelationship.CANCELED,
             ScheduleRelationship.DELETED);
@@ -80,7 +80,9 @@ public class GtfsRealtimeReader {
         GtfsRealtime.TripDescriptor descriptor = tripUpdate.getTrip();
         int firstDeparture = trip.getStopTimes().getFirst().departure().getTotalSeconds();
         if (!descriptor.hasStartDate()) {
-            return getNearestServiceDay(trip, getFirstTime(tripUpdate).orElse(timestamp));
+            OptionalLong firstTime = getFirstTime(tripUpdate);
+            return getNearestServiceDay(trip,
+                    firstTime.isPresent() ? Instant.ofEpochSecond(firstTime.getAsLong()) : timestamp);
         }
 
         LocalDate startDate = parseDate(descriptor.getStartDate());
@@ -103,18 +105,30 @@ public class GtfsRealtimeReader {
         return trip.getCalendar().isServiceAvailable(serviceDay) ? serviceDay : null;
     }
 
-    // the first time a trip update gives for a stop, which tells the day it is of better than the time of the feed, as
-    // an update may come many hours ahead
-    private static Optional<Instant> getFirstTime(GtfsRealtime.TripUpdate tripUpdate) {
+    // the first time a trip update gives for a stop, in seconds since the epoch, which tells the day it is of better
+    // than the time of the feed, as an update may come many hours ahead
+    private static OptionalLong getFirstTime(GtfsRealtime.TripUpdate tripUpdate) {
         for (GtfsRealtime.TripUpdate.StopTimeUpdate stopTimeUpdate : tripUpdate.getStopTimeUpdateList()) {
             if (stopTimeUpdate.getArrival().hasTime()) {
-                return Optional.of(Instant.ofEpochSecond(stopTimeUpdate.getArrival().getTime()));
+                return OptionalLong.of(stopTimeUpdate.getArrival().getTime());
             }
             if (stopTimeUpdate.getDeparture().hasTime()) {
-                return Optional.of(Instant.ofEpochSecond(stopTimeUpdate.getDeparture().getTime()));
+                return OptionalLong.of(stopTimeUpdate.getDeparture().getTime());
             }
         }
-        return Optional.empty();
+        return OptionalLong.empty();
+    }
+
+    // whether the first time of a trip update without a start date is days from the time of the feed, so that it tells
+    // no service day, such as the time 0 or one in milliseconds
+    private static boolean isFirstTimeOfAnotherDay(GtfsRealtime.TripUpdate tripUpdate, Instant timestamp) {
+        OptionalLong firstTime = getFirstTime(tripUpdate);
+        if (tripUpdate.getTrip().hasStartDate() || firstTime.isEmpty()) {
+            return false;
+        }
+        // a time far before the epoch overflows to one far after it
+        long distance = firstTime.getAsLong() - timestamp.getEpochSecond();
+        return distance < -MAXIMUM_FIRST_TIME_DISTANCE || distance > MAXIMUM_FIRST_TIME_DISTANCE;
     }
 
     // the service day around the instant on which the trip runs closest to it
@@ -178,7 +192,12 @@ public class GtfsRealtimeReader {
         if (!header.hasTimestamp()) {
             throw new IllegalArgumentException("The feed does not tell the time it was created at in its header.");
         }
-        Instant timestamp = Instant.ofEpochSecond(header.getTimestamp());
+        Instant timestamp;
+        try {
+            timestamp = Instant.ofEpochSecond(header.getTimestamp());
+        } catch (DateTimeException e) {
+            throw new IllegalArgumentException("The time the feed was created at is out of range.", e);
+        }
 
         Reading reading = new Reading(timetable, timestamp);
         for (GtfsRealtime.FeedEntity entity : feed.getEntityList()) {
@@ -197,13 +216,15 @@ public class GtfsRealtimeReader {
     private enum Outcome {
         UPDATED,
         CANCELED,
+        DELETED,
         // the update neither gives a time nor skips a stop
         WITHOUT_TIMES,
         UNKNOWN_TRIP,
         NOT_RUNNING,
         // the trip is added, duplicated or replaced, or run by frequency
         UNSUPPORTED,
-        // a time is of another day, such as with a start date a day late, see ExpectedStopTimes
+        // a time is of another day, such as with a start date a day late or early, see ExpectedStopTimes, or, without
+        // a start date, the first time is days from the time of the feed
         INVALID,
         // another update of the trip on the service day, which the later one replaces
         REPLACED
@@ -219,12 +240,19 @@ public class GtfsRealtimeReader {
         private final Map<TripOnServiceDay, Update> updates = new HashMap<>();
         private final Map<Outcome, Integer> outcomes = new EnumMap<>(Outcome.class);
         private int unmatched;
-        private int clamped;
+        private int movedLater;
         private int movedToStart;
 
         private Reading(Timetable timetable, Instant timestamp) {
             this.timetable = timetable;
             this.timestamp = timestamp;
+        }
+
+        private static Outcome getOutcome(TripUpdate update) {
+            if (update.deleted()) {
+                return Outcome.DELETED;
+            }
+            return update.canceled() ? Outcome.CANCELED : Outcome.UPDATED;
         }
 
         private void read(GtfsRealtime.TripUpdate tripUpdate) {
@@ -242,6 +270,10 @@ public class GtfsRealtimeReader {
                 return;
             }
 
+            if (isFirstTimeOfAnotherDay(tripUpdate, timestamp)) {
+                count(Outcome.INVALID);
+                return;
+            }
             LocalDate serviceDay = getServiceDay(tripUpdate, trip, timestamp);
             if (serviceDay == null) {
                 count(Outcome.NOT_RUNNING);
@@ -263,8 +295,8 @@ public class GtfsRealtimeReader {
                     count(expectedStopTimes.isInvalid() ? Outcome.INVALID : Outcome.WITHOUT_TIMES);
                     return;
                 }
-                if (expectedStopTimes.isClamped()) {
-                    clamped++;
+                if (expectedStopTimes.isMovedLater()) {
+                    movedLater++;
                 }
                 if (expectedStopTimes.isMovedToStart()) {
                     movedToStart++;
@@ -298,20 +330,20 @@ public class GtfsRealtimeReader {
 
         private void log(GtfsRealtime.FeedHeader header) {
             for (Update update : updates.values()) {
-                count(update.update().canceled() ? Outcome.CANCELED : Outcome.UPDATED);
+                count(getOutcome(update.update()));
             }
             int total = outcomes.values().stream().mapToInt(Integer::intValue).sum();
             String message = """
                     Read {} trip updates of the feed of {} (version '{}'): {}, {} stop time updates of no stop of \
                     their trip, {} trips with updates running backward moved later, {} with times shortly before \
                     the start of their service day moved to it""";
-            log.info(message, total, timestamp, header.getFeedVersion(), outcomes, unmatched, clamped, movedToStart);
+            log.info(message, total, timestamp, header.getFeedVersion(), outcomes, unmatched, movedLater, movedToStart);
 
             int invalid = outcomes.getOrDefault(Outcome.INVALID, 0);
             if (invalid > 0) {
                 String warning = """
                         {} trip updates give times of another day than their service day and are left out; their \
-                        start date may be wrong""";
+                        start date or times may be wrong""";
                 log.warn(warning, invalid);
             }
 
