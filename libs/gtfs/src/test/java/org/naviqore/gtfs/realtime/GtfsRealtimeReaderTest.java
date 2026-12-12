@@ -465,6 +465,9 @@ class GtfsRealtimeReaderTest {
         assertThat(readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-961)))
                 .addStopTimeUpdate(stop("B").setArrival(delay(0))))).isEmpty();
         assertThat(readTrip(tripUpdate("early").addStopTimeUpdate(stop("A").setDeparture(delay(-36_000))))).isEmpty();
+        // the time 0, of 1970, as a broken feed may give
+        assertThat(readTrip(tripUpdate("early").addStopTimeUpdate(
+                stop("A").setDeparture(GtfsRealtime.TripUpdate.StopTimeEvent.newBuilder().setTime(0))))).isEmpty();
     }
 
     /**
