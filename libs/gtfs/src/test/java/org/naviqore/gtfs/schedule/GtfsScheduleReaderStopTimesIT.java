@@ -43,4 +43,20 @@ class GtfsScheduleReaderStopTimesIT {
                 .allMatch(stopTime -> stopTime.dropOffType() == PickupDropOffType.REGULAR);
     }
 
+    @Test
+    void stopSequencesBeyondAnInt_areReadButNotKept(@TempDir Path tempDir) throws IOException {
+        Path directory = GtfsScheduleDataset.SAMPLE_FEED_1.getUnzipped(tempDir).toPath();
+        Path stopTimesFile = directory.resolve("stop_times.txt");
+        Files.writeString(stopTimesFile, Files.readString(stopTimesFile)
+                .replace("STBA,6:00:00,6:00:00,STAGECOACH,1,", "STBA,6:00:00,6:00:00,STAGECOACH,2147483648,")
+                .replace("STBA,6:20:00,6:20:00,BEATTY_AIRPORT,2,", "STBA,6:20:00,6:20:00,BEATTY_AIRPORT,2147483649,"));
+
+        GtfsSchedule schedule = new GtfsScheduleReader().read(directory.toString());
+
+        assertThat(schedule.getTrips().get("STBA").getStopTimes()).extracting(stopTime -> stopTime.stop().getId())
+                .containsExactly("STAGECOACH", "BEATTY_AIRPORT");
+        assertThat(schedule.getTrips().get("STBA").getStopTimes()).allMatch(
+                stopTime -> stopTime.stopSequence().isEmpty());
+    }
+
 }

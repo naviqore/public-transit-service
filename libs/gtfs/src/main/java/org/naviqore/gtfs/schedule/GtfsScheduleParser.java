@@ -153,12 +153,13 @@ class GtfsScheduleParser {
         return LocalDate.parse(value, DATE_FORMATTER);
     }
 
+    // a stop sequence may be any non-negative integer; one beyond an int is not kept, as from StopTime.NO_STOP_SEQUENCE
     private static int parseStopSequence(String value) {
-        int stopSequence = Integer.parseInt(value);
+        long stopSequence = Long.parseLong(value);
         if (stopSequence < 0) {
             throw new IllegalArgumentException("A stop sequence is not negative");
         }
-        return stopSequence;
+        return (int) Math.min(stopSequence, Integer.MAX_VALUE);
     }
 
     private static ParsedRecord readFeedInfo(CSVRecord record, Columns columns) {

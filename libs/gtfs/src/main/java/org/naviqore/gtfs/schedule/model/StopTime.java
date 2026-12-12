@@ -11,11 +11,12 @@ import java.util.OptionalInt;
  * The pickup and the drop-off type are held in one byte, two bits each, and the stop sequence in a char, as a feed has
  * tens of millions of stop times: both fit in the padding of the record, so that they take no memory of their own.
  *
- * @param pickupAndDropOff the pickup type in the two lowest bits, and the drop-off type in the two above.
- * @param sequence         the stop sequence, or {@link #NO_STOP_SEQUENCE} if it is unknown or does not fit a char.
+ * @param pickupAndDropOff   the pickup type in the two lowest bits, and the drop-off type in the two above.
+ * @param packedStopSequence the stop sequence, or {@link #NO_STOP_SEQUENCE} if it is unknown or does not fit a char;
+ *                           see {@link #stopSequence()}.
  */
 public record StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayTime departure, byte pickupAndDropOff,
-                       char sequence) implements Comparable<StopTime>, org.naviqore.timetable.model.StopTime {
+                       char packedStopSequence) implements Comparable<StopTime>, org.naviqore.timetable.model.StopTime {
 
     /**
      * The stop sequence of a stop time whose stop sequence is unknown, the smallest one that is not kept.
@@ -61,7 +62,7 @@ public record StopTime(Stop stop, Trip trip, ServiceDayTime arrival, ServiceDayT
 
     @Override
     public OptionalInt stopSequence() {
-        return sequence == NO_STOP_SEQUENCE ? OptionalInt.empty() : OptionalInt.of(sequence);
+        return packedStopSequence == NO_STOP_SEQUENCE ? OptionalInt.empty() : OptionalInt.of(packedStopSequence);
     }
 
     @Override

@@ -49,7 +49,7 @@ public class GtfsScheduleBuilder {
 
     /**
      * Gets the stop a trip starts or ends at, as its stop times are sorted once built: by departure, and those that
-     * depart at the same time in the order they were added.
+     * depart at the same time by stop sequence, else in the order they were added.
      */
     private static Stop getTerminalStop(Trip trip, boolean last, TransferType transferType) {
         List<StopTime> stopTimes = trip.getStopTimes();
@@ -60,7 +60,7 @@ public class GtfsScheduleBuilder {
         }
         StopTime terminal = stopTimes.getFirst();
         for (StopTime stopTime : stopTimes) {
-            int comparison = stopTime.compareTo(terminal);
+            int comparison = Trip.ORDER.compare(stopTime, terminal);
             if (last ? comparison >= 0 : comparison < 0) {
                 terminal = stopTime;
             }
