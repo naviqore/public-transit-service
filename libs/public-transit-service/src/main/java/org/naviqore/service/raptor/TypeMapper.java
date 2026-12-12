@@ -260,7 +260,7 @@ public final class TypeMapper {
         return null;
     }
 
-    // how much later than scheduled a ride is expected to depart, or null if its trip has no realtime update
+    // how much later than scheduled a ride is expected to depart, or null if it has no expected departure
     private static @Nullable Duration getDepartureShift(PublicTransitLeg ride) {
         StopTime departure = ride.getDeparture();
         return departure.getExpectedDepartureTime()
@@ -268,7 +268,7 @@ public final class TypeMapper {
                 .orElse(null);
     }
 
-    // how much later than scheduled a ride is expected to arrive, or null if its trip has no realtime update
+    // how much later than scheduled a ride is expected to arrive, or null if it has no expected arrival
     private static @Nullable Duration getArrivalShift(PublicTransitLeg ride) {
         StopTime arrival = ride.getArrival();
         return arrival.getExpectedArrivalTime()

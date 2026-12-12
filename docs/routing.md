@@ -367,10 +367,11 @@ it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /
   which may equal the planned ones; a trip without realtime data, a canceled trip, a stop the data has nothing on and an
   answer of `OFF` have none. A walk is shifted as the ride that times it: the ride it leaves from as that arrives, else
   the ride it reaches as that departs, else the nearest ride before it, else the one after it; it has expected times if
-  that ride has realtime data. A connection and the stop of an isoline expect their departure as their first ride
-  expects its departure and their arrival as their last ride expects its arrival, each only if that ride has realtime
-  data. As a connection is routed by the expected times, its planned times may not make a connection by the schedule,
-  such as a transfer to a trip that leaves before a feeder arrives as planned, but after it arrives as expected.
+  that ride has an expected time at the stop, which it has not if its trip has no realtime data or the data has nothing
+  on the stop. A connection and the stop of an isoline expect their departure as their first ride expects its departure
+  and their arrival as their last ride expects its arrival, each only if that ride has that expected time. As a
+  connection is routed by the expected times, its planned times may not make a connection by the schedule, such as a
+  transfer to a trip that leaves before a feeder arrives as planned, but after it arrives as expected.
 - **Stop times of a stop** (`/schedule/stops/{stopId}/times`) are, with `REALTIME`, those whose expected time, or
   planned time without one, lies in the window, in the order of these times; a canceled trip is given at its planned
   times, as it is by its id, and a deleted trip not at all, nor by its id on that day. With `OFF`, they are those

@@ -20,7 +20,7 @@ public interface Transfer extends Leg {
     /**
      * Retrieves when the transfer ends as expected: shifted as the ride that times it, see {@link Connection}.
      *
-     * @return the expected end, or empty if that ride has no realtime update or there is none
+     * @return the expected end, or empty if that ride has no expected time at the stop or there is none
      */
     default Optional<OffsetDateTime> getExpectedArrivalTime() {
         return Optional.empty();
@@ -29,7 +29,7 @@ public interface Transfer extends Leg {
     /**
      * Retrieves when the transfer starts as expected: shifted as the ride that times it, see {@link Connection}.
      *
-     * @return the expected start, or empty if that ride has no realtime update or there is none
+     * @return the expected start, or empty if that ride has no expected time at the stop or there is none
      */
     default Optional<OffsetDateTime> getExpectedDepartureTime() {
         return Optional.empty();

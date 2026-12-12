@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * A connection: its legs, and the time it leaves the origin and reaches the destination, which at a location include
  * the access and egress time and a walk too short to be a leg of its own; as scheduled, and as expected where its first
- * or last ride has realtime data.
+ * or last ride has an expected time at the stop.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @EqualsAndHashCode
