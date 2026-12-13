@@ -30,7 +30,7 @@ public final class RealtimeLayer {
     /**
      * No realtime update: every trip runs as scheduled.
      */
-    public static final RealtimeLayer NONE = new RealtimeLayer(null, 0, Set.of());
+    public static final RealtimeLayer NONE = new RealtimeLayer(null, Set.of());
 
     private static final int NO_ROUTE = -1;
     // the realtime routes of a route are named after it, which orders them among the routes as a router would
@@ -38,34 +38,19 @@ public final class RealtimeLayer {
 
     // what the layer routes with, or null if it changes no trip
     private final @Nullable RealtimeData data;
-    private final int numberOfTrips;
-    private final Set<LocalDate> serviceDays;
+    private final Set<LocalDate> changedServiceDays;
 
-    private RealtimeLayer(@Nullable RealtimeData data, int numberOfTrips, Set<LocalDate> serviceDays) {
+    private RealtimeLayer(@Nullable RealtimeData data, Set<LocalDate> changedServiceDays) {
         this.data = data;
-        this.numberOfTrips = numberOfTrips;
-        this.serviceDays = serviceDays;
+        this.changedServiceDays = changedServiceDays;
     }
 
     /**
-     * The number of realtime trips, of all service days.
-     */
-    public int numberOfTrips() {
-        return numberOfTrips;
-    }
-
-    /**
-     * The service days with a realtime trip or a scheduled trip switched off.
+     * The service days with a realtime trip or a scheduled trip switched off, in their order; none if every trip runs
+     * as scheduled.
      */
     public Set<LocalDate> getServiceDays() {
-        return serviceDays;
-    }
-
-    /**
-     * Whether no trip runs otherwise than scheduled.
-     */
-    public boolean isEmpty() {
-        return data == null;
+        return changedServiceDays;
     }
 
     /**
@@ -198,12 +183,10 @@ public final class RealtimeLayer {
                         (routeId, set) -> positions.put(routeId, set.stream().mapToInt(Integer::intValue).toArray()));
                 switchedOffTrips.put(serviceDay, positions);
             });
-            Set<LocalDate> realtimeDays = new HashSet<>();
-            trips.values().forEach(trip -> realtimeDays.add(trip.serviceDay()));
-            Set<LocalDate> serviceDays = new TreeSet<>(realtimeDays);
-            serviceDays.addAll(switchedOffTrips.keySet());
+            // a realtime trip switches off its scheduled trip on its service day
+            Set<LocalDate> serviceDays = new TreeSet<>(switchedOffTrips.keySet());
             if (serviceDays.isEmpty()) {
-                return new RealtimeLayer(null, 0, Set.of());
+                return NONE;
             }
 
             List<RealtimeContainer> containers = buildContainers();
@@ -243,8 +226,7 @@ public final class RealtimeLayer {
                 }
             }
             RealtimeRoutes realtimeRoutes = new RealtimeRoutes(routeIndices, realtimeRouteIndices, scheduledRoutes,
-                    scheduledPositions, tripServiceDays, travelModes, flags, Map.copyOf(switchedOffTrips),
-                    Set.copyOf(realtimeDays));
+                    scheduledPositions, tripServiceDays, travelModes, flags, Map.copyOf(switchedOffTrips));
 
             // without realtime routes, the layer routes with the routes of the router
             RealtimeData data;
@@ -261,7 +243,7 @@ public final class RealtimeLayer {
                         realtimeRoutes, stopTimeCacheSize, stopTimeCacheStrategy);
             }
 
-            return new RealtimeLayer(data, trips.size(), Collections.unmodifiableSet(serviceDays));
+            return new RealtimeLayer(data, Collections.unmodifiableSet(serviceDays));
         }
 
         /**

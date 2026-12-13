@@ -131,7 +131,7 @@ class StopTimeProvider {
                                                     QueryConfig queryConfig, int[] runningTrips) {
         boolean[][] running = new boolean[realtimeRoutes.numberOfRoutes()][];
         for (int route = 0; route < running.length; route++) {
-            running[route] = new boolean[realtimeRoutes.serviceDays()[route].length];
+            running[route] = new boolean[realtimeRoutes.tripServiceDays()[route].length];
             for (int trip = 0; trip < running[route].length; trip++) {
                 if (realtimeRoutes.runs(route, trip, date, queryConfig)) {
                     running[route][trip] = true;

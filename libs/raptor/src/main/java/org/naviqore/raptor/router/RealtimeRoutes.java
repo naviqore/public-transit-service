@@ -6,7 +6,6 @@ import org.naviqore.raptor.TravelMode;
 
 import java.time.LocalDate;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The routes of a realtime layer, the routes of the router and the realtime routes among them, and the scheduled trips
@@ -19,17 +18,16 @@ import java.util.Set;
  *                           each of its trips runs a trip of in its place.
  * @param scheduledPositions for each realtime route, the position of the scheduled trip of each of its trips on that
  *                           route.
- * @param serviceDays        for each realtime route, the service day of each of its trips, the one day it runs.
+ * @param tripServiceDays    for each realtime route, the service day of each of its trips, the one day it runs.
  * @param travelModes        for each realtime route, the travel mode of each of its trips.
  * @param flags              for each realtime route, whether each of its trips is wheelchair accessible and allows
  *                           bikes, see {@link #WHEELCHAIR_ACCESSIBLE} and {@link #BIKE_ALLOWED}.
  * @param switchedOff        per service day, the scheduled trips that do not run, by the id of their route as positions
- *                           in its trip mask.
- * @param realtimeDays       the service days with a realtime trip.
+ *                           in its trip mask; a realtime trip switches off its scheduled trip on its service day.
  */
 record RealtimeRoutes(int[] routeIndices, int[] routes, int[][] scheduledRoutes, int[][] scheduledPositions,
-                      LocalDate[][] serviceDays, TravelMode[][] travelModes, byte[][] flags,
-                      Map<LocalDate, Map<String, int[]>> switchedOff, Set<LocalDate> realtimeDays) {
+                      LocalDate[][] tripServiceDays, TravelMode[][] travelModes, byte[][] flags,
+                      Map<LocalDate, Map<String, int[]>> switchedOff) {
 
     static final byte WHEELCHAIR_ACCESSIBLE = 1;
     static final byte BIKE_ALLOWED = 2;
@@ -42,10 +40,11 @@ record RealtimeRoutes(int[] routeIndices, int[] routes, int[][] scheduledRoutes,
     }
 
     /**
-     * Whether the layer changes the trips that run on a date: switches trips off, or runs realtime trips.
+     * Whether the layer changes the trips that run on a date: switches trips off, which it does where it runs realtime
+     * trips.
      */
     boolean changes(LocalDate date) {
-        return switchedOff.containsKey(date) || realtimeDays.contains(date);
+        return switchedOff.containsKey(date);
     }
 
     /**
@@ -64,7 +63,7 @@ record RealtimeRoutes(int[] routeIndices, int[] routes, int[][] scheduledRoutes,
      * @param trip  the position of the trip on the realtime route.
      */
     boolean runs(int route, int trip, LocalDate date, QueryConfig queryConfig) {
-        if (!serviceDays[route][trip].equals(date)) {
+        if (!tripServiceDays[route][trip].equals(date)) {
             return false;
         }
         if (queryConfig.needsTravelModeFiltering() && !queryConfig.getTravelModes()

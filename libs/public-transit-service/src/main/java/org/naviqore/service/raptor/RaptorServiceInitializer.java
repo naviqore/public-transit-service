@@ -1,6 +1,5 @@
 package org.naviqore.service.raptor;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.naviqore.raptor.router.RaptorConfig;
 import org.naviqore.raptor.router.RaptorRouter;
@@ -26,7 +25,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-@RequiredArgsConstructor
 @Slf4j
 public class RaptorServiceInitializer {
 

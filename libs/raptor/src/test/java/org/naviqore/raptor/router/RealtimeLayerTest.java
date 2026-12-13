@@ -599,7 +599,7 @@ class RealtimeLayerTest {
 
     @Test
     void emptyLayer_hasNoServiceDays() {
-        assertThat(RealtimeLayer.NONE.isEmpty()).isTrue();
+        assertThat(RealtimeLayer.NONE.getServiceDays()).isEmpty();
         assertThat(router.realtimeLayerBuilder().build().getServiceDays()).isEmpty();
     }
 

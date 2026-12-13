@@ -180,11 +180,11 @@ public class RaptorService implements PublicTransitService {
     private RealtimeLayer buildRealtimeLayer(RealtimeTrips trips) {
         RealtimeLayer.Builder builder = raptorRouter.realtimeLayerBuilder();
         for (String tripId : trips.getChangedTripIds()) {
-            org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(schedule.getTrips().get(tripId));
-            String routeId = Objects.requireNonNull(partitioner.getSubRoute(trip)).getId();
             for (LocalDate serviceDay : trips.getChangedServiceDays(tripId)) {
                 TripUpdate tripUpdate = trips.getTripUpdate(tripId, serviceDay).orElseThrow();
                 if (tripUpdate.canceled()) {
+                    org.naviqore.timetable.model.Trip trip = Objects.requireNonNull(schedule.getTrips().get(tripId));
+                    String routeId = Objects.requireNonNull(partitioner.getSubRoute(trip)).getId();
                     builder.switchOff(routeId, tripId, serviceDay);
                 }
             }
