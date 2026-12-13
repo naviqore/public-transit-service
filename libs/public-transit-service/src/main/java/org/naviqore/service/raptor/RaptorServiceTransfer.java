@@ -11,6 +11,7 @@ import org.naviqore.service.Stop;
 import org.naviqore.service.Transfer;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 @Getter
@@ -51,6 +52,20 @@ public class RaptorServiceTransfer extends RaptorServiceLeg implements Transfer 
     RaptorServiceTransfer expectedLaterBy(TypeMapper.Shift shift) {
         return new RaptorServiceTransfer(getDistance(), getDuration(), shift.toScheduled(departureTime),
                 shift.toScheduled(arrivalTime), departureTime, arrivalTime, sourceStop, targetStop);
+    }
+
+    /**
+     * Gets the transfer at the offsets of a zone at its times, as a mile timed by a ride of the zone, which keeps it if
+     * they are its offsets.
+     */
+    RaptorServiceTransfer atOffsetsOf(ZoneId zoneId) {
+        OffsetDateTime departure = TypeMapper.atOffsetOf(departureTime, zoneId);
+        OffsetDateTime arrival = TypeMapper.atOffsetOf(arrivalTime, zoneId);
+        if (departure.equals(departureTime) && arrival.equals(arrivalTime)) {
+            return this;
+        }
+        return new RaptorServiceTransfer(getDistance(), getDuration(), departure, arrival, expectedDepartureTime,
+                expectedArrivalTime, sourceStop, targetStop);
     }
 
     @Override

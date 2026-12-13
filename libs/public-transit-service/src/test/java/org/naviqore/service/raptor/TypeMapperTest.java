@@ -14,7 +14,9 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.exception.ConnectionRoutingException;
 import org.naviqore.service.exception.StopNotFoundException;
+import org.naviqore.timetable.type.PickupDropOffType;
 import org.naviqore.timetable.type.ServiceDayTime;
+import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.io.IOException;
 import java.time.*;
@@ -27,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Maps the rides of the router to the calls of their trips in the nights the clocks change. The time of a call counts
  * from "noon minus 12h" of its service day, which on the day of a change is not midnight, and the clocks change while
- * the trips of the day before still run: the time of a call is then not the time on the clock.
+ * the trips of the day before still run: the time of a call is then not the time on the clock. A walk to a ride may
+ * start before the clocks change, and a stop time may be given as an object of its own.
  */
 class TypeMapperTest {
 
@@ -64,6 +67,14 @@ class TypeMapperTest {
         addTrip(builder, "spring-day-before", SPRING_CHANGE.minusDays(1), "26:53:00", "27:10:00");
         addTrip(builder, "autumn-change-day", AUTUMN_CHANGE, "00:30:00", "00:45:00");
         addTrip(builder, "autumn-day-before", AUTUMN_CHANGE.minusDays(1), "26:45:00", "27:01:00");
+        // from C, which a walk of about five minutes from 47.196, 8.0 reaches, just after the clocks go forward
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addStop("D", "D", 47.3, 8.0);
+        builder.addCalendar("spring-walk", EnumSet.allOf(DayOfWeek.class), SPRING_CHANGE, SPRING_CHANGE);
+        builder.addRoute("spring-walk", "agency", "spring-walk", "spring-walk", RouteType.parse(3));
+        builder.addTrip("spring-walk", "spring-walk", "spring-walk", "D");
+        builder.addStopTime("spring-walk", "C", ServiceDayTime.parse("03:02:00"), ServiceDayTime.parse("03:02:00"));
+        builder.addStopTime("spring-walk", "D", ServiceDayTime.parse("03:10:00"), ServiceDayTime.parse("03:10:00"));
         schedule = builder.build();
 
         ServiceConfig config = ServiceConfig.builder().timetableRepository(() -> schedule).build();
@@ -100,6 +111,70 @@ class TypeMapperTest {
             TimeType timeType) throws StopNotFoundException, ConnectionRoutingException {
         // the clocks go back while the trip runs: it leaves at 02:45 and arrives sixteen minutes later, at 02:01
         assertRide(timeType, "autumn-day-before", "2026-10-25T02:45+02:00", "2026-10-25T02:01+01:00");
+    }
+
+    /**
+     * The walk to a ride leaving at 03:02, just after the clocks go forward, leaves before they do: at the offset then,
+     * not at a time the clock did not show.
+     */
+    @Test
+    void shouldGiveFirstMileLeavingBeforeClocksGoForwardTheOffsetThen() throws Exception {
+        List<Connection> connections = service.getConnections(new GeoCoordinate(47.196, 8.0), service.getStopById("D"),
+                OffsetDateTime.parse("2026-03-29T01:30+01:00"), TimeType.DEPARTURE,
+                ConnectionQueryConfig.builder().build());
+
+        assertThat(connections).hasSize(1);
+        Connection connection = connections.getFirst();
+        Walk firstMile = (Walk) connection.getLegs().getFirst();
+        // by their text, as isEqualTo of AssertJ compares the instants alone
+        assertThat(firstMile.getArrivalTime()).hasToString("2026-03-29T03:02+02:00");
+        assertThat(firstMile.getDepartureTime().getOffset()).isEqualTo(ZoneOffset.ofHours(1));
+        assertThat(connection.getDepartureTime()).hasToString(firstMile.getDepartureTime().toString());
+    }
+
+    /**
+     * A timetable may give a stop time as an object of its own, which is not equal to the one of its trip: it is mapped
+     * as the call of its trip alike.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwn() {
+        org.naviqore.timetable.model.StopTime call = schedule.getTrips().get("spring-walk").getStopTimes().get(1);
+        org.naviqore.timetable.model.StopTime detached = new org.naviqore.timetable.model.StopTime() {
+            @Override
+            public org.naviqore.timetable.model.Stop stop() {
+                return call.stop();
+            }
+
+            @Override
+            public org.naviqore.timetable.model.Trip trip() {
+                return call.trip();
+            }
+
+            @Override
+            public ServiceDayTime arrival() {
+                return call.arrival();
+            }
+
+            @Override
+            public ServiceDayTime departure() {
+                return call.departure();
+            }
+
+            @Override
+            public PickupDropOffType pickupType() {
+                return call.pickupType();
+            }
+
+            @Override
+            public PickupDropOffType dropOffType() {
+                return call.dropOffType();
+            }
+        };
+
+        StopTime stopTime = TypeMapper.map(detached, SPRING_CHANGE);
+
+        assertThat(stopTime.getStop().getId()).isEqualTo("D");
+        assertThat(stopTime.getTrip().getStopTimes().get(1)).isSameAs(stopTime);
     }
 
     @Test

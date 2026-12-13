@@ -42,7 +42,7 @@ public final class TypeMapper {
      * Maps a trip on a service day: as scheduled, and at the times its realtime update expects, if it has one that
      * day.
      */
-    public static Trip map(org.naviqore.timetable.model.Trip trip, LocalDate date, @Nullable TripUpdate update) {
+    static Trip map(org.naviqore.timetable.model.Trip trip, LocalDate date, @Nullable TripUpdate update) {
         // create stop times, counted from the start of the service day, which is the same for all of them
         ZoneId zoneId = trip.getRoute().getAgency().timezone();
         Instant startOfServiceDay = START_OF_SERVICE_DAY.toZonedDateTime(date, zoneId).toInstant();
@@ -91,13 +91,13 @@ public final class TypeMapper {
     /**
      * Maps a stop time on a service day, see {@link #map(org.naviqore.timetable.model.Trip, LocalDate, TripUpdate)}.
      */
-    public static StopTime map(org.naviqore.timetable.model.StopTime stopTime, LocalDate date,
-                               @Nullable TripUpdate update) {
+    static StopTime map(org.naviqore.timetable.model.StopTime stopTime, LocalDate date, @Nullable TripUpdate update) {
         return map(stopTime.trip(), date, update).getStopTimes().get(indexOf(stopTime));
     }
 
     // the position of a stop time in its trip, which may call at a stop more than once at the same times, and with stop
-    // sequences too high to keep, so that two stop times may be equal: the stop time itself, else one equal to it
+    // sequences too high to keep, so that two stop times may be alike: the stop time itself, else the first call alike,
+    // as a timetable may give a stop time as an object of its own, which need not be equal to the one of its trip
     @SuppressWarnings("ReferenceEquality")
     private static int indexOf(org.naviqore.timetable.model.StopTime stopTime) {
         List<? extends org.naviqore.timetable.model.StopTime> stopTimes = stopTime.trip().getStopTimes();
@@ -106,11 +106,25 @@ public final class TypeMapper {
                 return i;
             }
         }
-        int index = stopTimes.indexOf(stopTime);
-        if (index < 0) {
-            throw new IllegalArgumentException("Stop time is not one of its trip " + stopTime.trip().getId() + ".");
+        for (int i = 0; i < stopTimes.size(); i++) {
+            if (isAlike(stopTimes.get(i), stopTime)) {
+                return i;
+            }
         }
-        return index;
+        throw new IllegalArgumentException("Stop time is not one of its trip " + stopTime.trip().getId() + ".");
+    }
+
+    // whether two stop times are a call at the same stop, at the same times and stop sequence, with the same pickup and
+    // drop-off
+    private static boolean isAlike(org.naviqore.timetable.model.StopTime stopTime,
+                                   org.naviqore.timetable.model.StopTime other) {
+        boolean sameStop = stopTime.stop().getId().equals(other.stop().getId());
+        boolean sameArrival = stopTime.arrival().equals(other.arrival());
+        boolean sameDeparture = stopTime.departure().equals(other.departure());
+        boolean sameSequence = stopTime.stopSequence().equals(other.stopSequence());
+        boolean samePickup = stopTime.pickupType() == other.pickupType();
+        boolean sameDropOff = stopTime.dropOffType() == other.dropOffType();
+        return sameStop && sameArrival && sameDeparture && sameSequence && samePickup && sameDropOff;
     }
 
     public static SearchIndex.SearchStrategy map(SearchType searchType) {
@@ -143,27 +157,31 @@ public final class TypeMapper {
                                  @Nullable Leg lastMile, OffsetDateTime departureTime, OffsetDateTime arrivalTime,
                                  Timetable schedule, RealtimeTrips realtimeTrips, Trips trips) {
         List<Leg> legs = new ArrayList<>();
-
-        if (firstMile != null) {
-            legs.addFirst(firstMile);
-        }
-
         for (org.naviqore.raptor.Leg leg : connection.getLegs()) {
             legs.add(map(leg, schedule, realtimeTrips, trips));
         }
 
-        if (lastMile != null) {
-            legs.addLast(lastMile);
+        // the miles at the ends and the times of the connection are those of the first and the last ride, as much
+        // earlier and later, at the offset of the ride, which on the day the clocks change may not be their own
+        PublicTransitLeg firstRide = getRide(legs, 0, true);
+        PublicTransitLeg lastRide = getRide(legs, legs.size() - 1, false);
+        ZoneId departureZoneId = firstRide == null ? null : getZoneId(firstRide, departureTime);
+        ZoneId arrivalZoneId = lastRide == null ? null : getZoneId(lastRide, arrivalTime);
+        if (firstMile != null) {
+            legs.addFirst(atOffsetsOf(firstMile, departureZoneId));
         }
+        if (lastMile != null) {
+            legs.addLast(atOffsetsOf(lastMile, arrivalZoneId));
+        }
+        OffsetDateTime departure = atOffsetOf(departureTime, departureZoneId);
+        OffsetDateTime arrival = atOffsetOf(arrivalTime, arrivalZoneId);
 
         // without a ride with a realtime update, nothing is expected otherwise than scheduled; an isoline maps tens of
         // thousands of connections, mostly without one
         if (!hasRealtimeRide(legs)) {
-            return new RaptorServiceConnection(legs, departureTime, arrivalTime, null, null);
+            return new RaptorServiceConnection(legs, departure, arrival, null, null);
         }
 
-        PublicTransitLeg firstRide = getRide(legs, 0, true);
-        PublicTransitLeg lastRide = getRide(legs, legs.size() - 1, false);
         Shift departureShift = firstRide == null ? null : getDepartureShift(firstRide);
         Shift arrivalShift = lastRide == null ? null : getArrivalShift(lastRide);
 
@@ -173,9 +191,32 @@ public final class TypeMapper {
         }
 
         return new RaptorServiceConnection(scheduledLegs,
-                departureShift == null ? departureTime : departureShift.toScheduled(departureTime),
-                arrivalShift == null ? arrivalTime : arrivalShift.toScheduled(arrivalTime),
-                departureShift == null ? null : departureTime, arrivalShift == null ? null : arrivalTime);
+                departureShift == null ? departure : departureShift.toScheduled(departure),
+                arrivalShift == null ? arrival : arrivalShift.toScheduled(arrival),
+                departureShift == null ? null : departure, arrivalShift == null ? null : arrival);
+    }
+
+    /**
+     * Gets a time at the offset of a zone then, or the time itself without a zone.
+     */
+    static OffsetDateTime atOffsetOf(OffsetDateTime time, @Nullable ZoneId zoneId) {
+        if (zoneId == null) {
+            return time;
+        }
+        ZoneOffset offset = zoneId.getRules().getOffset(time.toInstant());
+        return offset.equals(time.getOffset()) ? time : time.withOffsetSameInstant(offset);
+    }
+
+    // a mile at the offsets of the zone of the ride that times it
+    private static Leg atOffsetsOf(Leg mile, @Nullable ZoneId zoneId) {
+        if (zoneId == null) {
+            return mile;
+        }
+        return switch (mile) {
+            case RaptorServiceWalk walk -> walk.atOffsetsOf(zoneId);
+            case RaptorServiceTransfer transfer -> transfer.atOffsetsOf(zoneId);
+            default -> mile;
+        };
     }
 
     private static boolean hasRealtimeRide(List<Leg> legs) {
@@ -546,7 +587,7 @@ public final class TypeMapper {
         OffsetDateTime toScheduled(OffsetDateTime time) {
             OffsetDateTime scheduled = time.minus(duration);
             ZoneRules rules = zoneId.getRules();
-            // the router gives the times of trips of several zones at the offset of the query, which they keep
+            // a time at the offset of another zone, as an end of a walk between rides of two zones, keeps it
             if (!rules.getOffset(time.toInstant()).equals(time.getOffset())) {
                 return scheduled;
             }

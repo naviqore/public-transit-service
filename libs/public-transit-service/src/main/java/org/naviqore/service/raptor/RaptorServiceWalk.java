@@ -9,6 +9,7 @@ import org.naviqore.service.*;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 @Getter
@@ -69,6 +70,20 @@ public class RaptorServiceWalk extends RaptorServiceLeg implements Walk {
     RaptorServiceWalk expectedLaterBy(TypeMapper.Shift shift) {
         return new RaptorServiceWalk(getDistance(), getDuration(), walkType, shift.toScheduled(departureTime),
                 shift.toScheduled(arrivalTime), departureTime, arrivalTime, sourceLocation, targetLocation, stop);
+    }
+
+    /**
+     * Gets the walk at the offsets of a zone at its times, as a mile timed by a ride of the zone, which keeps it if
+     * they are its offsets.
+     */
+    RaptorServiceWalk atOffsetsOf(ZoneId zoneId) {
+        OffsetDateTime departure = TypeMapper.atOffsetOf(departureTime, zoneId);
+        OffsetDateTime arrival = TypeMapper.atOffsetOf(arrivalTime, zoneId);
+        if (departure.equals(departureTime) && arrival.equals(arrivalTime)) {
+            return this;
+        }
+        return new RaptorServiceWalk(getDistance(), getDuration(), walkType, departure, arrival, expectedDepartureTime,
+                expectedArrivalTime, sourceLocation, targetLocation, stop);
     }
 
     @Override
