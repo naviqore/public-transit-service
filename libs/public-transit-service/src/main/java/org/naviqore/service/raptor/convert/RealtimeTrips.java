@@ -38,8 +38,6 @@ public final class RealtimeTrips {
     private final Map<String, Map<LocalDate, TripUpdate>> tripUpdates;
     private final Map<String, Set<LocalDate>> changedServiceDays;
     private final Map<String, RealtimeTrip> realtimeTrips;
-    private final Map<String, List<RealtimeTrip>> tripRealtimeTrips;
-    private final Set<LocalDate> serviceDays;
 
     /**
      * The most seconds a stop time is expected later than scheduled, or none.
@@ -58,8 +56,6 @@ public final class RealtimeTrips {
         this.tripUpdates = Map.of();
         this.changedServiceDays = Map.of();
         this.realtimeTrips = Map.of();
-        this.tripRealtimeTrips = Map.of();
-        this.serviceDays = Set.of();
         this.maximumDelay = 0;
         this.maximumEarliness = 0;
     }
@@ -69,8 +65,6 @@ public final class RealtimeTrips {
         Map<String, Map<LocalDate, TripUpdate>> updates = new HashMap<>();
         Map<String, Set<LocalDate>> changedDays = new HashMap<>();
         Map<String, RealtimeTrip> trips = new HashMap<>();
-        Map<String, List<RealtimeTrip>> tripTrips = new HashMap<>();
-        Set<LocalDate> days = new HashSet<>();
         int delay = 0;
         int earliness = 0;
         int leftOut = 0;
@@ -88,14 +82,12 @@ public final class RealtimeTrips {
             }
 
             changedDays.computeIfAbsent(trip.getId(), _ -> new HashSet<>()).add(tripUpdate.serviceDay());
-            days.add(tripUpdate.serviceDay());
             if (tripUpdate.canceled()) {
                 continue;
             }
 
             RealtimeTrip realtimeTrip = new RealtimeTrip(getTripId(schedule, tripUpdate), trip, tripUpdate);
             trips.put(realtimeTrip.id(), realtimeTrip);
-            tripTrips.computeIfAbsent(trip.getId(), _ -> new ArrayList<>()).add(realtimeTrip);
             List<? extends StopTime> stopTimes = trip.getStopTimes();
             for (int i = 0; i < stopTimes.size(); i++) {
                 StopTime stopTime = stopTimes.get(i);
@@ -116,8 +108,6 @@ public final class RealtimeTrips {
         this.tripUpdates = updates;
         this.changedServiceDays = changedDays;
         this.realtimeTrips = trips;
-        this.tripRealtimeTrips = tripTrips;
-        this.serviceDays = days;
         this.maximumDelay = delay;
         this.maximumEarliness = earliness;
     }
@@ -196,20 +186,6 @@ public final class RealtimeTrips {
     }
 
     /**
-     * Checks whether any trip is changed on a service day, see {@link #getChangedServiceDays(String)}.
-     */
-    public boolean hasChanges(LocalDate serviceDay) {
-        return serviceDays.contains(serviceDay);
-    }
-
-    /**
-     * Retrieves the service days any trip is changed on.
-     */
-    public Set<LocalDate> getServiceDays() {
-        return Collections.unmodifiableSet(serviceDays);
-    }
-
-    /**
      * Retrieves a realtime trip by its id in RAPTOR.
      *
      * @return the realtime trip, or null if the id is the one of a trip of the timetable
@@ -223,14 +199,6 @@ public final class RealtimeTrips {
      */
     public Collection<RealtimeTrip> getRealtimeTrips() {
         return realtimeTrips.values();
-    }
-
-    /**
-     * Retrieves the realtime trips of a trip of the timetable, one for each service day it is updated on without being
-     * canceled.
-     */
-    public List<RealtimeTrip> getRealtimeTrips(String tripId) {
-        return tripRealtimeTrips.getOrDefault(tripId, List.of());
     }
 
     /**
