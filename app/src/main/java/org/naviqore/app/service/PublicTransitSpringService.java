@@ -143,7 +143,7 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
-    public Instant getScheduleLoadedAt() {
+    public Optional<Instant> getScheduleLoadedAt() {
         return delegate.getScheduleLoadedAt();
     }
 

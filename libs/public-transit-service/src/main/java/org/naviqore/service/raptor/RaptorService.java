@@ -43,7 +43,6 @@ public class RaptorService implements PublicTransitService {
 
     private final ServiceConfig config;
     private final Timetable schedule;
-    @Getter
     private final Instant scheduleLoadedAt;
     @Getter
     private final Validity validity;
@@ -217,6 +216,11 @@ public class RaptorService implements PublicTransitService {
     @Override
     public Optional<String> getScheduleVersion() {
         return schedule.getVersion();
+    }
+
+    @Override
+    public Optional<Instant> getScheduleLoadedAt() {
+        return Optional.of(scheduleLoadedAt);
     }
 
     @Override

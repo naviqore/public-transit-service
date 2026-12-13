@@ -670,7 +670,7 @@ class RealtimeTest {
                 .build()).get();
 
         assertThat(versionedService.getScheduleVersion()).contains("2026-12-14");
-        assertThat(versionedService.getScheduleLoadedAt()).isBetween(before, Instant.now());
+        assertThat(versionedService.getScheduleLoadedAt().orElseThrow()).isBetween(before, Instant.now());
         assertThat(versionedService.withRealtime().getScheduleLoadedAt()).isEqualTo(
                 versionedService.getScheduleLoadedAt());
         assertThat(service.getScheduleVersion()).isEmpty();

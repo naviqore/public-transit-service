@@ -34,11 +34,10 @@ public interface ScheduleInformationService {
     /**
      * Retrieves when the service loaded its schedule.
      *
-     * @return the instant the schedule was loaded
-     * @throws UnsupportedOperationException by default, for a service that does not tell.
+     * @return the instant the schedule was loaded, or empty if the service does not tell
      */
-    default Instant getScheduleLoadedAt() {
-        throw new UnsupportedOperationException("The service does not tell when it loaded its schedule.");
+    default Optional<Instant> getScheduleLoadedAt() {
+        return Optional.empty();
     }
 
     /**

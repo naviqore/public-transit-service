@@ -152,7 +152,7 @@ class PublicTransitSpringServiceIT {
                     }
                     return repository.get();
                 });
-        Instant loadedAt = service.getScheduleLoadedAt();
+        Instant loadedAt = service.getScheduleLoadedAt().orElseThrow();
 
         hold.set(true);
         Thread staticUpdate = Thread.ofPlatform().start(service::updateStaticScheduleTask);
@@ -167,7 +167,7 @@ class PublicTransitSpringServiceIT {
             staticUpdate.join();
         }
 
-        assertTrue(service.getScheduleLoadedAt().isAfter(loadedAt));
+        assertTrue(service.getScheduleLoadedAt().orElseThrow().isAfter(loadedAt));
         assertEquals(Optional.of(CREATED_AT), service.getRealtimeUpdatedAt());
     }
 }

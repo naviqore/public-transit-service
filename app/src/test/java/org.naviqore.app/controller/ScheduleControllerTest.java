@@ -99,11 +99,14 @@ public class ScheduleControllerTest {
         }
 
         @Test
-        void shouldLeaveOutTheVersionAndRealtimeUpdatedAtWithoutThem() {
-            org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(
-                    new FakePublicTransitService()).getScheduleInfo();
+        void shouldLeaveOutTheStateTheServiceDoesNotTell() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+            fakeService.setScheduleLoadedAt(null);
+
+            org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
 
             assertNull(scheduleInfo.getScheduleVersion());
+            assertNull(scheduleInfo.getScheduleLoadedAt());
             assertNull(scheduleInfo.getRealtimeUpdatedAt());
         }
     }

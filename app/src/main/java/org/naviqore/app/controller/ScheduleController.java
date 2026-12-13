@@ -46,12 +46,15 @@ public class ScheduleController {
     @ApiResponse(responseCode = "200", description = "A list of details supported or not supported by the schedule and it's validity.")
     @GetMapping("")
     public ScheduleInfo getScheduleInfo() {
+        OffsetDateTime scheduleLoadedAt = service.getScheduleLoadedAt()
+                .map(instant -> instant.atOffset(ZoneOffset.UTC))
+                .orElse(null);
         OffsetDateTime realtimeUpdatedAt = service.getRealtimeUpdatedAt()
                 .map(timestamp -> timestamp.atOffset(ZoneOffset.UTC))
                 .orElse(null);
         return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), service.hasTravelModes(),
-                map(service.getValidity()), service.getScheduleVersion().orElse(null),
-                service.getScheduleLoadedAt().atOffset(ZoneOffset.UTC), realtimeUpdatedAt);
+                map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
+                realtimeUpdatedAt);
     }
 
     @Operation(summary = "Autocomplete stop names", description = "Provides stop names and their corresponding stop IDs based on a partial input query.")
