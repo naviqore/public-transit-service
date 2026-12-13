@@ -71,6 +71,16 @@ class RealtimeTest {
         return new TripUpdate(trip.getId(), serviceDay, false, stopTimeUpdates);
     }
 
+    // the first trip five minutes late at A and B, and at C as scheduled, with or without data
+    private static TripUpdate lateUpToC(boolean noDataAtC) {
+        List<StopTimeUpdate> stopTimeUpdates = List.of(
+                new StopTimeUpdate(ServiceDayTime.parse("10:05:00"), ServiceDayTime.parse("10:05:00"), false),
+                new StopTimeUpdate(ServiceDayTime.parse("10:15:00"), ServiceDayTime.parse("10:15:00"), false),
+                new StopTimeUpdate(ServiceDayTime.parse("10:20:00"), ServiceDayTime.parse("10:20:00"), false,
+                        noDataAtC));
+        return new TripUpdate("first", DAY, false, stopTimeUpdates);
+    }
+
     private static Transfer walk(Connection connection) {
         assertThat(connection.getLegs()).hasSize(3);
         return (Transfer) connection.getLegs().get(1);
@@ -477,6 +487,27 @@ class RealtimeTest {
         assertThat(service.getRealtimeUpdatedAt()).contains(timestamp);
         assertThat(service.getTripById("second", DAY).isRealtime()).isTrue();
         assertThat(ride(connection("A", "C", at(10, 0))).getDeparture().getExpectedDepartureTime()).contains(at(10, 5));
+    }
+
+    /**
+     * An update telling the time of a stop the update before had no data for, as scheduled, runs the trips as before:
+     * the layer is kept, and the stop has its expected time.
+     */
+    @Test
+    void newerUpdateTellingTheScheduledTimeOfAStopWithoutData_keepsTheRealtimeLayer() throws Exception {
+        tripUpdates.add(lateUpToC(true));
+        RaptorService before = service.withRealtime();
+        tripUpdates.clear();
+        tripUpdates.add(lateUpToC(false));
+        timestamp = TIMESTAMP.plusSeconds(60);
+
+        service = before.withRealtime();
+
+        assertThat(service.getRealtimeLayer()).isSameAs(before.getRealtimeLayer());
+        StopTime beforeC = before.getTripById("first", DAY).getStopTimes().getLast();
+        StopTime c = service.getTripById("first", DAY).getStopTimes().getLast();
+        assertThat(beforeC.getExpectedArrivalTime()).isEmpty();
+        assertThat(c.getExpectedArrivalTime()).contains(at(10, 20));
     }
 
     @Test

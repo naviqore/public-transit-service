@@ -105,6 +105,7 @@ public final class RealtimeTrips {
                     leftOut, update.getTripUpdates().size());
         }
 
+        changedDays.replaceAll((_, days) -> Collections.unmodifiableSet(days));
         this.tripUpdates = updates;
         this.changedServiceDays = changedDays;
         this.realtimeTrips = trips;
@@ -198,22 +199,26 @@ public final class RealtimeTrips {
      * Retrieves all realtime trips, in no particular order.
      */
     public Collection<RealtimeTrip> getRealtimeTrips() {
-        return realtimeTrips.values();
-    }
-
-    /**
-     * Checks whether all trips run as scheduled.
-     */
-    public boolean isEmpty() {
-        return changedServiceDays.isEmpty();
+        return Collections.unmodifiableCollection(realtimeTrips.values());
     }
 
     /**
      * Checks whether another realtime update changes the same trips on the same service days to the same times, so that
-     * RAPTOR runs the trips alike by both; the updates expecting trips as scheduled may differ.
+     * RAPTOR runs the trips alike by both: the updates expecting trips as scheduled may differ, and so may whether a
+     * stop has data, which only the answers tell.
      */
     public boolean hasSameChanges(RealtimeTrips other) {
-        return changedServiceDays.equals(other.changedServiceDays) && realtimeTrips.equals(other.realtimeTrips);
+        boolean sameTrips = realtimeTrips.size() == other.realtimeTrips.size();
+        if (!sameTrips || !changedServiceDays.equals(other.changedServiceDays)) {
+            return false;
+        }
+        for (RealtimeTrip realtimeTrip : realtimeTrips.values()) {
+            RealtimeTrip otherTrip = other.realtimeTrips.get(realtimeTrip.id());
+            if (otherTrip == null || !realtimeTrip.runsAlike(otherTrip)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -227,6 +232,26 @@ public final class RealtimeTrips {
 
         public LocalDate serviceDay() {
             return update.serviceDay();
+        }
+
+        // whether RAPTOR runs another realtime trip alike: the same trip on the same service day, at the same times and
+        // skipping the same stops
+        private boolean runsAlike(RealtimeTrip other) {
+            if (!trip.equals(other.trip) || !serviceDay().equals(other.serviceDay())) {
+                return false;
+            }
+            List<StopTimeUpdate> stopTimeUpdates = update.stopTimeUpdates();
+            List<StopTimeUpdate> otherStopTimeUpdates = other.update.stopTimeUpdates();
+            for (int i = 0; i < stopTimeUpdates.size(); i++) {
+                StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
+                StopTimeUpdate otherStopTimeUpdate = otherStopTimeUpdates.get(i);
+                boolean sameArrival = stopTimeUpdate.arrival().equals(otherStopTimeUpdate.arrival());
+                boolean sameDeparture = stopTimeUpdate.departure().equals(otherStopTimeUpdate.departure());
+                if (!sameArrival || !sameDeparture || stopTimeUpdate.skipped() != otherStopTimeUpdate.skipped()) {
+                    return false;
+                }
+            }
+            return true;
         }
 
     }
