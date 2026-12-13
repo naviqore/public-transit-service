@@ -14,7 +14,10 @@ import org.naviqore.timetable.type.ServiceDayTime;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -43,7 +46,7 @@ import java.util.*;
  * many were left out for which reason and warns of those with times of another day. If most trip updates name trips the
  * timetable does not have, the feed likely refers to another version of the GTFS schedule, and the reader warns of
  * that; a feed whose header names another version than the feed_version of the timetable it refuses, as it does a feed
- * without the time of its header.
+ * without the time of its header or with one out of range.
  */
 @Slf4j
 public class GtfsRealtimeReader {
@@ -52,6 +55,8 @@ public class GtfsRealtimeReader {
     // how far from the time of the feed the first time of an update without a start date may be, so that it tells the
     // service day of the update, as the update of a trip of the day before is about a day from it
     private static final long MAXIMUM_FIRST_TIME_DISTANCE = Duration.ofDays(2).toSeconds();
+    // the latest time of a feed, the end of the year 9999, in seconds since the epoch
+    private static final long MAXIMUM_TIMESTAMP = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond();
     // the relationships of a trip that does not run; the deprecated ADDED is unsupported, as are NEW and the others
     private static final Set<ScheduleRelationship> CANCELLATIONS = EnumSet.of(ScheduleRelationship.CANCELED,
             ScheduleRelationship.DELETED);
@@ -68,7 +73,7 @@ public class GtfsRealtimeReader {
     private static @Nullable Integer parseTime(String time) {
         try {
             return ServiceDayTime.parse(time).getTotalSeconds();
-        } catch (IllegalArgumentException | IndexOutOfBoundsException _) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }
@@ -122,8 +127,11 @@ public class GtfsRealtimeReader {
     // whether the first time of a trip update without a start date is days from the time of the feed, so that it tells
     // no service day, such as the time 0 or one in milliseconds
     private static boolean isFirstTimeOfAnotherDay(GtfsRealtime.TripUpdate tripUpdate, Instant timestamp) {
+        if (tripUpdate.getTrip().hasStartDate()) {
+            return false;
+        }
         OptionalLong firstTime = getFirstTime(tripUpdate);
-        if (tripUpdate.getTrip().hasStartDate() || firstTime.isEmpty()) {
+        if (firstTime.isEmpty()) {
             return false;
         }
         // a time far before the epoch overflows to one far after it
@@ -175,7 +183,8 @@ public class GtfsRealtimeReader {
      * of the trips it names may be those of other trips in the timetable; a feed or a timetable without a version is
      * read. A feed without the time it was created at is refused too, as GTFS Realtime requires the time: an update is
      * taken only if it is newer than the one before, so one without its time could neither be told apart from an older
-     * one nor be followed by the next.
+     * one nor be followed by the next. So is a feed whose time is out of range, before 1970 or after the year 9999, as
+     * one in milliseconds, which no later feed could follow.
      */
     RealtimeUpdate read(GtfsRealtime.FeedMessage feed, Timetable timetable) {
         GtfsRealtime.FeedHeader header = feed.getHeader();
@@ -192,12 +201,13 @@ public class GtfsRealtimeReader {
         if (!header.hasTimestamp()) {
             throw new IllegalArgumentException("The feed does not tell the time it was created at in its header.");
         }
-        Instant timestamp;
-        try {
-            timestamp = Instant.ofEpochSecond(header.getTimestamp());
-        } catch (DateTimeException e) {
-            throw new IllegalArgumentException("The time the feed was created at is out of range.", e);
+        // the time is unsigned, so one past the long range is negative; one past the year 9999 is likely in
+        // milliseconds, and would make the newest feed one that no later feed could follow
+        long time = header.getTimestamp();
+        if (time < 0 || time > MAXIMUM_TIMESTAMP) {
+            throw new IllegalArgumentException("The time the feed was created at is out of range: " + time + ".");
         }
+        Instant timestamp = Instant.ofEpochSecond(time);
 
         Reading reading = new Reading(timetable, timestamp);
         for (GtfsRealtime.FeedEntity entity : feed.getEntityList()) {

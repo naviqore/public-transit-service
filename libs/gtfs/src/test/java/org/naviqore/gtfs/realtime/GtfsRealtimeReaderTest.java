@@ -314,6 +314,30 @@ class GtfsRealtimeReaderTest {
         assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData).containsOnly(false);
     }
 
+    /**
+     * A stop without data is scheduled, not expected, so it does not move the stops before it earlier: the delay of the
+     * trip before it is kept, and the trip reaches it as it leaves the stop before.
+     */
+    @Test
+    void delayOfTheTrip_upToAStopWithoutData_isKept() {
+        TripUpdate update = readTrip(tripUpdate("trip").setDelay(660).addStopTimeUpdate(noData("B"))).get();
+
+        assertThat(times(update)).containsExactly("10:11:00-10:11:00", "10:11:00-10:11:00", "10:20:00-10:21:00",
+                "10:30:00-10:30:00");
+        assertThat(update.stopTimeUpdates()).extracting(StopTimeUpdate::noData)
+                .containsExactly(false, false, true, true);
+    }
+
+    /**
+     * A delay of the trip of a day is of another day at the stop it applies to, though the next update expects the trip
+     * on time.
+     */
+    @Test
+    void delayOfTheTripOfADay_leavesTheTripAsScheduled() {
+        assertThat(readTrip(
+                tripUpdate("trip").setDelay(86_400).addStopTimeUpdate(stop("B").setArrival(delay(0))))).isEmpty();
+    }
+
     @Test
     void otherStopOfTheStation_isTheStopOfAChangedPlatform() {
         TripUpdate update = readTrip(tripUpdate("platform").addStopTimeUpdate(stop("S2").setArrival(delay(60)))).get();
@@ -584,14 +608,19 @@ class GtfsRealtimeReaderTest {
                 .containsExactly(false, false, true, false);
     }
 
-    @Test
-    void feedOfATimeOutOfRange_isRefused() {
+    /**
+     * The time of a feed in milliseconds or nanoseconds rather than in seconds, or past the range of a long, which the
+     * unsigned time of a feed may be, is out of range.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {1_000, 1_000_000_000, -1})
+    void feedOfATimeOutOfRange_isRefused(long factor) {
         GtfsRealtime.FeedMessage.Builder feed = feed(GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET).toBuilder();
-        // the nanoseconds since the epoch rather than the seconds
-        feed.getHeaderBuilder().setTimestamp(DAY.atStartOfDay(ZONE_ID).toEpochSecond() * 1_000_000_000L);
+        feed.getHeaderBuilder().setTimestamp(DAY.atStartOfDay(ZONE_ID).toEpochSecond() * factor);
 
         assertThatThrownBy(() -> new GtfsRealtimeReader().read(feed.build(), schedule)).isInstanceOf(
-                IllegalArgumentException.class).hasMessage("The time the feed was created at is out of range.");
+                        IllegalArgumentException.class)
+                .hasMessageStartingWith("The time the feed was created at is out of range");
     }
 
     /**

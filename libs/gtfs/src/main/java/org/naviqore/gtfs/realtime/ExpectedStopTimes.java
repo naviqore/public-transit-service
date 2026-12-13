@@ -30,16 +30,18 @@ import java.util.OptionalInt;
  * first update, which otherwise have no data either. The times then may run backward, where a later update expects a
  * smaller delay than the one propagated to the stops before it, or where an early stop is the first one updated: the
  * times of the stops without an update of their own are then moved earlier, as far as needed to keep the times of the
- * trip in order, as a trip cannot leave a stop after it arrives at the next. If the updates themselves run backward,
- * the later times are moved later, and the trip counts as moved later; so are the times of a stop without data that the
- * trip is expected to leave the stop before after. A time shortly before the start of the service day, where a trip
- * leaving just after it is expected early, is moved to the start, from which the times of the service day count. A stop
- * without data whose times are moved has them as its expected times, as the trip is routed at them, so that no answer
- * gives it at its scheduled times.
+ * trip in order, as a trip cannot leave a stop after it arrives at the next; not by a stop without data, whose times
+ * are scheduled, not expected, so that a delay of the trip before a stop without data is kept. If the updates
+ * themselves run backward, the later times are moved later, and the trip counts as moved later; so are the times of a
+ * stop without data that the trip is expected to leave the stop before after. A time shortly before the start of the
+ * service day, where a trip leaving just after it is expected early, is moved to the start, from which the times of the
+ * service day count. A stop without data whose times are moved has them as its expected times, as the trip is routed at
+ * them, so that no answer gives it at its scheduled times.
  * <p>
- * The updates cannot be applied if a time is of another day: more than {@link #MAXIMUM_BEFORE_START} before its start,
- * more than {@link #MAXIMUM_EARLINESS} before its scheduled time or more than {@link #MAXIMUM_DELAY} after it, as when
- * the start date of the update is a day late or early and its times are those of the trip of the day before or after.
+ * The updates cannot be applied if a time, as given or propagated before any is moved, is of another day: more than
+ * {@link #MAXIMUM_BEFORE_START} before its start, more than {@link #MAXIMUM_EARLINESS} before its scheduled time or
+ * more than {@link #MAXIMUM_DELAY} after it, as when the start date of the update is a day late or early and its times
+ * are those of the trip of the day before or after.
  */
 final class ExpectedStopTimes {
 
@@ -49,8 +51,8 @@ final class ExpectedStopTimes {
     private static final long MAXIMUM_EARLINESS = Duration.ofHours(12).toSeconds();
     // how far after its scheduled time a time may be; a time half a day later is closer to that of the day after
     private static final long MAXIMUM_DELAY = Duration.ofHours(12).toSeconds();
-    // the timetable does not know the stop sequence of a stop time
-    private static final int UNKNOWN_STOP_SEQUENCES = -2;
+    // no stop time has the stop sequence, but the timetable does not know that of one, which then is found by its stop
+    private static final int FIND_BY_STOP = -2;
 
     private final List<? extends StopTime> stopTimes;
     private final Map<String, ? extends Stop> stops;
@@ -144,11 +146,11 @@ final class ExpectedStopTimes {
             return null;
         }
 
-        moveEarlier();
         if (isOfAnotherDay()) {
             invalid = true;
             return null;
         }
+        moveEarlier();
         moveLater();
         return toStopTimeUpdates();
     }
@@ -204,15 +206,15 @@ final class ExpectedStopTimes {
         if (stopTimeUpdate.hasStopSequence()) {
             stopSequence = OptionalInt.of(stopTimeUpdate.getStopSequence());
             int index = findStopSequence(stopSequence.getAsInt(), position);
-            if (index != UNKNOWN_STOP_SEQUENCES) {
+            if (index != FIND_BY_STOP) {
                 return index;
             }
         }
         return stopTimeUpdate.hasStopId() ? findStop(stopTimeUpdate.getStopId(), stopSequence, position) : -1;
     }
 
-    // the stop time from the position on with the stop sequence, else UNKNOWN_STOP_SEQUENCES if the stop sequence of
-    // one is unknown, or -1
+    // the stop time from the position on with the stop sequence, else FIND_BY_STOP if the stop sequence of one is
+    // unknown, or -1
     private int findStopSequence(int stopSequence, int position) {
         boolean unknown = false;
         for (int i = position; i < stopTimes.size(); i++) {
@@ -223,7 +225,7 @@ final class ExpectedStopTimes {
                 return i;
             }
         }
-        return unknown ? UNKNOWN_STOP_SEQUENCES : -1;
+        return unknown ? FIND_BY_STOP : -1;
     }
 
     // the first stop time from the position on at the stop, else at another stop of its station, or -1; not one whose
@@ -249,10 +251,10 @@ final class ExpectedStopTimes {
         return -1;
     }
 
-    // whether a stop time may have the stop sequence of an update, as it is none or the timetable does not know it
+    // whether a stop time may have the stop sequence of an update: the update has none, or the timetable does not know
+    // that of the stop time, as no stop time it knows that of has the one of the update, see findStopSequence
     private boolean mayHave(int i, OptionalInt stopSequence) {
-        OptionalInt sequence = stopTimes.get(i).stopSequence();
-        return stopSequence.isEmpty() || sequence.isEmpty() || sequence.getAsInt() == stopSequence.getAsInt();
+        return stopSequence.isEmpty() || stopTimes.get(i).stopSequence().isEmpty();
     }
 
     private void propagate(int i, @Nullable Long delay) {
@@ -297,20 +299,24 @@ final class ExpectedStopTimes {
         return null;
     }
 
-    // moves the times without an update of their own earlier, where a later time is earlier
+    // moves the times without an update of their own earlier, where a later time is earlier; a stop without data moves
+    // none before it, as its times are the scheduled ones, not expected, but the times after it move it
     private void moveEarlier() {
+        long latest = Long.MAX_VALUE;
         for (int i = stopTimes.size() - 1; i >= 0; i--) {
-            if (updated[i]) {
-                continue;
+            if (!updated[i]) {
+                departures[i] = Math.min(departures[i], latest);
+                arrivals[i] = Math.min(arrivals[i], departures[i]);
             }
-            if (i + 1 < stopTimes.size()) {
-                departures[i] = Math.min(departures[i], arrivals[i + 1]);
+            if (!noData[i]) {
+                latest = arrivals[i];
             }
-            arrivals[i] = Math.min(arrivals[i], departures[i]);
         }
     }
 
-    // whether a time is of another day, before the times are moved later, which moves them only up to times before
+    // whether a time is of another day, as given or propagated, before the times are moved, so that a time of another
+    // day cannot be moved into the day; moving them earlier moves them only up to times after, and later up to times
+    // before, which are of the day
     private boolean isOfAnotherDay() {
         for (int i = 0; i < stopTimes.size(); i++) {
             StopTime stopTime = stopTimes.get(i);
