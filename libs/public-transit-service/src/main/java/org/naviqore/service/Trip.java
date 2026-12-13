@@ -23,7 +23,7 @@ public interface Trip {
 
     /**
      * Checks if the trip has a realtime update on its service day: its stop times are expected at times of their own,
-     * which may be the scheduled ones, or it is canceled. Never with {@link RealtimeMode#OFF}.
+     * which may be the scheduled ones, or it is canceled. Never with {@link RealtimeMode#SCHEDULED}.
      *
      * @return true if the trip has a realtime update, false if it runs as scheduled
      */

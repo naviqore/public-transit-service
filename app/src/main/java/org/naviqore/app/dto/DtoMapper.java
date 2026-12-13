@@ -81,7 +81,7 @@ public class DtoMapper {
     public static org.naviqore.service.RealtimeMode map(RealtimeMode realtimeMode) {
         return switch (realtimeMode) {
             case REALTIME -> org.naviqore.service.RealtimeMode.REALTIME;
-            case OFF -> org.naviqore.service.RealtimeMode.OFF;
+            case SCHEDULED -> org.naviqore.service.RealtimeMode.SCHEDULED;
         };
     }
 

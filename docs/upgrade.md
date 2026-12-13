@@ -45,7 +45,8 @@ the expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, i
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data on the stop; a trip tells whether it has an update and whether it is canceled, and a stop
   time whether its trip skips the stop.
-- Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `OFF`.
+- Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `SCHEDULED`, which
+  leaves the realtime data out for the query. A service with a realtime feed applies it without the parameter.
 - `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`.
 
 ## Libraries

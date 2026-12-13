@@ -144,10 +144,10 @@ public class RoutingControllerTest {
         @Test
         void testRealtimeModeIsPassedToTheService() throws org.naviqore.service.exception.ConnectionRoutingException {
             routingController.getConnections("A", null, null, "G", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
-                    0, null, null, null, 0, false, false, null, RealtimeMode.OFF);
+                    0, null, null, null, 0, false, false, null, RealtimeMode.SCHEDULED);
 
             assertNotNull(fakeService.getLastConfig());
-            assertEquals(org.naviqore.service.RealtimeMode.OFF, fakeService.getLastConfig().getRealtimeMode());
+            assertEquals(org.naviqore.service.RealtimeMode.SCHEDULED, fakeService.getLastConfig().getRealtimeMode());
         }
 
         @Test
@@ -330,11 +330,11 @@ public class RoutingControllerTest {
             fakeService.setDelay(Duration.ofMinutes(3));
 
             List<StopConnection> stopConnections = routingController.getIsolines("A", null, null, null,
-                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.OFF, false);
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.SCHEDULED, false);
 
             assertFalse(stopConnections.isEmpty());
             assertNotNull(fakeService.getLastConfig());
-            assertEquals(org.naviqore.service.RealtimeMode.OFF, fakeService.getLastConfig().getRealtimeMode());
+            assertEquals(org.naviqore.service.RealtimeMode.SCHEDULED, fakeService.getLastConfig().getRealtimeMode());
             for (StopConnection stopConnection : stopConnections) {
                 assertEquals(stopConnection.getDepartureTime().plusMinutes(3),
                         stopConnection.getExpectedDepartureTime());

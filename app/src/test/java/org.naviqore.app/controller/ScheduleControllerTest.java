@@ -249,12 +249,12 @@ public class ScheduleControllerTest {
                     List.of(st1, st2));
 
             List<StopEvent> result = scheduleController.getStopTimes(stopId, fromTime, untilTime, TimeType.ARRIVAL,
-                    StopScope.CHILDREN, RealtimeMode.OFF, limit);
+                    StopScope.CHILDREN, RealtimeMode.SCHEDULED, limit);
 
             assertEquals(1, result.size());
             verify(scheduleInformationService).getStopTimes(eq(serviceStop), eq(fromTime), eq(untilTime),
                     eq(org.naviqore.service.TimeType.ARRIVAL), eq(org.naviqore.service.StopScope.CHILDREN),
-                    eq(org.naviqore.service.RealtimeMode.OFF));
+                    eq(org.naviqore.service.RealtimeMode.SCHEDULED));
         }
 
         @Test

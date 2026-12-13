@@ -363,13 +363,13 @@ class RealtimeTest {
     }
 
     @Test
-    void stopTimesOfAStop_withRealtimeOff_areThoseScheduledInTheWindow() throws Exception {
+    void stopTimesOfAStop_withRealtimeModeScheduled_areThoseScheduledInTheWindow() throws Exception {
         tripUpdates.add(delayed(trip("first"), 0, 20));
         tripUpdates.add(TripUpdate.canceled("second", DAY));
         service = service.withRealtime();
 
         List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(9, 55), at(10, 35),
-                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.OFF);
+                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.SCHEDULED);
 
         assertThat(departures).extracting(StopTime::getDepartureTime).containsExactly(at(10, 0), at(10, 30));
         assertThat(departures).allSatisfy(stopTime -> {
@@ -380,12 +380,12 @@ class RealtimeTest {
     }
 
     @Test
-    void connection_withRealtimeOff_isRoutedAsScheduled() throws Exception {
+    void connection_withRealtimeModeScheduled_isRoutedAsScheduled() throws Exception {
         tripUpdates.add(TripUpdate.canceled("first", DAY));
         tripUpdates.add(delayed(trip("second"), 0, 5));
         service = service.withRealtime();
 
-        Connection connection = connection("A", "C", at(10, 0), TimeType.DEPARTURE, RealtimeMode.OFF);
+        Connection connection = connection("A", "C", at(10, 0), TimeType.DEPARTURE, RealtimeMode.SCHEDULED);
         PublicTransitLeg ride = ride(connection);
 
         assertThat(ride.getTrip().getId()).isEqualTo("first");
@@ -395,7 +395,8 @@ class RealtimeTest {
         assertThat(connection.getExpectedArrivalTime()).isEmpty();
         // the same day with the realtime update, whose stop times the router keeps apart
         assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
-        PublicTransitLeg scheduledRide = ride(connection("A", "C", at(10, 25), TimeType.DEPARTURE, RealtimeMode.OFF));
+        Connection scheduled = connection("A", "C", at(10, 25), TimeType.DEPARTURE, RealtimeMode.SCHEDULED);
+        PublicTransitLeg scheduledRide = ride(scheduled);
         assertThat(scheduledRide.getDeparture().getDepartureTime()).isEqualTo(at(10, 30));
         assertThat(scheduledRide.getDeparture().getExpectedDepartureTime()).isEmpty();
     }

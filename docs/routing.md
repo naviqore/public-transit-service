@@ -356,9 +356,14 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
   below. The transfer rules of a trip apply to its realtime trips as well, whatever their service days, as they do to
   the trips of the timetable: a feeder that arrives after midnight and a trip that departs on the next service day keep
   their rule when both are late. A trip the update expects as scheduled runs as scheduled.
-- **Realtime mode.** A query sets `realtimeMode` (`realtime` of the router's `QueryConfig`): `REALTIME`, the default,
-  takes the update, `OFF` the schedule, as if the service had no update. Without an update, `REALTIME` answers as
-  scheduled as well, without an error. With `OFF`, the query routes with the router alone, without the realtime layer.
+- **Realtime mode.** A service with a realtime feed applies it to every query: nothing else is to be set. A query may
+  set `realtimeMode`: `REALTIME`, the default, takes the update, `SCHEDULED` leaves it out, as if the service had no
+  update: the trips run at their scheduled times, canceled ones and skipped stops included, and the answer has no
+  expected times, so a connection may not work in reality; it is meant for planning ahead and for comparisons. Without
+  an update, `REALTIME` answers as scheduled as well, without an error. There is no mode that routes as scheduled and
+  gives the expected times. With `SCHEDULED`, the query routes with the router alone, without the realtime layer: the
+  router has the mode as the flag `realtime` of its `QueryConfig`, false for `SCHEDULED`, as it routes either with its
+  layer or without.
 - **Routing** takes the expected times. A skipped stop is neither boarded nor left, and a canceled or deleted trip is
   not ridden.
   The time window, the maximum travel duration, which connections beat others and their order apply to the times a
@@ -366,17 +371,17 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
 - **Times of an answer.** `departureTime` and `arrivalTime` are the planned times, as without realtime data. A stop time
   of a trip with realtime data has its expected times beside them, `expectedDepartureTime` and `expectedArrivalTime`,
   which may equal the planned ones; a trip without realtime data, a canceled trip, a stop the data has nothing on and an
-  answer of `OFF` have none. A walk is shifted as the ride that times it: the ride it leaves from as that arrives, else
-  the ride it reaches as that departs, else the nearest ride before it, else the one after it; it has expected times if
-  that ride has an expected time at the stop, which it has not if its trip has no realtime data or the data has nothing
-  on the stop. A connection and the stop of an isoline expect their departure as their first ride expects its departure
-  and their arrival as their last ride expects its arrival, each only if that ride has that expected time. As a
-  connection is routed by the expected times, its planned times may not make a connection by the schedule, such as a
+  answer of `SCHEDULED` have none. A walk is shifted as the ride that times it: the ride it leaves from as that arrives,
+  else the ride it reaches as that departs, else the nearest ride before it, else the one after it; it has expected
+  times if that ride has an expected time at the stop, which it has not if its trip has no realtime data or the data has
+  nothing on the stop. A connection and the stop of an isoline expect their departure as their first ride expects its
+  departure and their arrival as their last ride expects its arrival, each only if that ride has that expected time. As
+  a connection is routed by the expected times, its planned times may not make a connection by the schedule, such as a
   transfer to a trip that leaves before a feeder arrives as planned, but after it arrives as expected.
 - **Stop times of a stop** (`/schedule/stops/{stopId}/times`) are, with `REALTIME`, those whose expected time, or
   planned time without one, lies in the window, in the order of these times; a canceled trip is given at its planned
   times, as `getTripById` of `ScheduleInformationService` gives it, and a deleted trip not at all, nor by `getTripById`
-  on that day. With `OFF`, they are those planned in the window.
+  on that day. With `SCHEDULED`, they are those planned in the window.
 - **State of the data.** `GET /schedule` gives it once, not each answer: `scheduleVersion`, the `feed_version` of
   `feed_info.txt` if the feed has one, `scheduleLoadedAt`, when the service loaded the schedule, and
   `realtimeUpdatedAt`, when the realtime feed created the update the service answers with, if it has one;
@@ -423,9 +428,9 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
 ### Query
 
 `ConnectionQueryConfig` of the service, mapped to `QueryConfig` of the router; the REST parameters of `/routing`. An
-option has the same name in each, with `maximum` and `minimum` spelled out in Java, and so has the feature that tells
-whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeatures` is `supportsMaxWalkDuration` of
-`GET /routing`.
+option has the same name in each, with `maximum` and `minimum` spelled out in Java, except the flag `realtime` of the
+router for `realtimeMode`, and so has the feature that tells whether the service supports it:
+`supportsMaximumWalkDuration()` of `RoutingFeatures` is `supportsMaxWalkDuration` of `GET /routing`.
 
 | Service                   | Router                    | REST                   | Meaning                                                                                                                                                       |
 |---------------------------|---------------------------|------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -437,7 +442,7 @@ whether the service supports it: `supportsMaximumWalkDuration()` of `RoutingFeat
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                          |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                   |
 | `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                    |
-| `realtimeMode`            | `realtime`                | `realtimeMode`         | `REALTIME` to route with the realtime update, the default, or `OFF` as scheduled, see [realtime](#realtime).                                                  |
+| `realtimeMode`            | `realtime`                | `realtimeMode`         | `REALTIME` to route with the realtime update, the default, or `SCHEDULED` as scheduled, see [realtime](#realtime).                                            |
 | –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only. |
 | –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                 |
 | –                         | `allowTargetTransfer`     | –                      | Whether to walk to the target stops; likewise.                                                                                                                |
