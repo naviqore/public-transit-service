@@ -59,7 +59,7 @@ realtime updates, as that of 5.1 and later; a version whose subject does not, su
 `--realtime`.
 
 ```bash
-benchmark/bench.sh compare main --feed switzerland.zip --realtime feed-1.pb
+benchmark/bench.sh compare main --feed switzerland.zip --realtime feed-1.pb    # main of 5.1 or later
 benchmark/bench.sh load --feed switzerland.zip --realtime feed-1.pb,feed-2.pb,feed-3.pb
 ```
 

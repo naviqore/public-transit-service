@@ -188,16 +188,16 @@ public class GtfsSchedule implements Timetable {
         }
     }
 
-    /**
-     * Retrieves the first date covered by the calendars, including their date exceptions.
-     *
-     * @return the start date of the schedule
-     */
     @Override
     public Optional<String> getVersion() {
         return Optional.ofNullable(feedVersion);
     }
 
+    /**
+     * Retrieves the first date covered by the calendars, including their date exceptions.
+     *
+     * @return the start date of the schedule
+     */
     @Override
     public LocalDate getStartDate() {
         return getMinOrMaxDate(Calendar::getStartDate, false);

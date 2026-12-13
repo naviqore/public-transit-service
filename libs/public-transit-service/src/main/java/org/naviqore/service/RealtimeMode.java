@@ -8,9 +8,11 @@ package org.naviqore.service;
 public enum RealtimeMode {
 
     /**
-     * The default. Routes and lists the trips as the realtime update expects them: a trip runs at its expected times, a
-     * canceled trip not at all, and a skipped stop is neither boarded nor left. The times of a trip with realtime data
-     * are given as scheduled and as expected. Without a realtime update, the query is answered as scheduled.
+     * The default. Routes with the realtime update: at the expected times of the trips, not on a canceled trip, and
+     * neither boarding nor alighting at a skipped stop; lists the stop times of a stop by their expected times, those
+     * of a canceled trip at their scheduled times and those of a deleted one not at all. The times of a trip with
+     * realtime data are given as scheduled and as expected. Without a realtime update, the query is answered as
+     * scheduled.
      */
     REALTIME,
 

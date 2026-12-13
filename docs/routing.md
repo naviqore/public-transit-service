@@ -247,9 +247,11 @@ The service answers connection and isoline queries between stops and locations, 
 - **A stop that no trip calls at** is unknown to the router. A query from or to it is searched as one between two
   locations, so the stops within the radius take its place. A stop at the other end still takes no walk and no access
   or egress time, nor do its children within the radius.
-- **Times of a connection.** A connection leaves the origin and reaches the destination at the times its time window
-  and its maximum travel duration apply to: at a location, its first ride's departure less the walk and the access
-  time, and its last ride's arrival plus the egress time and the walk, also where the walk is no leg of its own.
+- **Times of a connection.** A connection leaves the origin and reaches the destination at the times its time window and
+  its maximum travel duration apply to: at a location, its first ride's departure less the walk and the access time, and
+  its last ride's arrival plus the egress time and the walk, also where the walk is no leg of its own. They and the
+  walks to and from the rides are given on the clock of the agency of the ride they meet, at their instant, also where
+  the clocks change between them and the ride.
 - **Direction.** An arrival query swaps the origin and the destination, so that the router searches backward from the
   destination.
 - **Maximum travel duration** of whole connections, first and last mile included. The service filters the connections
@@ -385,32 +387,36 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
 - **State of the data.** `GET /schedule` gives it once, not each answer: `scheduleVersion`, the `feed_version` of
   `feed_info.txt` if the feed has one, `scheduleLoadedAt`, when the service loaded the schedule, and
   `realtimeUpdatedAt`, when the realtime feed created the update the service answers with, if it has one;
-  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java.
+  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java,
+  each absent where the service does not tell.
 - **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
   format, as a full dataset. An update names its stop time by its `stop_sequence`, which tells the visits of a trip to
-  the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, and an update of a
-  higher one is matched by its `stop_id`, if it names one, though not to a stop time whose stop sequence the schedule
-  keeps as another. A delay is propagated to the following stops up to the next update, through a skipped stop but not
-  past one without data; the stops from there on, and those before the first update unless the trip has a delay of its
-  own, have no data: the trip is routed there as scheduled, without expected times. The times without an update of their
-  own are moved earlier where needed to keep them in order, the times of updates that run backward later, and a time up
-  to 15 minutes before the start of the service day, such as that of a trip expected early that leaves just after it, to
-  the start; a stop without data whose times are moved has them as expected times, as the trip is routed at them, so
-  that its stop times, its connections and the stop times of its stops agree; so has a stop without data after a stop
-  the trip is expected to leave later than the scheduled time of the stop, as it is moved to that departure. A time more
-  than 15 minutes before the start, or more than 12 hours before or after its scheduled time, is of another day, such as
-  with a `start_date` a day late or early: the trip runs as scheduled, and the reader warns of it. An update of another
-  stop of the same station, such as another platform, or with an `assigned_stop_id`, updates the times at the scheduled
-  stop: the trip is routed and shown at its scheduled stops. Trips the feed adds, duplicates or replaces are not read;
-  the reader logs how many updates it left out for which reason. The feed has to refer to the version of the static feed
-  the service is built from, since it names its trips by their ids: a feed whose header names another `feed_version`
-  than the schedule is refused, so that the service keeps the update before, and a feed or schedule without a version is
-  read. A feed without the `timestamp` of its header is refused too, as the service tells by it whether an update is
-  newer and how old it is. A trip update without `start_date` is of the service day on which the trip runs closest to
-  the first time the update gives for a stop, unless that is days from the time of the feed, such as the time 0, which
-  leaves the trip as scheduled with the warning, or, if it gives none, as it cancels the trip or gives delays only,
-  closest to the time of the feed, as GTFS Realtime suggests; such an update of a trip that runs many hours later may be
-  of another day, so a feed should give the `start_date`.
+  the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, which order the stop
+  times of a trip at the same time, beyond that in the order of the file, and an update of a higher one is matched by
+  its `stop_id`, if it names one, though not to a stop time whose stop sequence the schedule keeps as another. A delay
+  is propagated to the following stops up to the next update, through a skipped stop but not past one without data; the
+  stops from there on, and those before the first update unless the trip has a delay of its own, have no data: the trip
+  is routed there as scheduled, without expected times. The times without an update of their own are moved earlier where
+  needed to keep them in order, though not by a stop without data, whose times are scheduled, so that a delay of the
+  trip before it is kept; the times of updates that run backward are moved later, and a time up to 15 minutes before the
+  start of the service day, such as that of a trip expected early that leaves just after it, to the start; a stop
+  without data whose times are moved has them as expected times, as the trip is routed at them, so that its stop times,
+  its connections and the stop times of its stops agree; so has a stop without data after a stop the trip is expected to
+  leave later than the scheduled time of the stop, as it is moved to that departure. A time, as given or propagated
+  before any is moved, more than 15 minutes before the start, or more than 12 hours before or after its scheduled time,
+  is of another day, such as with a `start_date` a day late or early: the trip runs as scheduled, and the reader warns
+  of it. An update of another stop of the same station, such as another platform, or with an `assigned_stop_id`, updates
+  the times at the scheduled stop: the trip is routed and shown at its scheduled stops. Trips the feed adds, duplicates
+  or replaces are not read; the reader logs how many updates it left out for which reason. The feed has to refer to the
+  version of the static feed the service is built from, since it names its trips by their ids: a feed whose header names
+  another `feed_version` than the schedule is refused, so that the service keeps the update before, and a feed or
+  schedule without a version is read. A feed without the `timestamp` of its header is refused too, as the service tells
+  by it whether an update is newer and how old it is, and so is one with a `timestamp` before 1970 or after the
+  year 9999, such as in milliseconds, which no later feed could follow. A trip update without `start_date` is of the
+  service day on which the trip runs closest to the first time the update gives for a stop, unless that is days from the
+  time of the feed, such as the time 0, which leaves the trip as scheduled with the warning, or, if it gives none, as it
+  cancels the trip or gives delays only, closest to the time of the feed, as GTFS Realtime suggests; such an update of a
+  trip that runs many hours later may be of another day, so a feed should give the `start_date`.
 - **Cost.** An update does not build the router again, which takes seconds on a large feed, but a realtime layer over it
   (`RealtimeLayer` of `naviqore-raptor`): the layer holds the realtime trips in realtime routes beside the routes of
   their scheduled trips, numbered and ordered among the routes of the router as a router built with them would, so that
@@ -420,8 +426,8 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
   of the days the queries take, an update takes about 0.8 s, the first one about 2 s. The service then holds about
   185 MB more heap than without realtime data, and about 75 MB more than one whose router is built anew with the update,
   as `benchmark/bench.sh load` measures the heap after the updates. Only an update with new information builds a layer:
-  one that is not newer than the update of the service leaves the service as it is, and one that changes the trips as
-  the one before, differing only in the trips it expects as scheduled, keeps the layer.
+  one that is not newer than the update of the service leaves the service as it is, and one that runs the trips as the
+  one before, differing only in the trips it expects as scheduled or in the stops it has data for, keeps the layer.
 
 ## Options
 

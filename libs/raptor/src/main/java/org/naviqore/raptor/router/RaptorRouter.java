@@ -183,9 +183,10 @@ public class RaptorRouter implements RaptorAlgorithm, RaptorData {
     }
 
     /**
-     * The data to route with a realtime layer: its own, or those of the router if it changes no trip.
+     * The data to route with a realtime layer: its own, or those of the router if it changes no trip, as a layer that
+     * changes no trip routes alike over any router.
      *
-     * @throws IllegalArgumentException if the layer was built over another router.
+     * @throws IllegalArgumentException if the layer changes trips and was built over another router.
      */
     private RaptorData dataOf(RealtimeLayer realtimeLayer) {
         RealtimeData data = realtimeLayer.data();

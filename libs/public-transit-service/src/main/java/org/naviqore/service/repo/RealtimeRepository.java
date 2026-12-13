@@ -16,7 +16,8 @@ public interface RealtimeRepository {
      * Retrieves the current realtime update of a timetable.
      *
      * @param timetable the timetable the feed refers to.
-     * @return the realtime update, with the trips of the timetable the feed reports otherwise than scheduled.
+     * @return the realtime update, with the updates of the trips of the timetable the feed reports, which may expect a
+     * trip as scheduled.
      */
     RealtimeUpdate get(Timetable timetable) throws IOException, InterruptedException;
 

@@ -2,8 +2,9 @@
 
 Version 5.1 adds GTFS Realtime trip updates: the service routes with the expected times of a realtime feed and answers
 with them beside the planned times. Without a realtime feed, which is the default, the application and the libraries
-answer as in 5.0, except for linked trips over midnight, see Routing below. How the service applies an update is
-described in [routing.md](routing.md#realtime).
+answer as in 5.0, except for linked trips over midnight and walks when the clocks change, see Routing below, and the
+order of the stop times of a trip at the same time, see Application. How the service applies an update is described in
+[routing.md](routing.md#realtime).
 
 ## Routing
 
@@ -13,6 +14,11 @@ close to the arrival, so the trip of the next day leaving about a day later is a
 update has the vehicle arrive later than that trip leaves, as when the trip of its own day is canceled. A linked trip of
 the next day that leaves 12 hours or more after the arrival is changed to by the next transfer rule, see
 [routing.md](routing.md#transfer-rules).
+
+A walk to the first ride or from the last ride of a connection, and the departure or arrival of the connection, is given
+on the clock of the agency of the ride at its instant, as the ride is: in 5.0, a walk to a ride that leaves just after
+the clocks go forward gave its departure on the clock after the change, a time the clock did not show, and a walk from a
+ride that arrives just before they go back gave its arrival on the clock before the change.
 
 Without realtime data, a query does a little more work than in 5.0, as the service looks up for each ride whether it has
 realtime data, so it may take a few percent longer, most of all an isoline, which maps tens of thousands of rides.
@@ -30,17 +36,17 @@ updates.
 
 The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
 with values that are not negative: a feed without it is refused. The stop times of a trip that leave at the same time
-are in the order of their `stop_sequence`, not of the file. A download of the feed from a URL has to connect and receive
-the response headers within a minute and be done within half an hour, so that a connection that stalls does not hold up
-the next updates; the update then fails, and the service answers with the schedule before. The realtime updates go on
-while the static feed is downloaded and read.
+are in the order of their `stop_sequence`, not of the file, if it is below 65 535. A download of the feed from a URL has
+to connect and receive the response headers within a minute and be done within half an hour, so that a connection that
+stalls does not hold up the next updates; the update then fails, and the service answers with the schedule before. The
+realtime updates go on while the static feed is downloaded and read.
 
 ## REST API
 
 Not breaking: an answer without realtime data has the fields of 5.0 with the same values, except for linked trips over
-midnight (see Routing), and the fields 5.1 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false,
-the expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, if the static feed has a version,
-`scheduleVersion`.
+midnight and walks when the clocks change (see Routing) and the stop times of a trip at the same time (see Application),
+and the fields 5.1 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false, the expected times are
+absent, and `GET /schedule` has `scheduleLoadedAt` and, if the static feed has a version, `scheduleVersion`.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data on the stop; a trip tells whether it has an update and whether it is canceled, and a stop

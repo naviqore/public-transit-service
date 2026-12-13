@@ -55,7 +55,7 @@ public final class RealtimeUpdate {
      *
      * @param tripId     the trip
      * @param serviceDay the service day
-     * @return the update, or empty if the trip runs as scheduled that day
+     * @return the update, which may expect the trip as scheduled, or empty if there is none of the trip that day
      */
     public Optional<TripUpdate> getTripUpdate(String tripId, LocalDate serviceDay) {
         return Optional.ofNullable(tripUpdates.get(new TripOnServiceDay(tripId, serviceDay)));
