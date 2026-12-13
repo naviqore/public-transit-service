@@ -59,6 +59,23 @@ public class DtoMapper {
         return serviceTravelModes;
     }
 
+    public static List<TravelModeInfo> map(Set<org.naviqore.service.TravelMode> travelModes) {
+        return travelModes.stream().map(travelMode -> new TravelModeInfo(map(travelMode), nameOf(travelMode))).toList();
+    }
+
+    // the service gives travel modes no names, so they are named here, in English
+    private static String nameOf(org.naviqore.service.TravelMode travelMode) {
+        return switch (travelMode) {
+            case BUS -> "Bus";
+            case TRAM -> "Tram";
+            case RAIL -> "Rail";
+            case SHIP -> "Ship";
+            case SUBWAY -> "Subway";
+            case AERIAL_LIFT -> "Aerial lift";
+            case FUNICULAR -> "Funicular";
+        };
+    }
+
     public static SearchType map(org.naviqore.app.dto.SearchType searchType) {
         return SearchType.valueOf(searchType.name());
     }

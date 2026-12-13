@@ -45,7 +45,7 @@ public class ScheduleController {
     @GetMapping("")
     public ScheduleInfo getScheduleInfo() {
         return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), service.hasTravelModes(),
-                map(service.getValidity()));
+                map(service.getTravelModes()), map(service.getValidity()));
     }
 
     @Operation(summary = "Autocomplete stop names", description = "Provides stop names and their corresponding stop IDs based on a partial input query.")

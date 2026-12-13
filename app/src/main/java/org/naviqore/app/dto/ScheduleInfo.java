@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 
+import java.util.List;
+
 @RequiredArgsConstructor
 @ToString
 @Getter
@@ -19,6 +21,9 @@ public class ScheduleInfo {
 
     @Schema(description = "Whether the schedule tells the travel mode of each route.")
     final boolean hasTravelModes;
+
+    @Schema(description = "The travel modes of the routes of the schedule that have trips, each once; a routing request for other travel modes alone finds no trips.")
+    final List<TravelModeInfo> travelModes;
 
     @Schema(description = "The dates the schedule covers.")
     final ScheduleValidity scheduleValidity;

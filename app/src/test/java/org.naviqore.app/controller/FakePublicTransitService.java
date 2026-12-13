@@ -52,6 +52,7 @@ class FakePublicTransitService implements PublicTransitService {
     private boolean hasWheelchairAccessible = false;
     private boolean hasBikeAllowed = false;
     private boolean hasTravelModes = false;
+    private Set<TravelMode> travelModes = EnumSet.of(TravelMode.BUS);
 
     @Override
     public Validity getValidity() {
@@ -97,6 +98,11 @@ class FakePublicTransitService implements PublicTransitService {
     @Override
     public boolean hasTravelModes() {
         return hasTravelModes;
+    }
+
+    @Override
+    public Set<TravelMode> getTravelModes() {
+        return travelModes;
     }
 
     @Override

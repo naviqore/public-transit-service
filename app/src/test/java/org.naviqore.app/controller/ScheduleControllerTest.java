@@ -22,6 +22,7 @@ import org.naviqore.utils.spatial.GeoCoordinate;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -77,6 +78,19 @@ public class ScheduleControllerTest {
             assertEquals(hasTravelModes, scheduleInfo.isHasTravelModes());
             assertEquals(expStartDate, scheduleInfo.getScheduleValidity().getStartDate());
             assertEquals(expEndDate, scheduleInfo.getScheduleValidity().getEndDate());
+        }
+
+        @Test
+        void travelModes_withIdAndNameInTheOrderOfTheService() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+            fakeService.setTravelModes(EnumSet.of(map(TravelMode.AERIAL_LIFT), map(TravelMode.BUS)));
+
+            org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
+
+            List<TravelMode> ids = scheduleInfo.getTravelModes().stream().map(TravelModeInfo::getId).toList();
+            List<String> names = scheduleInfo.getTravelModes().stream().map(TravelModeInfo::getName).toList();
+            assertEquals(List.of(TravelMode.BUS, TravelMode.AERIAL_LIFT), ids);
+            assertEquals(List.of("Bus", "Aerial lift"), names);
         }
     }
 

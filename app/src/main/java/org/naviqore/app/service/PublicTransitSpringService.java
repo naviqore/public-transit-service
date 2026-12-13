@@ -15,10 +15,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Random;
+import java.util.*;
 
 @Service
 @Slf4j
@@ -85,6 +82,11 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     @Override
     public boolean hasTravelModes() {
         return delegate.hasTravelModes();
+    }
+
+    @Override
+    public Set<TravelMode> getTravelModes() {
+        return delegate.getTravelModes();
     }
 
     @Override

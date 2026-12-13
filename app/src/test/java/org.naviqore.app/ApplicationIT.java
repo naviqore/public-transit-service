@@ -32,6 +32,15 @@ class ApplicationIT {
     class ScheduleEndpoints {
 
         @Test
+        void scheduleInfo_shouldListTravelModes() {
+            ResponseEntity<String> response = request.setPort(port).setEndpoint("/schedule").get(String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            // the routes of the sample feed are bus routes
+            assertThat(response.getBody()).contains("\"travelModes\":[{\"id\":\"BUS\",\"name\":\"Bus\"}]");
+        }
+
+        @Test
         void nearestStops_shouldReturn200() {
             ResponseEntity<String> response = request.setPort(port)
                     .setEndpoint("/schedule/stops/nearest")

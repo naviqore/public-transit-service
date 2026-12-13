@@ -24,6 +24,8 @@ public class RaptorService implements PublicTransitService {
     private final Timetable schedule;
     @Getter
     private final Validity validity;
+    @Getter
+    private final Set<TravelMode> travelModes;
     private final KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex;
     private final SearchIndex<org.naviqore.timetable.model.Stop> stopSearchIndex;
     private final List<? extends org.naviqore.timetable.model.Stop> stops;
@@ -48,6 +50,14 @@ public class RaptorService implements PublicTransitService {
                 .toList();
 
         this.validity = new RaptorServiceValidity(schedule);
+        // the router knows only the routes with trips, so a query can ride the travel modes of those alone
+        Set<TravelMode> travelModes = EnumSet.noneOf(TravelMode.class);
+        for (org.naviqore.timetable.model.Route route : schedule.getRoutes().values()) {
+            if (!route.getTrips().isEmpty()) {
+                travelModes.add(TypeMapper.map(route).getTravelMode());
+            }
+        }
+        this.travelModes = Collections.unmodifiableSet(travelModes);
         this.resolver = new StopScopeResolver(schedule, spatialStopIndex, serviceConfig.getWalkSearchRadius());
         this.routing = new RoutingQueryFacade(serviceConfig, schedule, spatialStopIndex, walkCalculator, raptorRouter);
     }

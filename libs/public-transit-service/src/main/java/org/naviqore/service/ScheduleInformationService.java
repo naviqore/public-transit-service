@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 
 public interface ScheduleInformationService {
 
@@ -42,6 +43,14 @@ public interface ScheduleInformationService {
      * @return true if the schedule has this information, false otherwise
      */
     boolean hasTravelModes();
+
+    /**
+     * Retrieves the travel modes of the routes of the schedule that have trips, see {@link Route#getTravelMode()}: a
+     * query for trips of other travel modes alone finds none.
+     *
+     * @return the travel modes, each once, in the order of {@link TravelMode}
+     */
+    Set<TravelMode> getTravelModes();
 
     /**
      * Searches for stops by name.
