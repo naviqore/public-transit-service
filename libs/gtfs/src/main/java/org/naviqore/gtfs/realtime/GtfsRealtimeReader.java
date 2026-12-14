@@ -79,13 +79,15 @@ public class GtfsRealtimeReader {
     }
 
     /**
-     * Gets the service day of a trip update, or null if the trip does not run on it.
+     * Gets the service day of a trip update, or null if the trip does not run on it. Without a start date, it is the
+     * day the trip runs closest to the first time the update gives for a stop, or to the time of the feed if it gives
+     * none.
      */
-    private static @Nullable LocalDate getServiceDay(GtfsRealtime.TripUpdate tripUpdate, Trip trip, Instant timestamp) {
+    private static @Nullable LocalDate getServiceDay(GtfsRealtime.TripUpdate tripUpdate, Trip trip,
+                                                     OptionalLong firstTime, Instant timestamp) {
         GtfsRealtime.TripDescriptor descriptor = tripUpdate.getTrip();
         int firstDeparture = trip.getStopTimes().getFirst().departure().getTotalSeconds();
         if (!descriptor.hasStartDate()) {
-            OptionalLong firstTime = getFirstTime(tripUpdate);
             return getNearestServiceDay(trip,
                     firstTime.isPresent() ? Instant.ofEpochSecond(firstTime.getAsLong()) : timestamp);
         }
@@ -110,9 +112,13 @@ public class GtfsRealtimeReader {
         return trip.getCalendar().isServiceAvailable(serviceDay) ? serviceDay : null;
     }
 
-    // the first time a trip update gives for a stop, in seconds since the epoch, which tells the day it is of better
-    // than the time of the feed, as an update may come many hours ahead
+    // the first time a trip update without a start date gives for a stop, in seconds since the epoch, which tells the
+    // day it is of better than the time of the feed, as an update may come many hours ahead; empty for an update with
+    // a start date, which tells the day itself
     private static OptionalLong getFirstTime(GtfsRealtime.TripUpdate tripUpdate) {
+        if (tripUpdate.getTrip().hasStartDate()) {
+            return OptionalLong.empty();
+        }
         for (GtfsRealtime.TripUpdate.StopTimeUpdate stopTimeUpdate : tripUpdate.getStopTimeUpdateList()) {
             if (stopTimeUpdate.getArrival().hasTime()) {
                 return OptionalLong.of(stopTimeUpdate.getArrival().getTime());
@@ -126,11 +132,7 @@ public class GtfsRealtimeReader {
 
     // whether the first time of a trip update without a start date is days from the time of the feed, so that it tells
     // no service day, such as the time 0 or one in milliseconds
-    private static boolean isFirstTimeOfAnotherDay(GtfsRealtime.TripUpdate tripUpdate, Instant timestamp) {
-        if (tripUpdate.getTrip().hasStartDate()) {
-            return false;
-        }
-        OptionalLong firstTime = getFirstTime(tripUpdate);
+    private static boolean isFirstTimeOfAnotherDay(OptionalLong firstTime, Instant timestamp) {
         if (firstTime.isEmpty()) {
             return false;
         }
@@ -280,11 +282,12 @@ public class GtfsRealtimeReader {
                 return;
             }
 
-            if (isFirstTimeOfAnotherDay(tripUpdate, timestamp)) {
+            OptionalLong firstTime = getFirstTime(tripUpdate);
+            if (isFirstTimeOfAnotherDay(firstTime, timestamp)) {
                 count(Outcome.INVALID);
                 return;
             }
-            LocalDate serviceDay = getServiceDay(tripUpdate, trip, timestamp);
+            LocalDate serviceDay = getServiceDay(tripUpdate, trip, firstTime, timestamp);
             if (serviceDay == null) {
                 count(Outcome.NOT_RUNNING);
                 return;
