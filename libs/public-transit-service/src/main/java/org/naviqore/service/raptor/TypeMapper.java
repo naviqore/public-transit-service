@@ -84,20 +84,30 @@ public final class TypeMapper {
         return OffsetDateTime.ofInstant(startOfServiceDay.plusSeconds(time.getTotalSeconds()), zoneId);
     }
 
+    /**
+     * Maps a stop time on a service day, as the call of its trip it is: the stop time itself, else the one call alike,
+     * as a timetable may give a stop time as an object of its own, which need not be equal to the one of its trip. A
+     * call alike is at the same stop at the same times, with the same pickup and drop-off, and of the same stop
+     * sequence, else of one that only one of the two knows.
+     *
+     * @throws IllegalArgumentException if the stop time is no call of its trip, nor alike exactly one, as one of a trip
+     *                                  calling at its stop more than once at the same times, without its stop
+     *                                  sequence.
+     */
     public static StopTime map(org.naviqore.timetable.model.StopTime stopTime, LocalDate date) {
         return map(stopTime, date, null);
     }
 
     /**
-     * Maps a stop time on a service day, see {@link #map(org.naviqore.timetable.model.Trip, LocalDate, TripUpdate)}.
+     * Maps a stop time on a service day, see {@link #map(org.naviqore.timetable.model.StopTime, LocalDate)} and
+     * {@link #map(org.naviqore.timetable.model.Trip, LocalDate, TripUpdate)}.
      */
     static StopTime map(org.naviqore.timetable.model.StopTime stopTime, LocalDate date, @Nullable TripUpdate update) {
         return map(stopTime.trip(), date, update).getStopTimes().get(indexOf(stopTime));
     }
 
-    // the position of a stop time in its trip, which may call at a stop more than once at the same times, and with stop
-    // sequences too high to keep, so that two stop times may be alike: the stop time itself, else the first call alike,
-    // as a timetable may give a stop time as an object of its own, which need not be equal to the one of its trip
+    // the position of a stop time in its trip, see map: of the calls alike, the one of the same stop sequence, else the
+    // one whose stop sequence only one of the two knows, but none of another known one
     @SuppressWarnings("ReferenceEquality")
     private static int indexOf(org.naviqore.timetable.model.StopTime stopTime) {
         List<? extends org.naviqore.timetable.model.StopTime> stopTimes = stopTime.trip().getStopTimes();
@@ -106,25 +116,40 @@ public final class TypeMapper {
                 return i;
             }
         }
+
+        OptionalInt stopSequence = stopTime.stopSequence();
+        List<Integer> sameSequence = new ArrayList<>();
+        List<Integer> unknownSequence = new ArrayList<>();
         for (int i = 0; i < stopTimes.size(); i++) {
-            if (isAlike(stopTimes.get(i), stopTime)) {
-                return i;
+            org.naviqore.timetable.model.StopTime call = stopTimes.get(i);
+            if (!isAlike(call, stopTime)) {
+                continue;
+            }
+            OptionalInt callSequence = call.stopSequence();
+            if (stopSequence.isPresent() && stopSequence.equals(callSequence)) {
+                sameSequence.add(i);
+            } else if (stopSequence.isEmpty() || callSequence.isEmpty()) {
+                unknownSequence.add(i);
             }
         }
-        throw new IllegalArgumentException("Stop time is not one of its trip " + stopTime.trip().getId() + ".");
+        List<Integer> calls = sameSequence.isEmpty() ? unknownSequence : sameSequence;
+        if (calls.size() != 1) {
+            String relation = calls.isEmpty() ? "is no call of" : "is alike several calls of";
+            throw new IllegalArgumentException(
+                    String.format("Stop time %s its trip %s.", relation, stopTime.trip().getId()));
+        }
+        return calls.getFirst();
     }
 
-    // whether two stop times are a call at the same stop, at the same times and stop sequence, with the same pickup and
-    // drop-off
+    // whether two stop times are a call at the same stop, at the same times, with the same pickup and drop-off
     private static boolean isAlike(org.naviqore.timetable.model.StopTime stopTime,
                                    org.naviqore.timetable.model.StopTime other) {
         boolean sameStop = stopTime.stop().getId().equals(other.stop().getId());
         boolean sameArrival = stopTime.arrival().equals(other.arrival());
         boolean sameDeparture = stopTime.departure().equals(other.departure());
-        boolean sameSequence = stopTime.stopSequence().equals(other.stopSequence());
         boolean samePickup = stopTime.pickupType() == other.pickupType();
         boolean sameDropOff = stopTime.dropOffType() == other.dropOffType();
-        return sameStop && sameArrival && sameDeparture && sameSequence && samePickup && sameDropOff;
+        return sameStop && sameArrival && sameDeparture && samePickup && sameDropOff;
     }
 
     public static SearchIndex.SearchStrategy map(SearchType searchType) {

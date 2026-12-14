@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.time.*;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.OptionalInt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,6 +57,47 @@ class TypeMapperTest {
         builder.addStopTime(id, "B", ServiceDayTime.parse(arrival), ServiceDayTime.parse(arrival));
     }
 
+    // a call of a trip as a stop time of its own, which knows a stop sequence or none
+    private org.naviqore.timetable.model.StopTime detached(String tripId, int index, OptionalInt stopSequence) {
+        org.naviqore.timetable.model.StopTime call = schedule.getTrips().get(tripId).getStopTimes().get(index);
+        return new org.naviqore.timetable.model.StopTime() {
+            @Override
+            public org.naviqore.timetable.model.Stop stop() {
+                return call.stop();
+            }
+
+            @Override
+            public org.naviqore.timetable.model.Trip trip() {
+                return call.trip();
+            }
+
+            @Override
+            public ServiceDayTime arrival() {
+                return call.arrival();
+            }
+
+            @Override
+            public ServiceDayTime departure() {
+                return call.departure();
+            }
+
+            @Override
+            public OptionalInt stopSequence() {
+                return stopSequence;
+            }
+
+            @Override
+            public PickupDropOffType pickupType() {
+                return call.pickupType();
+            }
+
+            @Override
+            public PickupDropOffType dropOffType() {
+                return call.dropOffType();
+            }
+        };
+    }
+
     @BeforeEach
     void setUp() throws IOException, InterruptedException {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
@@ -75,6 +117,16 @@ class TypeMapperTest {
         builder.addTrip("spring-walk", "spring-walk", "spring-walk", "D");
         builder.addStopTime("spring-walk", "C", ServiceDayTime.parse("03:02:00"), ServiceDayTime.parse("03:02:00"));
         builder.addStopTime("spring-walk", "D", ServiceDayTime.parse("03:10:00"), ServiceDayTime.parse("03:10:00"));
+        // calls at E twice at the same times, as its vehicle waits there, with stop sequences
+        builder.addStop("E", "E", 47.4, 8.0);
+        builder.addStop("F", "F", 47.4, 8.01);
+        builder.addTrip("loop", "spring-walk", "spring-walk", "E");
+        List<String> loop = List.of("E", "F", "E");
+        for (int i = 0; i < loop.size(); i++) {
+            ServiceDayTime time = ServiceDayTime.parse("06:00:00");
+            builder.addStopTime("loop", loop.get(i), (i + 1) * 10, time, time, PickupDropOffType.REGULAR,
+                    PickupDropOffType.REGULAR);
+        }
         schedule = builder.build();
 
         ServiceConfig config = ServiceConfig.builder().timetableRepository(() -> schedule).build();
@@ -138,43 +190,39 @@ class TypeMapperTest {
      */
     @Test
     void shouldMapStopTimeGivenAsObjectOfItsOwn() {
-        org.naviqore.timetable.model.StopTime call = schedule.getTrips().get("spring-walk").getStopTimes().get(1);
-        org.naviqore.timetable.model.StopTime detached = new org.naviqore.timetable.model.StopTime() {
-            @Override
-            public org.naviqore.timetable.model.Stop stop() {
-                return call.stop();
-            }
-
-            @Override
-            public org.naviqore.timetable.model.Trip trip() {
-                return call.trip();
-            }
-
-            @Override
-            public ServiceDayTime arrival() {
-                return call.arrival();
-            }
-
-            @Override
-            public ServiceDayTime departure() {
-                return call.departure();
-            }
-
-            @Override
-            public PickupDropOffType pickupType() {
-                return call.pickupType();
-            }
-
-            @Override
-            public PickupDropOffType dropOffType() {
-                return call.dropOffType();
-            }
-        };
-
-        StopTime stopTime = TypeMapper.map(detached, SPRING_CHANGE);
+        StopTime stopTime = TypeMapper.map(detached("spring-walk", 1, OptionalInt.empty()), SPRING_CHANGE);
 
         assertThat(stopTime.getStop().getId()).isEqualTo("D");
         assertThat(stopTime.getTrip().getStopTimes().get(1)).isSameAs(stopTime);
+    }
+
+    /**
+     * Only the call of the trip knows the stop sequence of the stop time, which a timetable gives as an object of its
+     * own without one, but it is the one call alike.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwnWithoutTheStopSequenceOfItsCall() {
+        StopTime stopTime = TypeMapper.map(detached("loop", 1, OptionalInt.empty()), SPRING_CHANGE);
+
+        assertThat(stopTime.getStop().getId()).isEqualTo("F");
+        assertThat(stopTime.getTrip().getStopTimes().get(1)).isSameAs(stopTime);
+    }
+
+    /**
+     * The trip calls at E twice at the same times: the stop sequence tells the calls apart, and without it the stop
+     * time could be either and is refused, as is one of another stop sequence than its call.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwnByItsStopSequence_andRefuseItWithoutOrWithAnother() {
+        StopTime stopTime = TypeMapper.map(detached("loop", 2, OptionalInt.of(30)), SPRING_CHANGE);
+
+        assertThat(stopTime.getTrip().getStopTimes().get(2)).isSameAs(stopTime);
+        org.naviqore.timetable.model.StopTime withoutStopSequence = detached("loop", 2, OptionalInt.empty());
+        org.naviqore.timetable.model.StopTime ofAnotherStopSequence = detached("loop", 1, OptionalInt.of(99));
+        assertThatThrownBy(() -> TypeMapper.map(withoutStopSequence, SPRING_CHANGE)).isInstanceOf(
+                IllegalArgumentException.class).hasMessage("Stop time is alike several calls of its trip loop.");
+        assertThatThrownBy(() -> TypeMapper.map(ofAnotherStopSequence, SPRING_CHANGE)).isInstanceOf(
+                IllegalArgumentException.class).hasMessage("Stop time is no call of its trip loop.");
     }
 
     @Test
