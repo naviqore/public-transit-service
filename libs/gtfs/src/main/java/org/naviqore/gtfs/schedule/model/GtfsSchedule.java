@@ -4,12 +4,10 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
+import org.naviqore.gtfs.schedule.type.GtfsTravelModes;
 import org.naviqore.timetable.model.StopTimeOnServiceDay;
 import org.naviqore.timetable.model.Timetable;
-import org.naviqore.timetable.type.AccessibilityInformation;
-import org.naviqore.timetable.type.BikeInformation;
-import org.naviqore.timetable.type.ServiceDayTime;
-import org.naviqore.timetable.type.TimeType;
+import org.naviqore.timetable.type.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -191,6 +189,16 @@ public class GtfsSchedule implements Timetable {
     @Override
     public Optional<String> getVersion() {
         return Optional.ofNullable(feedVersion);
+    }
+
+    /**
+     * Retrieves the travel modes of GTFS, one for each group of route types, see {@link GtfsTravelModes}.
+     *
+     * @return the travel modes
+     */
+    @Override
+    public List<TravelMode> getTravelModes() {
+        return GtfsTravelModes.ALL;
     }
 
     /**

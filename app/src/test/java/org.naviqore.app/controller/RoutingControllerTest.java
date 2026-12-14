@@ -15,10 +15,7 @@ import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.Arrays;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -38,7 +35,7 @@ public class RoutingControllerTest {
         int validMinTransferDuration = 5;
         boolean validWheelchairAccessible = false;
         boolean validBikeAllowed = false;
-        EnumSet<TravelMode> validTravelModes = EnumSet.allOf(TravelMode.class);
+        Set<String> validTravelModes = Set.of();
 
         boolean hasWheelchairAccessible = true;
         boolean hasBikeAllowed = true;
@@ -66,7 +63,7 @@ public class RoutingControllerTest {
                         "The parameter 'bikeAllowed' is not supported by this service."),
                 Arguments.of("travelModesWhenServiceProvidesNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.of(TravelMode.BUS), hasWheelchairAccessible, hasBikeAllowed, false,
+                        validBikeAllowed, Set.of("BUS"), hasWheelchairAccessible, hasBikeAllowed, false,
                         "The parameter 'travelModes' is not supported by this service."),
                 Arguments.of("wheelchairAccessibleWhenServiceProvidesSupport", validTimeWindowDuration,
                         validMaxWalkDuration, validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, true,
@@ -77,25 +74,31 @@ public class RoutingControllerTest {
                         true, validTravelModes, hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
                 Arguments.of("travelModesWhenServiceProvidesSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.of(TravelMode.BUS), hasWheelchairAccessible, hasBikeAllowed,
+                        validBikeAllowed, Set.of("BUS"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
+                Arguments.of("allTravelModesWhenServiceProvidesSupport", validTimeWindowDuration, validMaxWalkDuration,
+                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
+                        validBikeAllowed, Set.of("BUS", "TRAM"), hasWheelchairAccessible, hasBikeAllowed,
                         hasTravelModes, null),
+                Arguments.of("unknownTravelMode", validTimeWindowDuration, validMaxWalkDuration, validMaxTransfers,
+                        validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible, validBikeAllowed,
+                        Set.of("BUS", "SHIP"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes,
+                        "Unknown travel mode 'SHIP'; those of the schedule are BUS, TRAM, see GET /schedule."),
+                Arguments.of("travelModeInAnotherCase", validTimeWindowDuration, validMaxWalkDuration,
+                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
+                        validBikeAllowed, Set.of("bus"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes,
+                        "Unknown travel mode 'bus'; those of the schedule are BUS, TRAM, see GET /schedule."),
                 Arguments.of("defaultWheelchairAccessibleWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, false, validBikeAllowed,
                         validTravelModes, false, hasBikeAllowed, hasTravelModes, null),
                 Arguments.of("defaultBikeAllowedWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
                         false, validTravelModes, hasWheelchairAccessible, false, hasTravelModes, null),
-                Arguments.of("defaultTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
-                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.allOf(TravelMode.class), hasWheelchairAccessible, hasBikeAllowed,
-                        false, null),
                 Arguments.of("emptyTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.noneOf(TravelMode.class), hasWheelchairAccessible, hasBikeAllowed,
-                        hasTravelModes, null),
+                        validBikeAllowed, Set.of(), hasWheelchairAccessible, hasBikeAllowed, false, null),
                 Arguments.of("nullTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, null, hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
+                        validBikeAllowed, null, hasWheelchairAccessible, hasBikeAllowed, false, null),
                 Arguments.of("timeWindowDurationOfTheMaximum",
                         NaviqoreProperties.Routing.DEFAULT_TIME_WINDOW_DURATION_MAXIMUM, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
@@ -274,7 +277,7 @@ public class RoutingControllerTest {
         @MethodSource("provideQueryConfigTestCombinations")
         void testQueryConfigValues(String name, Integer timeWindowDuration, Integer maxWalkDuration,
                                    Integer maxTransfers, Integer maxTravelDuration, int minTransferDuration,
-                                   boolean wheelchairAccessible, boolean bikeAllowed, EnumSet<TravelMode> travelModes,
+                                   boolean wheelchairAccessible, boolean bikeAllowed, Set<String> travelModes,
                                    boolean hasWheelchairAccessible, boolean hasBikeAllowed, boolean hasTravelModes,
                                    String errorMessage) throws org.naviqore.service.exception.ConnectionRoutingException {
 
@@ -286,6 +289,8 @@ public class RoutingControllerTest {
                 routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(), TimeType.DEPARTURE,
                         timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration, minTransferDuration,
                         wheelchairAccessible, bikeAllowed, travelModes, RealtimeMode.REALTIME);
+                Set<String> expectedTravelModes = travelModes == null ? Set.of() : travelModes;
+                assertEquals(expectedTravelModes, Objects.requireNonNull(fakeService.getLastConfig()).getTravelModes());
             } else {
                 ValidationException exception = assertThrows(ValidationException.class,
                         () -> routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(),
@@ -598,7 +603,7 @@ public class RoutingControllerTest {
         @MethodSource("provideQueryConfigTestCombinations")
         void testQueryConfigValues(String name, Integer timeWindowDuration, Integer maxWalkDuration,
                                    Integer maxTransfers, Integer maxTravelDuration, int minTransferDuration,
-                                   boolean wheelchairAccessible, boolean bikeAllowed, EnumSet<TravelMode> travelModes,
+                                   boolean wheelchairAccessible, boolean bikeAllowed, Set<String> travelModes,
                                    boolean hasWheelchairAccessible, boolean hasBikeAllowed, boolean hasTravelModes,
                                    String errorMessage) throws org.naviqore.service.exception.ConnectionRoutingException {
 

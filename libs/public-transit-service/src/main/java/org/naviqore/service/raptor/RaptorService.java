@@ -10,6 +10,7 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.exception.*;
 import org.naviqore.service.raptor.convert.RealtimeTrips;
+import org.naviqore.service.raptor.convert.TravelModeIndex;
 import org.naviqore.service.raptor.routing.RoutingQueryFacade;
 import org.naviqore.service.repo.RealtimeRepository;
 import org.naviqore.service.walk.WalkCalculator;
@@ -46,6 +47,10 @@ public class RaptorService implements PublicTransitService {
     private final Instant scheduleLoadedAt;
     @Getter
     private final Validity validity;
+    // the travel modes of the routes with trips, numbered as the router numbers them
+    private final TravelModeIndex travelModeIndex;
+    @Getter
+    private final List<TravelMode> travelModes;
     private final KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex;
     private final SearchIndex<org.naviqore.timetable.model.Stop> stopSearchIndex;
     private final List<? extends org.naviqore.timetable.model.Stop> stops;
@@ -66,7 +71,7 @@ public class RaptorService implements PublicTransitService {
     RaptorService(ServiceConfig serviceConfig, Timetable schedule, Instant scheduleLoadedAt,
                   KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex,
                   SearchIndex<org.naviqore.timetable.model.Stop> stopSearchIndex, WalkCalculator walkCalculator,
-                  RaptorRouter raptorRouter, RoutePartitioner partitioner) {
+                  RaptorRouter raptorRouter, RoutePartitioner partitioner, TravelModeIndex travelModeIndex) {
         this.config = serviceConfig;
         this.schedule = schedule;
         this.scheduleLoadedAt = scheduleLoadedAt;
@@ -86,10 +91,12 @@ public class RaptorService implements PublicTransitService {
                 .toList();
 
         this.validity = new RaptorServiceValidity(schedule);
+        this.travelModeIndex = travelModeIndex;
+        this.travelModes = travelModeIndex.getTravelModes().stream().map(TypeMapper::map).toList();
         this.resolver = new StopScopeResolver(schedule, spatialStopIndex, serviceConfig.getWalkSearchRadius());
         this.raptorRouter = raptorRouter;
         this.routing = new RoutingQueryFacade(serviceConfig, schedule, spatialStopIndex, walkCalculator, raptorRouter,
-                realtimeTrips);
+                realtimeTrips, travelModeIndex);
     }
 
     // the service with another realtime update, which shares the rest of the service it is built from
@@ -98,6 +105,8 @@ public class RaptorService implements PublicTransitService {
         this.schedule = service.schedule;
         this.scheduleLoadedAt = service.scheduleLoadedAt;
         this.validity = service.validity;
+        this.travelModeIndex = service.travelModeIndex;
+        this.travelModes = service.travelModes;
         this.spatialStopIndex = service.spatialStopIndex;
         this.stopSearchIndex = service.stopSearchIndex;
         this.stops = service.stops;
@@ -108,7 +117,7 @@ public class RaptorService implements PublicTransitService {
         this.realtimeLayer = realtimeLayer;
         this.partitioner = service.partitioner;
         this.routing = new RoutingQueryFacade(config, schedule, spatialStopIndex, walkCalculator,
-                raptorRouter.withRealtime(realtimeLayer), realtimeTrips);
+                raptorRouter.withRealtime(realtimeLayer), realtimeTrips, travelModeIndex);
     }
 
     /**
@@ -195,8 +204,8 @@ public class RaptorService implements PublicTransitService {
             String routeId = Objects.requireNonNull(partitioner.getSubRoute(trip)).getId();
             boolean wheelchairAccessible = trip.getWheelchairAccessible() == AccessibilityInformation.ACCESSIBLE;
             boolean bikeAllowed = trip.getBikesAllowed() == BikeInformation.ALLOWED;
-            builder.addTrip(realtimeTrip.id(), routeId, trip.getId(), realtimeTrip.serviceDay(),
-                    org.naviqore.raptor.TravelMode.valueOf(trip.getRoute().getTravelMode().name()),
+            int travelMode = travelModeIndex.indexOf(trip.getRoute().getTravelMode());
+            builder.addTrip(realtimeTrip.id(), routeId, trip.getId(), realtimeTrip.serviceDay(), travelMode,
                     wheelchairAccessible, bikeAllowed);
             List<? extends org.naviqore.timetable.model.StopTime> stopTimes = trip.getStopTimes();
             List<StopTimeUpdate> stopTimeUpdates = realtimeTrip.update().stopTimeUpdates();

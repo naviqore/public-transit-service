@@ -1,7 +1,7 @@
 package org.naviqore.raptor.router;
 
 import org.jspecify.annotations.Nullable;
-import org.naviqore.raptor.TravelMode;
+import org.naviqore.raptor.QueryConfig;
 import org.naviqore.utils.cache.EvictionCache;
 
 import java.time.LocalDate;
@@ -103,14 +103,18 @@ public final class RealtimeLayer {
          * @param routeId              the id of the route of the scheduled trip in the router.
          * @param scheduledTripId      the id of the scheduled trip.
          * @param serviceDay           the service day.
-         * @param travelMode           the travel mode of the trip.
+         * @param travelMode           the number of the travel mode of the trip, from 0 to 63, as the trip mask
+         *                             provider numbers them, see {@link QueryConfig#allowsTravelMode(int)}.
          * @param wheelchairAccessible whether the trip is wheelchair accessible.
          * @param bikeAllowed          whether bikes are allowed on the trip.
          */
-        public Builder addTrip(String id, String routeId, String scheduledTripId, LocalDate serviceDay,
-                               TravelMode travelMode, boolean wheelchairAccessible, boolean bikeAllowed) {
+        public Builder addTrip(String id, String routeId, String scheduledTripId, LocalDate serviceDay, int travelMode,
+                               boolean wheelchairAccessible, boolean bikeAllowed) {
             if (trips.containsKey(id)) {
                 throw new IllegalArgumentException("Realtime trip " + id + " already exists");
+            }
+            if (travelMode < 0 || travelMode >= Long.SIZE) {
+                throw new IllegalArgumentException("Travel mode " + travelMode + " is not from 0 to 63");
             }
             int position = router.tripPosition(routeId, scheduledTripId);
             switchOff(routeId, position, serviceDay);
@@ -128,7 +132,9 @@ public final class RealtimeLayer {
 
             int wheelchair = wheelchairAccessible ? RealtimeRoutes.WHEELCHAIR_ACCESSIBLE : 0;
             byte flags = (byte) (wheelchair | (bikeAllowed ? RealtimeRoutes.BIKE_ALLOWED : 0));
-            trips.put(id, new TripBuilder(id, routeIdx, position, serviceDay, travelMode, flags, new ArrayList<>()));
+            TripBuilder trip = new TripBuilder(id, routeIdx, position, serviceDay, (byte) travelMode, flags,
+                    new ArrayList<>());
+            trips.put(id, trip);
             return this;
         }
 
@@ -205,7 +211,7 @@ public final class RealtimeLayer {
             int[][] scheduledRoutes = new int[containers.size()][];
             int[][] scheduledPositions = new int[containers.size()][];
             LocalDate[][] tripServiceDays = new LocalDate[containers.size()][];
-            TravelMode[][] travelModes = new TravelMode[containers.size()][];
+            byte[][] travelModes = new byte[containers.size()][];
             byte[][] flags = new byte[containers.size()][];
             for (int route = 0; route < containers.size(); route++) {
                 List<TripBuilder> routeTrips = containers.get(route)
@@ -219,9 +225,10 @@ public final class RealtimeLayer {
                 scheduledRoutes[route] = routeTrips.stream().mapToInt(trip -> routeIndices[trip.routeIdx()]).toArray();
                 scheduledPositions[route] = routeTrips.stream().mapToInt(TripBuilder::position).toArray();
                 tripServiceDays[route] = routeTrips.stream().map(TripBuilder::serviceDay).toArray(LocalDate[]::new);
-                travelModes[route] = routeTrips.stream().map(TripBuilder::travelMode).toArray(TravelMode[]::new);
+                travelModes[route] = new byte[routeTrips.size()];
                 flags[route] = new byte[routeTrips.size()];
                 for (int trip = 0; trip < routeTrips.size(); trip++) {
+                    travelModes[route][trip] = routeTrips.get(trip).travelMode();
                     flags[route][trip] = routeTrips.get(trip).flags();
                 }
             }
@@ -488,7 +495,7 @@ public final class RealtimeLayer {
          * @param routeIdx the RAPTOR route of its scheduled trip in the router.
          * @param position the position of its scheduled trip on that route.
          */
-        private record TripBuilder(String id, int routeIdx, int position, LocalDate serviceDay, TravelMode travelMode,
+        private record TripBuilder(String id, int routeIdx, int position, LocalDate serviceDay, byte travelMode,
                                    byte flags, List<Call> calls) {
         }
 

@@ -7,7 +7,10 @@ import org.naviqore.service.SearchType;
 import org.naviqore.service.StopSortStrategy;
 
 import java.time.OffsetDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class DtoMapper {
@@ -43,20 +46,8 @@ public class DtoMapper {
     }
 
     public static TravelMode map(org.naviqore.service.TravelMode travelMode) {
-        return TravelMode.valueOf(travelMode.name());
-    }
-
-    public static org.naviqore.service.TravelMode map(TravelMode travelMode) {
-        return org.naviqore.service.TravelMode.valueOf(travelMode.name());
-    }
-
-    public static EnumSet<org.naviqore.service.TravelMode> map(EnumSet<TravelMode> travelModes) {
-        EnumSet<org.naviqore.service.TravelMode> serviceTravelModes = EnumSet.noneOf(
-                org.naviqore.service.TravelMode.class);
-        for (TravelMode travelMode : travelModes) {
-            serviceTravelModes.add(map(travelMode));
-        }
-        return serviceTravelModes;
+        return new TravelMode(travelMode.id(), travelMode.name(),
+                TravelModeCategory.valueOf(travelMode.category().name()));
     }
 
     public static SearchType map(org.naviqore.app.dto.SearchType searchType) {

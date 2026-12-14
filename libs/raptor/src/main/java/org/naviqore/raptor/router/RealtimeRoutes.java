@@ -2,7 +2,6 @@ package org.naviqore.raptor.router;
 
 import org.jspecify.annotations.Nullable;
 import org.naviqore.raptor.QueryConfig;
-import org.naviqore.raptor.TravelMode;
 
 import java.time.LocalDate;
 import java.util.Map;
@@ -19,14 +18,15 @@ import java.util.Map;
  * @param scheduledPositions for each realtime route, the position of the scheduled trip of each of its trips on that
  *                           route.
  * @param tripServiceDays    for each realtime route, the service day of each of its trips, the one day it runs.
- * @param travelModes        for each realtime route, the travel mode of each of its trips.
+ * @param travelModes        for each realtime route, the number of the travel mode of each of its trips, see
+ *                           {@link QueryConfig#allowsTravelMode(int)}.
  * @param flags              for each realtime route, whether each of its trips is wheelchair accessible and allows
  *                           bikes, see {@link #WHEELCHAIR_ACCESSIBLE} and {@link #BIKE_ALLOWED}.
  * @param switchedOff        per service day, the scheduled trips that do not run, by the id of their route as positions
  *                           in its trip mask; a realtime trip switches off its scheduled trip on its service day.
  */
 record RealtimeRoutes(int[] routeIndices, int[] routes, int[][] scheduledRoutes, int[][] scheduledPositions,
-                      LocalDate[][] tripServiceDays, TravelMode[][] travelModes, byte[][] flags,
+                      LocalDate[][] tripServiceDays, byte[][] travelModes, byte[][] flags,
                       Map<LocalDate, Map<String, int[]>> switchedOff) {
 
     static final byte WHEELCHAIR_ACCESSIBLE = 1;
@@ -66,8 +66,7 @@ record RealtimeRoutes(int[] routeIndices, int[] routes, int[][] scheduledRoutes,
         if (!tripServiceDays[route][trip].equals(date)) {
             return false;
         }
-        if (queryConfig.needsTravelModeFiltering() && !queryConfig.getTravelModes()
-                .contains(travelModes[route][trip])) {
+        if (!queryConfig.allowsTravelMode(travelModes[route][trip])) {
             return false;
         }
         int wheelchair = queryConfig.isWheelchairAccessible() ? WHEELCHAIR_ACCESSIBLE : 0;

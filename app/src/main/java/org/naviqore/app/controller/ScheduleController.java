@@ -52,8 +52,9 @@ public class ScheduleController {
         OffsetDateTime realtimeUpdatedAt = service.getRealtimeUpdatedAt()
                 .map(timestamp -> timestamp.atOffset(ZoneOffset.UTC))
                 .orElse(null);
+        List<TravelMode> travelModes = service.getTravelModes().stream().map(DtoMapper::map).toList();
         return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), service.hasTravelModes(),
-                map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
+                travelModes, map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
                 realtimeUpdatedAt);
     }
 

@@ -58,9 +58,9 @@ public class ServiceSubject implements Subject {
             "org.naviqore.service", "org.naviqore.timetable", "org.naviqore.utils");
 
     private static final int MINUTES = 60;
-    private static final Map<String, TravelMode> TRAVEL_MODES = Map.of("bus", TravelMode.BUS, "tram", TravelMode.TRAM,
-            "rail", TravelMode.RAIL, "ship", TravelMode.SHIP, "subway", TravelMode.SUBWAY, "aerial",
-            TravelMode.AERIAL_LIFT, "funicular", TravelMode.FUNICULAR);
+    // the options of a query configuration that choose a travel mode, by the ids of the travel modes of GTFS
+    private static final Map<String, String> TRAVEL_MODES = Map.of("bus", "BUS", "tram", "TRAM", "rail", "RAIL", "ship",
+            "SHIP", "subway", "SUBWAY", "aerial", "AERIAL_LIFT", "funicular", "FUNICULAR");
 
     private final ListAppender<ILoggingEvent> logEvents = new ListAppender<>();
     private @Nullable Timetable timetable;
@@ -83,7 +83,7 @@ public class ServiceSubject implements Subject {
 
     private static ConnectionQueryConfig queryConfig(String configuration) {
         ConnectionQueryConfig.ConnectionQueryConfigBuilder builder = ConnectionQueryConfig.builder();
-        EnumSet<TravelMode> travelModes = EnumSet.noneOf(TravelMode.class);
+        Set<String> travelModes = new HashSet<>();
         for (String option : configuration.split("\\+")) {
             switch (option) {
                 case "default" -> {
@@ -97,7 +97,7 @@ public class ServiceSubject implements Subject {
                 case "travel60" -> builder.maximumTravelDuration(60 * MINUTES);
                 case "window60" -> builder.timeWindowDuration(60 * MINUTES);
                 default -> {
-                    TravelMode travelMode = TRAVEL_MODES.get(option);
+                    String travelMode = TRAVEL_MODES.get(option);
                     if (travelMode == null) {
                         throw new IllegalArgumentException("Unknown option of a query configuration: " + option);
                     }

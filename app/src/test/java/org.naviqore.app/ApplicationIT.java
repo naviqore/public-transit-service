@@ -32,6 +32,16 @@ class ApplicationIT {
     class ScheduleEndpoints {
 
         @Test
+        void scheduleInfo_shouldListTravelModes() {
+            ResponseEntity<String> response = request.setPort(port).setEndpoint("/schedule").get(String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            // the routes of the sample feed are bus routes
+            assertThat(response.getBody()).contains(
+                    "\"travelModes\":[{\"category\":\"BUS\",\"id\":\"BUS\",\"name\":\"Bus\"}]");
+        }
+
+        @Test
         void nearestStops_shouldReturn200() {
             ResponseEntity<String> response = request.setPort(port)
                     .setEndpoint("/schedule/stops/nearest")
@@ -128,6 +138,35 @@ class ApplicationIT {
                     .get(String.class);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        }
+
+        @Test
+        void connection_travelModeOfTheSchedule_shouldReturn200() {
+            ResponseEntity<String> response = request.setPort(port)
+                    .setEndpoint("/routing/connections")
+                    .addQueryParameter("sourceStopId", "STAGECOACH")
+                    .addQueryParameter("targetStopId", "NANAA")
+                    .addQueryParameter("dateTime", "2010-01-01T01:10:01Z")
+                    .addQueryParameter("travelModes", "BUS")
+                    .get(String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(response.getBody()).contains(
+                    "\"travelMode\":{\"category\":\"BUS\",\"id\":\"BUS\",\"name\":\"Bus\"}");
+        }
+
+        @Test
+        void connection_unknownTravelMode_shouldReturn400() {
+            ResponseEntity<String> response = request.setPort(port)
+                    .setEndpoint("/routing/connections")
+                    .addQueryParameter("sourceStopId", "STAGECOACH")
+                    .addQueryParameter("targetStopId", "NANAA")
+                    .addQueryParameter("dateTime", "2010-01-01T01:10:01Z")
+                    .addQueryParameter("travelModes", "SHIP")
+                    .get(String.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody()).contains("invalid-parameters").contains("SHIP");
         }
 
         @Test

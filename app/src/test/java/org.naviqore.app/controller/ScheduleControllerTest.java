@@ -78,8 +78,22 @@ public class ScheduleControllerTest {
             assertEquals(hasWheelchairAccessible, scheduleInfo.isHasWheelchairAccessible());
             assertEquals(hasBikeAllowed, scheduleInfo.isHasBikeAllowed());
             assertEquals(hasTravelModes, scheduleInfo.isHasTravelModes());
+            assertEquals(hasTravelModes, !scheduleInfo.getTravelModes().isEmpty());
             assertEquals(expStartDate, scheduleInfo.getScheduleValidity().getStartDate());
             assertEquals(expEndDate, scheduleInfo.getScheduleValidity().getEndDate());
+        }
+
+        @Test
+        void shouldListTheTravelModes() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+            fakeService.setHasTravelModes(true);
+
+            List<TravelMode> travelModes = new ScheduleController(fakeService).getScheduleInfo().getTravelModes();
+
+            assertEquals(List.of("BUS", "TRAM"), travelModes.stream().map(TravelMode::getId).toList());
+            assertEquals(List.of("Bus", "Tram"), travelModes.stream().map(TravelMode::getName).toList());
+            assertEquals(List.of(TravelModeCategory.BUS, TravelModeCategory.TRAM),
+                    travelModes.stream().map(TravelMode::getCategory).toList());
         }
 
         @Test
@@ -245,7 +259,7 @@ public class ScheduleControllerTest {
             org.naviqore.service.StopTime st1 = mock(org.naviqore.service.StopTime.class);
             org.naviqore.service.StopTime st2 = mock(org.naviqore.service.StopTime.class);
             org.naviqore.service.Trip trip1 = mock(org.naviqore.service.Trip.class, RETURNS_DEEP_STUBS);
-            when(trip1.getRoute().getTravelMode()).thenReturn(org.naviqore.service.TravelMode.BUS);
+            when(trip1.getRoute().getTravelMode()).thenReturn(FakePublicTransitService.BUS);
             when(st1.getStop()).thenReturn(serviceStop);
             when(st1.getTrip()).thenReturn(trip1);
             when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any(), any())).thenReturn(
@@ -270,7 +284,7 @@ public class ScheduleControllerTest {
             when(scheduleInformationService.getStopById(stopId)).thenReturn(serviceStop);
             org.naviqore.service.StopTime stopTime = mock(org.naviqore.service.StopTime.class);
             org.naviqore.service.Trip trip = mock(org.naviqore.service.Trip.class, RETURNS_DEEP_STUBS);
-            when(trip.getRoute().getTravelMode()).thenReturn(org.naviqore.service.TravelMode.BUS);
+            when(trip.getRoute().getTravelMode()).thenReturn(FakePublicTransitService.BUS);
             when(stopTime.getStop()).thenReturn(serviceStop);
             when(stopTime.getTrip()).thenReturn(trip);
             when(stopTime.getDepartureTime()).thenReturn(fromTime);

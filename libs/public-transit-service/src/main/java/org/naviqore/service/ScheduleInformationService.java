@@ -73,6 +73,14 @@ public interface ScheduleInformationService {
     boolean hasTravelModes();
 
     /**
+     * Retrieves the travel modes of the routes of the schedule that have trips, in the order of the schedule: a query
+     * chooses among them by their ids, see {@link org.naviqore.service.config.ConnectionQueryConfig}.
+     *
+     * @return the travel modes, each once
+     */
+    List<TravelMode> getTravelModes();
+
+    /**
      * Searches for stops by name.
      *
      * @param like             the search term to match against stop names

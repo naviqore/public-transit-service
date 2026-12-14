@@ -335,6 +335,37 @@ earliest of them (the latest, for an arrival query), so that it ranks departures
 does. A query with a time window does not need it: the range query reports the latest departures in the window anyway.
 It is switched by `ServiceConfig.optimizeTravelTime`, `naviqore.service.optimize-travel-time` in the application.
 
+### Travel modes
+
+A timetable lists its travel modes (`Timetable.getTravelModes()`), each with an id, a name in the language of the
+timetable and a category, and each route has one of them. The ids and names are the timetable's own, such as an
+express train beside a regional one; the category is one of a fixed set after the vehicle modes of Transmodel, `BUS`,
+`TRAM`, `RAIL`, `SHIP`, `SUBWAY`, `AERIAL_LIFT`, `FUNICULAR`, `COACH`, `AIR` and `OTHER`, by which a client chooses
+icons and filters across timetables whose travel modes differ. The service lists the travel modes of the routes with
+trips in the order of the timetable (`ScheduleInformationService.getTravelModes()`, `travelModes` of `GET /schedule`),
+and a query chooses among them by their ids (`travelModes`): none, the default, are all, and an id that is not one of
+them fails the query, which the application refuses with 400.
+
+The router numbers these travel modes from 0, at most 64, and a query gives it the bit mask of those it rides: the trip
+mask provider masks the trips of the other travel modes when it masks the trips of a day, which the router does once
+for the stop times of the day it caches for the mask, and a realtime layer leaves out its trips of the other travel
+modes when it builds their stop times of the day. A query of all travel modes has the mask of one of none, so that they
+share the stop times the router caches.
+
+A GTFS feed has a travel mode for each group of route types, with the ids of the travel modes of 5.x. An extended route
+type of the Hierarchical Vehicle Types (HVT) has the travel mode of the basic route type `RouteTypeMapper` maps it to,
+such as a coach or taxi service that of a bus, and an air service that of an aerial lift.
+
+| Id            | Name        | Category      | `route_type`         |
+|---------------|-------------|---------------|----------------------|
+| `BUS`         | Bus         | `BUS`         | 3 bus, 11 trolleybus |
+| `TRAM`        | Tram        | `TRAM`        | 0 tram, 5 cable tram |
+| `RAIL`        | Rail        | `RAIL`        | 2 rail, 12 monorail  |
+| `SHIP`        | Ship        | `SHIP`        | 4 ferry              |
+| `SUBWAY`      | Subway      | `SUBWAY`      | 1 subway             |
+| `AERIAL_LIFT` | Aerial lift | `AERIAL_LIFT` | 6 aerial lift        |
+| `FUNICULAR`   | Funicular   | `FUNICULAR`   | 7 funicular          |
+
 ### Realtime
 
 The service answers with its schedule alone, or with a realtime update of it. `PublicTransitService.withRealtime()`
@@ -453,7 +484,7 @@ router for `realtimeMode`, and so has the feature that tells whether the service
 | `maximumTravelDuration`   | –                         | `maxTravelDuration`    | Longest travel time in seconds, of whole connections; how the service applies it depends on the query and its time window, see [the service](#the-service).   |
 | `wheelchairAccessible`    | `wheelchairAccessible`    | `wheelchairAccessible` | Only trips accessible by wheelchair.                                                                                                                          |
 | `bikeAllowed`             | `bikeAllowed`             | `bikeAllowed`          | Only trips that take bikes.                                                                                                                                   |
-| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these modes.                                                                                                                                    |
+| `travelModes`             | `travelModes`             | `travelModes`          | Only trips of these travel modes, by their ids; all if none, see [travel modes](#travel-modes). The router takes a bit mask.                                  |
 | `realtimeMode`            | `realtime`                | `realtimeMode`         | `REALTIME` to route with the realtime update, the default, or `SCHEDULED` as scheduled, see [realtime](#realtime).                                            |
 | –                         | `maximumTravelDuration`   | –                      | Latest arrival (earliest departure) after (before) the earliest (latest) source time of a pass, waiting included; the service sets it for range queries only. |
 | –                         | `allowSourceTransfer`     | –                      | Whether to walk from the source stops; the service allows it for a stop, not for a location, whose walks it has already made.                                 |

@@ -7,6 +7,7 @@ import org.naviqore.raptor.QueryConfig;
 import org.naviqore.service.*;
 import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.raptor.convert.RealtimeTrips;
+import org.naviqore.service.raptor.convert.TravelModeIndex;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.timetable.realtime.StopTimeUpdate;
 import org.naviqore.timetable.realtime.TripUpdate;
@@ -392,7 +393,15 @@ public final class TypeMapper {
         };
     }
 
-    public static QueryConfig map(ConnectionQueryConfig config) {
+    /**
+     * Maps the config of a query to the config of the router.
+     *
+     * @param config          the config of the query.
+     * @param travelModeIndex the travel modes of the timetable, numbered as the router numbers them.
+     * @return the config of the router.
+     * @throws IllegalArgumentException if the config chooses a travel mode the routes with trips do not have.
+     */
+    public static QueryConfig map(ConnectionQueryConfig config, TravelModeIndex travelModeIndex) {
         return QueryConfig.builder()
                 .maximumWalkDuration(config.getMaximumWalkDuration())
                 .minimumTransferDuration(config.getMinimumTransferDuration())
@@ -405,7 +414,7 @@ public final class TypeMapper {
                 .maximumTravelDuration(Integer.MAX_VALUE)
                 .wheelchairAccessible(config.isWheelchairAccessible())
                 .bikeAllowed(config.isBikeAllowed())
-                .travelModes(map(config.getTravelModes()))
+                .travelModes(travelModeIndex.getMask(config.getTravelModes()))
                 .realtime(config.getRealtimeMode() == RealtimeMode.REALTIME)
                 .build();
     }
@@ -424,22 +433,9 @@ public final class TypeMapper {
         };
     }
 
-    public static EnumSet<org.naviqore.raptor.TravelMode> map(EnumSet<TravelMode> travelModes) {
-        if (travelModes == null || travelModes.isEmpty()) {
-            return EnumSet.allOf(org.naviqore.raptor.TravelMode.class);
-        }
-
-        EnumSet<org.naviqore.raptor.TravelMode> raptorTravelModes = EnumSet.noneOf(
-                org.naviqore.raptor.TravelMode.class);
-        for (TravelMode travelMode : travelModes) {
-            raptorTravelModes.add(org.naviqore.raptor.TravelMode.valueOf(travelMode.name()));
-        }
-
-        return raptorTravelModes;
-    }
-
-    private static TravelMode map(org.naviqore.timetable.type.TravelMode travelMode) {
-        return TravelMode.valueOf(travelMode.name());
+    public static TravelMode map(org.naviqore.timetable.type.TravelMode travelMode) {
+        return new TravelMode(travelMode.id(), travelMode.name(),
+                TravelModeCategory.valueOf(travelMode.category().name()));
     }
 
     public static Walk createWalk(int distance, int duration, WalkType walkType, OffsetDateTime departureTime,

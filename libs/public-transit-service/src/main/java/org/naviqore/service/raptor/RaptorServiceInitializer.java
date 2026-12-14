@@ -4,10 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.naviqore.raptor.router.RaptorConfig;
 import org.naviqore.raptor.router.RaptorRouter;
 import org.naviqore.service.config.ServiceConfig;
-import org.naviqore.service.raptor.convert.TimetableToRaptorConverter;
-import org.naviqore.service.raptor.convert.TimetableTripMaskProvider;
-import org.naviqore.service.raptor.convert.TransferGenerator;
-import org.naviqore.service.raptor.convert.WalkTransferGenerator;
+import org.naviqore.service.raptor.convert.*;
 import org.naviqore.service.walk.BeeLineWalkCalculator;
 import org.naviqore.service.walk.WalkCalculator;
 import org.naviqore.timetable.RoutePartitioner;
@@ -35,6 +32,7 @@ public class RaptorServiceInitializer {
     private final SearchIndex<Stop> stopSearchIndex;
     private final KDTree<Stop> spatialStopIndex;
     private final RoutePartitioner partitioner;
+    private final TravelModeIndex travelModeIndex;
     private final RaptorRouter raptorRouter;
 
     public RaptorServiceInitializer(ServiceConfig config) throws IOException, InterruptedException {
@@ -50,7 +48,8 @@ public class RaptorServiceInitializer {
         List<TransferGenerator> transferGenerators = config.getTransferDurationBetweenStopsMinimum() >= 0 ? createTransferGenerators(
                 config, walkCalculator, spatialStopIndex) : Collections.emptyList();
         this.partitioner = new RoutePartitioner(schedule);
-        this.raptorRouter = createRaptorRouter(config, schedule, partitioner, transferGenerators);
+        this.travelModeIndex = new TravelModeIndex(schedule);
+        this.raptorRouter = createRaptorRouter(config, schedule, partitioner, travelModeIndex, transferGenerators);
     }
 
     private static WalkCalculator initializeWalkCalculator(ServiceConfig config) {
@@ -83,12 +82,12 @@ public class RaptorServiceInitializer {
     }
 
     private static RaptorRouter createRaptorRouter(ServiceConfig config, Timetable schedule,
-                                                   RoutePartitioner partitioner,
+                                                   RoutePartitioner partitioner, TravelModeIndex travelModeIndex,
                                                    List<TransferGenerator> transferGenerators) {
         // setup cache and trip mask provider
         EvictionCache.Strategy cacheStrategy = EvictionCache.Strategy.valueOf(
                 config.getRaptorStopTimeCacheStrategy().name());
-        TimetableTripMaskProvider tripMaskProvider = new TimetableTripMaskProvider(schedule,
+        TimetableTripMaskProvider tripMaskProvider = new TimetableTripMaskProvider(schedule, travelModeIndex,
                 config.getRaptorStopTimeCacheSize(), cacheStrategy);
 
         // configure raptor
@@ -109,7 +108,7 @@ public class RaptorServiceInitializer {
      */
     public RaptorService get() {
         return new RaptorService(config, schedule, scheduleLoadedAt, spatialStopIndex, stopSearchIndex, walkCalculator,
-                raptorRouter, partitioner);
+                raptorRouter, partitioner, travelModeIndex);
     }
 
 }

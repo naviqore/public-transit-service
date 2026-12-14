@@ -1,3 +1,49 @@
+# Upgrading from 5.x to 6.0
+
+Version 6.0 makes the travel modes data of the timetable: instead of a fixed list, a timetable lists its own travel
+modes, each with an id, a name in the language of the timetable and a category, so that it can have travel modes such
+as an express train beside a regional one, and a client offers those the schedule has. A GTFS feed has the travel modes
+of 5.x, with their names as ids, so that `travelModes=BUS` chooses the buses as before. How the service and the router
+apply them is described in [routing.md](routing.md#travel-modes).
+
+## REST API
+
+Breaking: a route gives its travel mode as an object, whose `id` is the string of 5.x.
+
+| Request or answer               | 5.x                       | 6.0                                                          |
+|---------------------------------|---------------------------|--------------------------------------------------------------|
+| `travelMode` of a route         | a string, such as `"BUS"` | an object, `{"id": "BUS", "name": "Bus", "category": "BUS"}` |
+| `travelModes` of `/routing/...` | values of a fixed list    | ids of `travelModes` of `GET /schedule`                      |
+| `GET /schedule`                 | –                         | `travelModes`, of the routes with trips                      |
+
+A request with a travel mode that is not one of the schedule is refused with 400 `invalid-parameters`, which names the
+travel modes of the schedule; 5.x refused a value not in its list with `type-mismatch`. A service that does not support
+travel modes (`supportsTravelModes` of `GET /routing`) refuses any with `unsupported-routing-feature`, also all of them,
+which 5.x took as none. The category is one of `BUS`, `TRAM`, `RAIL`, `SHIP`, `SUBWAY`, `AERIAL_LIFT`, `FUNICULAR`,
+`COACH`, `AIR` and `OTHER`; a client that showed the travel mode of 5.x shows the category, or the name.
+
+## Libraries
+
+| 5.x                                                         | 6.0                                                                          |
+|-------------------------------------------------------------|------------------------------------------------------------------------------|
+| `org.naviqore.timetable.type.TravelMode`, an enum           | a record of `id`, `name` and `category`, a `TravelModeCategory`              |
+| –                                                           | `Timetable.getTravelModes()`                                                 |
+| `org.naviqore.service.TravelMode`, an enum                  | a record of `id`, `name` and `category`, a `TravelModeCategory`              |
+| –                                                           | `ScheduleInformationService.getTravelModes()`                                |
+| `ConnectionQueryConfig.travelModes`, an `EnumSet`           | a `Set` of ids, empty for all                                                |
+| `org.naviqore.raptor.TravelMode`                            | removed; the router numbers the travel modes                                 |
+| `QueryConfig.travelModes`, an `EnumSet`                     | a bit mask, a `long`, `ALL_TRAVEL_MODES` for all                             |
+| `QueryConfig.needsTravelModeFiltering()`                    | `QueryConfig.allowsTravelMode(int)`                                          |
+| `TimetableTripMaskProvider(timetable, cacheSize, strategy)` | `TimetableTripMaskProvider(timetable, travelModeIndex, cacheSize, strategy)` |
+| `TypeMapper.map(ConnectionQueryConfig)`                     | `TypeMapper.map(ConnectionQueryConfig, TravelModeIndex)`                     |
+
+An implementation of `Timetable` gives its travel modes in the order to list them in, with ids of its own, which are
+unique, and among them the travel mode of each route; the service refuses a timetable whose routes with trips have more
+than 64. `GtfsTravelModes` of `naviqore-gtfs` holds the travel modes of GTFS. A query of the service with a travel mode
+that is not one of `ScheduleInformationService.getTravelModes()` fails with a `ConnectionRoutingException`.
+`TravelModeIndex` of the service numbers the travel modes for the router: the number of the travel mode of a trip is
+what `RealtimeLayer.Builder.addTrip` takes.
+
 # Upgrading from 5.0 to 5.1
 
 Version 5.1 adds GTFS Realtime trip updates: the service routes with the expected times of a realtime feed and answers

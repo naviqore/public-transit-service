@@ -31,14 +31,15 @@ class FakePublicTransitService implements PublicTransitService {
     static final Models.Stop STOP_G = new Models.Stop("G", "Stop G", new GeoCoordinate(6, 6));
     static final Models.Stop STOP_H = new Models.Stop("H", "Stop H", new GeoCoordinate(7, 7));
     static final List<Models.Stop> STOPS = List.of(STOP_A, STOP_B, STOP_C, STOP_D, STOP_E, STOP_F, STOP_G, STOP_H);
+    static final TravelMode BUS = new TravelMode("BUS", "Bus", TravelModeCategory.BUS);
+    static final TravelMode TRAM = new TravelMode("TRAM", "Tram", TravelModeCategory.TRAM);
     private static final RouteData ROUTE_1 = new RouteData(
-            new Models.Route("1", "Route 1", "R1", TravelMode.BUS, "BUS", "Agency 1"),
+            new Models.Route("1", "Route 1", "R1", BUS, "BUS", "Agency 1"),
             List.of(STOP_A, STOP_B, STOP_C, STOP_D, STOP_E, STOP_F, STOP_G));
     private static final RouteData ROUTE_2 = new RouteData(
-            new Models.Route("2", "Route 2", "R2", TravelMode.BUS, "BUS", "Agency 2"),
-            List.of(STOP_A, STOP_B, STOP_C, STOP_D));
+            new Models.Route("2", "Route 2", "R2", BUS, "BUS", "Agency 2"), List.of(STOP_A, STOP_B, STOP_C, STOP_D));
     private static final RouteData ROUTE_3 = new RouteData(
-            new Models.Route("3", "Route 3", "R3", TravelMode.BUS, "BUS", "Agency 3"),
+            new Models.Route("3", "Route 3", "R3", BUS, "BUS", "Agency 3"),
             List.of(STOP_D, STOP_E, STOP_F, STOP_G, STOP_H));
     private static final List<RouteData> ROUTES = List.of(ROUTE_1, ROUTE_2, ROUTE_3);
 
@@ -123,6 +124,11 @@ class FakePublicTransitService implements PublicTransitService {
     @Override
     public boolean hasTravelModes() {
         return hasTravelModes;
+    }
+
+    @Override
+    public List<TravelMode> getTravelModes() {
+        return hasTravelModes ? List.of(BUS, TRAM) : List.of();
     }
 
     private Connection query(ConnectionQueryConfig config, Models.Connection connection) {

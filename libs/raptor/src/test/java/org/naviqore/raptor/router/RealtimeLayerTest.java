@@ -32,6 +32,9 @@ class RealtimeLayerTest {
     private static final LocalDate DAY = RaptorRouterTestBuilder.DEFAULT_REFERENCE_DATE;
     private static final List<String> ROUTE_R = List.of("A", "B", "C");
     private static final List<String> ROUTE_S = List.of("C", "D");
+    // the numbers of the travel modes of the realtime trips
+    private static final int BUS = 0;
+    private static final int RAIL = 1;
 
     private final RaptorRouter router = build();
 
@@ -217,7 +220,7 @@ class RealtimeLayerTest {
     private static void addRealtimeTrip(RealtimeLayer.Builder layer, String routeId, String tripId,
                                         LocalDate serviceDay, List<String> stops, int... minutes) {
         String id = tripId + "@realtime";
-        layer.addTrip(id, routeId, tripId, serviceDay, TravelMode.BUS, false, false);
+        layer.addTrip(id, routeId, tripId, serviceDay, BUS, false, false);
         for (int i = 0; i < stops.size(); i++) {
             layer.addStopTime(id, stops.get(i), minutes[i] * 60, minutes[i] * 60, true, true);
         }
@@ -338,7 +341,7 @@ class RealtimeLayerTest {
     @Test
     void skippedStop_isNeitherBoardedNorLeft() {
         RealtimeLayer.Builder layer = router.realtimeLayerBuilder();
-        layer.addTrip("t1@realtime", "R", "t1", DAY, TravelMode.BUS, false, false);
+        layer.addTrip("t1@realtime", "R", "t1", DAY, BUS, false, false);
         layer.addStopTime("t1@realtime", "A", 600 * 60, 600 * 60, true, true);
         layer.addStopTime("t1@realtime", "B", 610 * 60, 610 * 60, false, false);
         layer.addStopTime("t1@realtime", "C", 620 * 60, 620 * 60, true, true);
@@ -418,13 +421,21 @@ class RealtimeLayerTest {
     @Test
     void filteredRealtimeTrip_isNotRidden() {
         QueryConfig wheelchair = QueryConfig.builder().wheelchairAccessible(true).build();
-        QueryConfig rail = QueryConfig.builder().travelModes(EnumSet.of(TravelMode.RAIL)).build();
+        QueryConfig rail = QueryConfig.builder().travelModes(1L << RAIL).build();
 
         // the router's trips run whatever the filters, as its mask provider has no information on them
         assertThat(connections(delayed("t1", 5), "A", "C", at(10, 0), TimeType.DEPARTURE, wheelchair)).extracting(
                 RealtimeLayerTest::trips).containsExactly(List.of("t2"));
         assertThat(connections(delayed("t1", 5), "A", "C", at(10, 0), TimeType.DEPARTURE, rail)).extracting(
                 RealtimeLayerTest::trips).containsExactly(List.of("t2"));
+    }
+
+    @Test
+    void realtimeTripOfATravelModeOfTheFilter_isRidden() {
+        QueryConfig busAndRail = QueryConfig.builder().travelModes((1L << BUS) | (1L << RAIL)).build();
+
+        assertThat(connections(delayed("t1", 5), "A", "C", at(10, 0), TimeType.DEPARTURE, busAndRail)).extracting(
+                RealtimeLayerTest::trips).containsExactly(List.of("t1@realtime"));
     }
 
     @Test
@@ -573,7 +584,7 @@ class RealtimeLayerTest {
         realtimeTrips.forEach((id, minutes) -> {
             String tripId = scheduledTripOf(id);
             List<String> stops = routeOf(tripId).equals("R") ? ROUTE_R : ROUTE_S;
-            layer.addTrip(id, routeOf(tripId), tripId, serviceDayOf(id), TravelMode.BUS, false, false);
+            layer.addTrip(id, routeOf(tripId), tripId, serviceDayOf(id), BUS, false, false);
             for (int i = 0; i < stops.size(); i++) {
                 layer.addStopTime(id, stops.get(i), minutes[i] * 60, minutes[i] * 60, true, true);
             }

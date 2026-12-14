@@ -19,6 +19,7 @@ import org.naviqore.service.raptor.TypeMapper;
 import org.naviqore.service.raptor.convert.TimetableToRaptorConverter;
 import org.naviqore.service.raptor.convert.TimetableTripMaskProvider;
 import org.naviqore.service.raptor.convert.TransferGenerator;
+import org.naviqore.service.raptor.convert.TravelModeIndex;
 import org.naviqore.service.repo.NoTimetableRepository;
 import org.naviqore.service.walk.BeeLineWalkCalculator;
 import org.naviqore.service.walk.WalkCalculator;
@@ -127,7 +128,7 @@ class RoutingQueryFacadeIT {
         EvictionCache.Strategy cacheStrategy = EvictionCache.Strategy.valueOf(
                 serviceConfig.getRaptorStopTimeCacheStrategy().name());
         TimetableTripMaskProvider tripMaskProvider = new TimetableTripMaskProvider(gtfsSchedule,
-                serviceConfig.getRaptorStopTimeCacheSize(), cacheStrategy);
+                new TravelModeIndex(gtfsSchedule), serviceConfig.getRaptorStopTimeCacheSize(), cacheStrategy);
 
         // configure and setup raptor
         RaptorConfig raptorConfig = RaptorConfig.builder()

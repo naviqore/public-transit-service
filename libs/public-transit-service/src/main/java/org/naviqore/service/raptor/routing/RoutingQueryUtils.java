@@ -10,6 +10,7 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.raptor.TypeMapper;
 import org.naviqore.service.raptor.convert.RealtimeTrips;
+import org.naviqore.service.raptor.convert.TravelModeIndex;
 import org.naviqore.service.walk.WalkCalculator;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.utils.spatial.GeoCoordinate;
@@ -36,6 +37,7 @@ class RoutingQueryUtils {
     private final WalkCalculator walkCalculator;
     private final RaptorAlgorithm raptor;
     private final RealtimeTrips realtimeTrips;
+    private final TravelModeIndex travelModeIndex;
 
     /**
      * Gets the time a connection leaves its origin as routed: as expected where its first ride has a realtime update,
@@ -53,9 +55,10 @@ class RoutingQueryUtils {
         return connection.getExpectedArrivalTime().orElse(connection.getArrivalTime());
     }
 
-    private static QueryConfig prepareRaptorQueryConfig(ConnectionQueryConfig queryConfig, boolean allowSourceTransfer,
+    private static QueryConfig prepareRaptorQueryConfig(ConnectionQueryConfig queryConfig,
+                                                        TravelModeIndex travelModeIndex, boolean allowSourceTransfer,
                                                         boolean allowTargetTransfer) {
-        return TypeMapper.map(queryConfig)
+        return TypeMapper.map(queryConfig, travelModeIndex)
                 .toBuilder()
                 .allowSourceTransfer(allowSourceTransfer)
                 .allowTargetTransfer(allowTargetTransfer)
@@ -87,7 +90,8 @@ class RoutingQueryUtils {
                                                           Map<String, Integer> targetStops, TimeType timeType,
                                                           ConnectionQueryConfig queryConfig,
                                                           boolean allowSourceTransfer, boolean allowTargetTransfer) {
-        QueryConfig config = prepareRaptorQueryConfig(queryConfig, allowSourceTransfer, allowTargetTransfer);
+        QueryConfig config = prepareRaptorQueryConfig(queryConfig, travelModeIndex, allowSourceTransfer,
+                allowTargetTransfer);
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.connectionRangeQuery(sourceStops, targetStops, raptorTimeType,
@@ -112,7 +116,7 @@ class RoutingQueryUtils {
                                                               TimeType timeType, ConnectionQueryConfig queryConfig,
                                                               boolean allowSourceTransfer) {
         // allow target transfers does not work for isolines since no targets are defined
-        QueryConfig config = prepareRaptorQueryConfig(queryConfig, allowSourceTransfer, true);
+        QueryConfig config = prepareRaptorQueryConfig(queryConfig, travelModeIndex, allowSourceTransfer, true);
         org.naviqore.raptor.TimeType raptorTimeType = TypeMapper.mapToRaptor(timeType);
         if (queryConfig.getTimeWindowDuration() > 0) {
             return raptor.isolineRangeQuery(sourceStops, raptorTimeType,

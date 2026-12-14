@@ -168,6 +168,11 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
+    public List<TravelMode> getTravelModes() {
+        return delegate.getTravelModes();
+    }
+
+    @Override
     public List<Stop> getStops(String like, SearchType searchType, StopSortStrategy stopSortStrategy) {
         return delegate.getStops(like, searchType, stopSortStrategy);
     }

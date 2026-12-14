@@ -8,6 +8,7 @@ import lombok.ToString;
 import org.jspecify.annotations.Nullable;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 @RequiredArgsConstructor
 @ToString
@@ -23,6 +24,9 @@ public class ScheduleInfo {
 
     @Schema(description = "Whether the schedule tells the travel mode of each route.")
     final boolean hasTravelModes;
+
+    @Schema(description = "The travel modes of the routes with trips, in the order of the schedule: travelModes of a routing request chooses among them by their ids.")
+    final List<TravelMode> travelModes;
 
     @Schema(description = "The dates the schedule covers.")
     final ScheduleValidity scheduleValidity;

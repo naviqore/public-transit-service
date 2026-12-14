@@ -8,6 +8,7 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.exception.ConnectionRoutingException;
 import org.naviqore.service.raptor.convert.RealtimeTrips;
+import org.naviqore.service.raptor.convert.TravelModeIndex;
 import org.naviqore.service.walk.WalkCalculator;
 import org.naviqore.timetable.model.Timetable;
 import org.naviqore.utils.spatial.GeoCoordinate;
@@ -29,16 +30,19 @@ public class RoutingQueryFacade {
     public RoutingQueryFacade(ServiceConfig config, Timetable schedule,
                               KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex, WalkCalculator walkCalculator,
                               RaptorAlgorithm raptor) {
-        this(config, schedule, spatialStopIndex, walkCalculator, raptor, RealtimeTrips.NONE);
+        this(config, schedule, spatialStopIndex, walkCalculator, raptor, RealtimeTrips.NONE,
+                new TravelModeIndex(schedule));
     }
 
     /**
-     * @param realtimeTrips the realtime trips the router runs beside the scheduled trips.
+     * @param realtimeTrips   the realtime trips the router runs beside the scheduled trips.
+     * @param travelModeIndex the travel modes of the timetable, numbered as the router numbers them.
      */
     public RoutingQueryFacade(ServiceConfig config, Timetable schedule,
                               KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex, WalkCalculator walkCalculator,
-                              RaptorAlgorithm raptor, RealtimeTrips realtimeTrips) {
-        this.utils = new RoutingQueryUtils(config, schedule, spatialStopIndex, walkCalculator, raptor, realtimeTrips);
+                              RaptorAlgorithm raptor, RealtimeTrips realtimeTrips, TravelModeIndex travelModeIndex) {
+        this.utils = new RoutingQueryUtils(config, schedule, spatialStopIndex, walkCalculator, raptor, realtimeTrips,
+                travelModeIndex);
     }
 
     public List<Connection> queryConnections(OffsetDateTime time, TimeType timeType, ConnectionQueryConfig queryConfig,

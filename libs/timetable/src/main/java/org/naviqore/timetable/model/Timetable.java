@@ -1,6 +1,7 @@
 package org.naviqore.timetable.model;
 
 import org.naviqore.timetable.type.TimeType;
+import org.naviqore.timetable.type.TravelMode;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -27,6 +28,14 @@ public interface Timetable {
     Map<String, ? extends Route> getRoutes();
 
     Map<String, ? extends Trip> getTrips();
+
+    /**
+     * Retrieves the travel modes of the timetable, in the order to list them in: each route has one of them, see
+     * {@link Route#getTravelMode()}, and their ids are unique.
+     *
+     * @return the travel modes of the timetable
+     */
+    List<TravelMode> getTravelModes();
 
     /**
      * Retrieves the version of the timetable, as its source names it, such as the feed_version of a GTFS feed.
