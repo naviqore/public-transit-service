@@ -203,9 +203,10 @@ public final class RealtimeTrips {
     }
 
     /**
-     * Checks whether another realtime update changes the same trips on the same service days to the same times, so that
-     * RAPTOR runs the trips alike by both: the updates expecting trips as scheduled may differ, and so may whether a
-     * stop has data, which only the answers tell.
+     * Checks whether another realtime update of the same timetable changes the same trips on the same service days to
+     * the same times, so that RAPTOR runs the trips alike by both: the updates expecting trips as scheduled may differ,
+     * and so may whether a stop has data, which only the answers tell. The trips are compared by their ids, as those of
+     * one timetable are; a trip of another timetable with the same id but other stop times does not run alike.
      */
     public boolean hasSameChanges(RealtimeTrips other) {
         boolean sameTrips = realtimeTrips.size() == other.realtimeTrips.size();
@@ -242,6 +243,9 @@ public final class RealtimeTrips {
             }
             List<StopTimeUpdate> stopTimeUpdates = update.stopTimeUpdates();
             List<StopTimeUpdate> otherStopTimeUpdates = other.update.stopTimeUpdates();
+            if (stopTimeUpdates.size() != otherStopTimeUpdates.size()) {
+                return false;
+            }
             for (int i = 0; i < stopTimeUpdates.size(); i++) {
                 StopTimeUpdate stopTimeUpdate = stopTimeUpdates.get(i);
                 StopTimeUpdate otherStopTimeUpdate = otherStopTimeUpdates.get(i);
