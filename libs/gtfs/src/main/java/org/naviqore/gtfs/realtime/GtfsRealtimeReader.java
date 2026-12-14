@@ -171,34 +171,75 @@ public class GtfsRealtimeReader {
      * @param feed      the feed message, in its protocol buffer format.
      * @param timetable the timetable the feed refers to.
      * @return the realtime update of the timetable.
-     * @throws IOException              if the feed cannot be read.
-     * @throws IllegalArgumentException if the feed is differential, which only updates the feed before, or refers to
-     *                                  another version of the schedule than the timetable, see
-     *                                  {@link #read(GtfsRealtime.FeedMessage, Timetable)}.
+     * @throws IOException              if the feed cannot be parsed.
+     * @throws IllegalArgumentException if the feed is refused, see {@link #parse(InputStream)} and
+     *                                  {@link #read(Feed, Timetable)}.
      */
     public RealtimeUpdate read(InputStream feed, Timetable timetable) throws IOException {
-        return read(GtfsRealtime.FeedMessage.parseFrom(feed), timetable);
+        return read(parse(feed), timetable);
     }
 
     /**
-     * Reads a feed message. A feed that names another version of the schedule than the timetable is refused, as the ids
-     * of the trips it names may be those of other trips in the timetable; a feed or a timetable without a version is
-     * read. A feed without the time it was created at is refused too, as GTFS Realtime requires the time: an update is
-     * taken only if it is newer than the one before, so one without its time could neither be told apart from an older
-     * one nor be followed by the next. So is a feed whose time is out of range, before 1970 or after the year 9999, as
-     * one in milliseconds, which no later feed could follow.
+     * Parses a feed and checks its header, without reading its trip updates, so that of two feeds only the newer one
+     * needs to be read. A differential feed is refused, as it only updates the feed before. A feed without the time it
+     * was created at is refused too, as GTFS Realtime requires the time: an update is taken only if it is newer than
+     * the one before, so one without its time could neither be told apart from an older one nor be followed by the
+     * next. So is a feed whose time is out of range, before 1970 or after the year 9999, as one in milliseconds, which
+     * no later feed could follow.
+     *
+     * @param feed the feed message, in its protocol buffer format.
+     * @return the feed, to be read for a timetable.
+     * @throws IOException              if the feed cannot be parsed.
+     * @throws IllegalArgumentException if the feed is differential, or does not tell the time it was created at, or one
+     *                                  out of range.
      */
-    RealtimeUpdate read(GtfsRealtime.FeedMessage feed, Timetable timetable) {
-        GtfsRealtime.FeedHeader header = feed.getHeader();
-        if (header.getIncrementality() != GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET) {
-            throw new IllegalArgumentException("Feed is differential, only full datasets are supported.");
-        }
+    public Feed parse(InputStream feed) throws IOException {
+        return check(GtfsRealtime.FeedMessage.parseFrom(feed));
+    }
+
+    /**
+     * Reads a feed for a timetable. A feed that names another version of the schedule than the timetable is refused, as
+     * the ids of the trips it names may be those of other trips in the timetable; a feed or a timetable without a
+     * version is read.
+     *
+     * @param feed      the feed, as parsed and checked.
+     * @param timetable the timetable the feed refers to.
+     * @return the realtime update of the timetable.
+     * @throws IllegalArgumentException if the feed refers to another version of the schedule than the timetable.
+     */
+    public RealtimeUpdate read(Feed feed, Timetable timetable) {
+        GtfsRealtime.FeedHeader header = feed.message.getHeader();
         Optional<String> scheduleVersion = timetable.getVersion();
         boolean otherVersion = scheduleVersion.isPresent() && !scheduleVersion.get().equals(header.getFeedVersion());
         if (header.hasFeedVersion() && otherVersion) {
             throw new IllegalArgumentException(String.format(
                     "The feed refers to version '%s' of the GTFS schedule, but the timetable is version '%s'.",
                     header.getFeedVersion(), scheduleVersion.get()));
+        }
+
+        Reading reading = new Reading(timetable, feed.timestamp);
+        for (GtfsRealtime.FeedEntity entity : feed.message.getEntityList()) {
+            if (entity.hasTripUpdate() && !entity.getIsDeleted()) {
+                reading.read(entity.getTripUpdate());
+            }
+        }
+
+        reading.log(header);
+        return new RealtimeUpdate(feed.timestamp, reading.getTripUpdates());
+    }
+
+    /**
+     * Reads a feed message, see {@link #parse(InputStream)} and {@link #read(Feed, Timetable)}.
+     */
+    RealtimeUpdate read(GtfsRealtime.FeedMessage feed, Timetable timetable) {
+        return read(check(feed), timetable);
+    }
+
+    // checks the header of a feed, see parse
+    private Feed check(GtfsRealtime.FeedMessage feed) {
+        GtfsRealtime.FeedHeader header = feed.getHeader();
+        if (header.getIncrementality() != GtfsRealtime.FeedHeader.Incrementality.FULL_DATASET) {
+            throw new IllegalArgumentException("Feed is differential, only full datasets are supported.");
         }
         if (!header.hasTimestamp()) {
             throw new IllegalArgumentException("The feed does not tell the time it was created at in its header.");
@@ -209,17 +250,7 @@ public class GtfsRealtimeReader {
         if (time < 0 || time > MAXIMUM_TIMESTAMP) {
             throw new IllegalArgumentException("The time the feed was created at is out of range: " + time + ".");
         }
-        Instant timestamp = Instant.ofEpochSecond(time);
-
-        Reading reading = new Reading(timetable, timestamp);
-        for (GtfsRealtime.FeedEntity entity : feed.getEntityList()) {
-            if (entity.hasTripUpdate() && !entity.getIsDeleted()) {
-                reading.read(entity.getTripUpdate());
-            }
-        }
-
-        reading.log(header);
-        return new RealtimeUpdate(timestamp, reading.getTripUpdates());
+        return new Feed(feed, Instant.ofEpochSecond(time));
     }
 
     /**
@@ -240,6 +271,28 @@ public class GtfsRealtimeReader {
         INVALID,
         // another update of the trip on the service day, which the later one replaces
         REPLACED
+    }
+
+    /**
+     * A feed whose header was checked, see {@link #parse(InputStream)}, which tells the time it was created at before
+     * its trip updates are read.
+     */
+    public static final class Feed {
+
+        private final GtfsRealtime.FeedMessage message;
+        private final Instant timestamp;
+
+        private Feed(GtfsRealtime.FeedMessage message, Instant timestamp) {
+            this.message = message;
+            this.timestamp = timestamp;
+        }
+
+        /**
+         * The time the feed was created at.
+         */
+        public Instant getTimestamp() {
+            return timestamp;
+        }
     }
 
     /**

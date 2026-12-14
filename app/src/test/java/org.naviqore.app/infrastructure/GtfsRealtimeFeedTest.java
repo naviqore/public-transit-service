@@ -3,6 +3,7 @@ package org.naviqore.app.infrastructure;
 import com.google.transit.realtime.GtfsRealtime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.naviqore.gtfs.realtime.GtfsRealtimeReader;
 import org.naviqore.gtfs.schedule.model.GtfsSchedule;
 import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
 import org.naviqore.gtfs.schedule.type.RouteType;
@@ -12,10 +13,9 @@ import org.naviqore.timetable.realtime.TripUpdate;
 import org.naviqore.timetable.type.ServiceDayTime;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.*;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.EnumSet;
+import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,7 +27,23 @@ class GtfsRealtimeFeedTest {
     private static final Instant CREATED_AT = DAY.atTime(9, 0).atZone(ZONE_ID).toInstant();
 
     private final Deque<Object> fetched = new ArrayDeque<>();
-    private final GtfsRealtimeFeed feed = new GtfsRealtimeFeed() {
+    private final List<Instant> parsedFeeds = new ArrayList<>();
+    // the feeds whose trip updates were read, by the time they were created at
+    private final List<Instant> readFeeds = new ArrayList<>();
+    private final GtfsRealtimeFeed feed = new GtfsRealtimeFeed(new GtfsRealtimeReader() {
+        @Override
+        public Feed parse(InputStream feed) throws IOException {
+            Feed parsed = super.parse(feed);
+            parsedFeeds.add(parsed.getTimestamp());
+            return parsed;
+        }
+
+        @Override
+        public RealtimeUpdate read(Feed feed, Timetable timetable) {
+            readFeeds.add(feed.getTimestamp());
+            return super.read(feed, timetable);
+        }
+    }) {
         @Override
         protected byte[] fetch() throws IOException {
             Object next = fetched.remove();
@@ -144,6 +160,53 @@ class GtfsRealtimeFeedTest {
 
         assertThat(cancels(update)).isTrue();
         assertThat(cancels(updateOfTheNewTimetable)).isTrue();
+    }
+
+    @Test
+    void sameFeedAgain_isNeitherParsedNorRead_butReadForANewTimetable() throws Exception {
+        fetched.add(feed(CREATED_AT, true));
+        fetched.add(feed(CREATED_AT, true));
+
+        feed.get(timetable);
+        assertThat(parsedFeeds).containsExactly(CREATED_AT);
+        assertThat(readFeeds).containsExactly(CREATED_AT);
+
+        assertThat(cancels(feed.get(timetable("1")))).isTrue();
+        assertThat(readFeeds).containsExactly(CREATED_AT, CREATED_AT);
+    }
+
+    /**
+     * Only the feed answered with is read: a feed of the same time or older is parsed to tell its time, but its trip
+     * updates are not read.
+     */
+    @Test
+    void feedOfTheSameTimeOrOlder_isParsedButNotRead() throws Exception {
+        fetched.add(feed(CREATED_AT, false));
+        fetched.add(feed(CREATED_AT.minusSeconds(30), false));
+
+        feed.get(timetable);
+        feed.get(timetable);
+
+        assertThat(parsedFeeds).containsExactly(CREATED_AT, CREATED_AT, CREATED_AT.minusSeconds(30));
+        assertThat(readFeeds).containsExactly(CREATED_AT);
+    }
+
+    /**
+     * The realtime feed refers to a new version of the schedule before the static feed is updated to it: the newest
+     * feed read before is answered with until the timetable of the new version asks for the newer feed.
+     */
+    @Test
+    void newerFeedOfAnotherVersion_givesWayToTheNewestFeedReadBefore_untilTheTimetableOfThatVersion() throws Exception {
+        fetched.add(feed("2", CREATED_AT.plusSeconds(30), false));
+        fetched.add(feed("2", CREATED_AT.plusSeconds(30), false));
+
+        RealtimeUpdate update = feed.get(timetable);
+        RealtimeUpdate updateOfTheNewTimetable = feed.get(timetable("2"));
+
+        assertThat(update.getTimestamp()).isEqualTo(CREATED_AT);
+        assertThat(cancels(update)).isTrue();
+        assertThat(updateOfTheNewTimetable.getTimestamp()).isEqualTo(CREATED_AT.plusSeconds(30));
+        assertThat(cancels(updateOfTheNewTimetable)).isFalse();
     }
 
     @Test
