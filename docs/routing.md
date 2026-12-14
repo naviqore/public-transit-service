@@ -346,10 +346,13 @@ It downloads the feed within 30 s, so at the start, a feed that does not answer 
 If the feed cannot be read, is older than the newest feed read before, such as from a cache, or of the same time, the
 application reads that one again, for the schedule of the service: the service answers as before, also after an update
 of the static feed. If that feed names another `feed_version` than a new schedule, a feed that fits the new schedule
-replaces it, even an older one; until then, and at the start until a feed is read, the service answers as scheduled. An
-update holds the whole realtime state, not the changes since the one before. It does not expire: the service answers
-with it until a newer one replaces it, however old it gets, so a monitor should check `realtimeUpdatedAt` of
-`GET /schedule`.
+replaces it, even an older one; until then, and at the start until a feed is read, the service answers as scheduled. The
+application tells the time of a feed by its header and reads the trip updates only of the feed it answers with, once for
+a schedule, and does not parse a feed of the same bytes as the newest again. Once the realtime feed has switched to a
+new version, a schedule of the version before keeps the service on the last update of that version, so the static feed
+is best updated just after the switch (see `naviqore.gtfs.static.update-cron` in `application.properties`). An update
+holds the whole realtime state, not the changes since the one before. It does not expire: the service answers with it
+until a newer one replaces it, however old it gets, so a monitor should check `realtimeUpdatedAt` of `GET /schedule`.
 
 - **Trips of an update.** An update names trips of the timetable on a service day: canceled, deleted, or expected at
   each of their stops at a time, or skipping a stop. A deleted trip is canceled and not shown, such as one replaced by

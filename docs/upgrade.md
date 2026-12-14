@@ -46,14 +46,15 @@ realtime updates go on while the static feed is downloaded and read.
 Not breaking: an answer without realtime data has the fields of 5.0 with the same values, except for linked trips over
 midnight and walks when the clocks change (see Routing) and the stop times of a trip at the same time (see Application),
 and the fields 5.1 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false, the expected times are
-absent, and `GET /schedule` has `scheduleLoadedAt` and, if the static feed has a version, `scheduleVersion`.
+absent, and `GET /schedule` has `scheduleLoadedAt` if the service tells it, as the service of the application does,
+and `scheduleVersion` if the static feed has a version.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data on the stop; a trip tells whether it has an update and whether it is canceled, and a stop
   time whether its trip skips the stop.
 - Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `SCHEDULED`, which
   leaves the realtime data out for the query. A service with a realtime feed applies it without the parameter.
-- `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`.
+- `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`, each where the service has it.
 
 ## Libraries
 
