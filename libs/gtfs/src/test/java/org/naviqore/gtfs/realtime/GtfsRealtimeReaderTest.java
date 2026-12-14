@@ -155,6 +155,9 @@ class GtfsRealtimeReaderTest {
         addTrip(builder, "trip", "daily", "A", "10:00:00", "10:00:00", "B", "10:10:00", "10:11:00", "C", "10:20:00",
                 "10:21:00", "D", "10:30:00", "10:30:00");
         addTrip(builder, "platform", "daily", "A", "10:00:00", "10:00:00", "S1", "10:10:00", "10:10:00");
+        // stops at B for six minutes, in which it may make up a delay
+        addTrip(builder, "dwell", "daily", "A", "14:01:00", "14:01:00", "B", "14:04:00", "14:10:00", "C", "14:13:00",
+                "14:13:00");
         addTrip(builder, "night", "daily", "A", "24:47:00", "24:47:00", "B", "24:57:00", "24:57:00");
         addTrip(builder, "early", "daily", "A", "00:01:00", "00:01:00", "B", "00:11:00", "00:11:00");
         addTrip(builder, "late", "daily", "A", "23:40:00", "23:40:00", "B", "23:55:00", "23:55:00", "C", "24:20:00",
@@ -280,6 +283,33 @@ class GtfsRealtimeReaderTest {
         // the trip leaves C no later than it arrives at D
         assertThat(times(update)).containsExactly("10:00:00-10:00:00", "10:20:00-10:21:00", "10:30:00-10:30:00",
                 "10:30:00-10:30:00");
+    }
+
+    /**
+     * The departure from B, which the update does not give, takes the delay of the arrival, 14:15, but C is given at
+     * 14:13: the trip makes up the delay during its stop at B and leaves at its scheduled time, and C keeps its time.
+     */
+    @Test
+    void departureTakenFromTheArrival_isMadeUpDuringTheStop_beforeATimeGivenAfterIt() {
+        TripUpdate update = readTrip(tripUpdate("dwell").addStopTimeUpdate(stop("B").setArrival(time(DAY, 14, 9)))
+                .addStopTimeUpdate(stop("C").setArrival(time(DAY, 14, 13)))).get();
+
+        assertThat(times(update)).containsExactly("14:01:00-14:01:00", "14:09:00-14:10:00", "14:13:00-14:13:00");
+    }
+
+    /**
+     * The departure from B, which the update does not give, takes the delay of the arrival, 14:24, but C is given at
+     * 14:21, as the trip shortens its stop at B: it leaves B as it arrives there, and C keeps its times, so that the
+     * trip is not offered at C after it left.
+     */
+    @Test
+    void departureTakenFromTheArrival_givesWayToTheTimesGivenAfterIt() {
+        GtfsRealtime.TripUpdate.StopTimeUpdate.Builder c = stop("C").setArrival(time(DAY, 14, 21))
+                .setDeparture(time(DAY, 14, 21));
+        TripUpdate update = readTrip(tripUpdate("dwell").addStopTimeUpdate(stop("B").setArrival(time(DAY, 14, 18)))
+                .addStopTimeUpdate(c)).get();
+
+        assertThat(times(update)).containsExactly("14:01:00-14:01:00", "14:18:00-14:18:00", "14:21:00-14:21:00");
     }
 
     @Test

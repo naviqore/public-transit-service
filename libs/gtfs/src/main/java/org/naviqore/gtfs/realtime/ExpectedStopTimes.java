@@ -26,17 +26,21 @@ import java.util.OptionalInt;
  * <p>
  * The delay of an update, given or the difference between the time of an event and its scheduled time, is propagated to
  * the stops after it up to the next update: through a skipped stop, but not past an update without data, from which on
- * the stops are expected as scheduled and have no data. A delay of the trip itself applies to the stops before the
- * first update, which otherwise have no data either. The times then may run backward, where a later update expects a
- * smaller delay than the one propagated to the stops before it, or where an early stop is the first one updated: the
- * times of the stops without an update of their own are then moved earlier, as far as needed to keep the times of the
- * trip in order, as a trip cannot leave a stop after it arrives at the next; not by a stop without data, whose times
- * are scheduled, not expected, so that a delay of the trip before a stop without data is kept. If the updates
- * themselves run backward, the later times are moved later, and the trip counts as moved later; so are the times of a
- * stop without data that the trip is expected to leave the stop before after. A time shortly before the start of the
- * service day, where a trip leaving just after it is expected early, is moved to the start, from which the times of the
- * service day count. A stop without data whose times are moved has them as its expected times, as the trip is routed at
- * them, so that no answer gives it at its scheduled times.
+ * the stops are expected as scheduled and have no data. An event an update does not give, the arrival or the departure
+ * of a stop it gives the other of, takes the delay of the other. A delay of the trip itself applies to the stops before
+ * the first update, which otherwise have no data either. The times then may run backward, where a later update expects
+ * a smaller delay than the one taken or propagated before it, or where an early stop is the first one updated: the
+ * times no update gives are then moved earlier, as far as needed to keep the times of the trip in order, as a trip
+ * cannot leave a stop after it arrives at the next; a departure to its scheduled time if the trip arrives before it, as
+ * the trip may make up its delay during its stop. A time an update gives is not moved by one taken or propagated, as
+ * the feed knows better. A stop without data moves no time before it, as its times are scheduled, not expected, so that
+ * a delay of the trip before it is kept. If the times the updates give run backward, the later times are moved later,
+ * and the trip counts as moved later; so are the times of a stop without data that the trip is expected to leave the
+ * stop before after, and those taken or propagated earlier than a time before, though the trip does not count as moved
+ * later for them. A time shortly before the start of the service day, where a trip leaving just after it is expected
+ * early, is moved to the start, from which the times of the service day count. A stop without data whose times are
+ * moved has them as its expected times, as the trip is routed at them, so that no answer gives it at its scheduled
+ * times.
  * <p>
  * The updates cannot be applied if a time, as given or propagated before any is moved, is of another day: more than
  * {@link #MAXIMUM_BEFORE_START} before its start, more than {@link #MAXIMUM_EARLINESS} before its scheduled time or
@@ -62,8 +66,10 @@ final class ExpectedStopTimes {
     private final long[] departures;
     private final boolean[] skipped;
     private final boolean[] noData;
-    // whether the times of a stop are given by an update, else propagated or scheduled
-    private final boolean[] updated;
+    // whether the arrival and the departure of a stop are given by an update, else taken from the other event of the
+    // stop, propagated or scheduled
+    private final boolean[] arrivalGiven;
+    private final boolean[] departureGiven;
     private int unmatched;
     private boolean movedLater;
     private boolean movedToStart;
@@ -84,7 +90,8 @@ final class ExpectedStopTimes {
         this.departures = new long[size];
         this.skipped = new boolean[size];
         this.noData = new boolean[size];
-        this.updated = new boolean[size];
+        this.arrivalGiven = new boolean[size];
+        this.departureGiven = new boolean[size];
     }
 
     private static String getStationId(Stop stop) {
@@ -273,6 +280,8 @@ final class ExpectedStopTimes {
         StopTime stopTime = stopTimes.get(i);
         Long arrivalDelay = update.hasArrival() ? getDelay(update.getArrival(), stopTime.arrival()) : null;
         Long departureDelay = update.hasDeparture() ? getDelay(update.getDeparture(), stopTime.departure()) : null;
+        arrivalGiven[i] = arrivalDelay != null;
+        departureGiven[i] = departureDelay != null;
         if (arrivalDelay == null) {
             if (departureDelay == null) {
                 return null;
@@ -284,7 +293,6 @@ final class ExpectedStopTimes {
 
         arrivals[i] = stopTime.arrival().getTotalSeconds() + arrivalDelay;
         departures[i] = stopTime.departure().getTotalSeconds() + departureDelay;
-        updated[i] = true;
         return departureDelay;
     }
 
@@ -299,13 +307,18 @@ final class ExpectedStopTimes {
         return null;
     }
 
-    // moves the times without an update of their own earlier, where a later time is earlier; a stop without data moves
-    // none before it, as its times are the scheduled ones, not expected, but the times after it move it
+    // moves the times no update gives earlier, where a later time is earlier: a departure to its scheduled time, as far
+    // as the trip arrives before it, as it may make up a delay during its stop, but not after the arrival at the next
+    // stop; a stop without data moves none before it, as its times are the scheduled ones, not expected, but the times
+    // after it move it
     private void moveEarlier() {
         long latest = Long.MAX_VALUE;
         for (int i = stopTimes.size() - 1; i >= 0; i--) {
-            if (!updated[i]) {
-                departures[i] = Math.min(departures[i], latest);
+            if (!departureGiven[i] && departures[i] > latest) {
+                long scheduled = stopTimes.get(i).departure().getTotalSeconds();
+                departures[i] = Math.min(Math.max(arrivals[i], scheduled), latest);
+            }
+            if (!arrivalGiven[i]) {
                 arrivals[i] = Math.min(arrivals[i], departures[i]);
             }
             if (!noData[i]) {
@@ -333,23 +346,24 @@ final class ExpectedStopTimes {
         long earliest = 0;
         for (int i = 0; i < stopTimes.size(); i++) {
             if (arrivals[i] < earliest) {
-                countMoved(i, arrivals[i]);
+                countMoved(arrivals[i], arrivalGiven[i]);
                 arrivals[i] = earliest;
             }
             if (departures[i] < arrivals[i]) {
-                countMoved(i, departures[i]);
+                countMoved(departures[i], departureGiven[i]);
                 departures[i] = arrivals[i];
             }
             earliest = departures[i];
         }
     }
 
-    // counts a time moved later: one before the start of the service day, else one of an update that runs backward, but
-    // not one of a stop without data, which follows the stop before as the trip is expected there later than scheduled
-    private void countMoved(int i, long time) {
+    // counts a time moved later: one before the start of the service day, else one an update gives, as the updates run
+    // backward; not one taken from the other event of its stop or propagated, nor one of a stop without data, which
+    // follows the stop before as the trip is expected there later than scheduled
+    private void countMoved(long time, boolean given) {
         if (time < 0) {
             movedToStart = true;
-        } else if (!noData[i]) {
+        } else if (given) {
             movedLater = true;
         }
     }

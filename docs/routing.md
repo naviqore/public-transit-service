@@ -396,27 +396,30 @@ with it until a newer one replaces it, however old it gets, so a monitor should 
   its `stop_id`, if it names one, though not to a stop time whose stop sequence the schedule keeps as another. A delay
   is propagated to the following stops up to the next update, through a skipped stop but not past one without data; the
   stops from there on, and those before the first update unless the trip has a delay of its own, have no data: the trip
-  is routed there as scheduled, without expected times. The times without an update of their own are moved earlier where
-  needed to keep them in order, though not by a stop without data, whose times are scheduled, so that a delay of the
-  trip before it is kept; the times of updates that run backward are moved later, and a time up to 15 minutes before the
-  start of the service day, such as that of a trip expected early that leaves just after it, to the start; a stop
-  without data whose times are moved has them as expected times, as the trip is routed at them, so that its stop times,
-  its connections and the stop times of its stops agree; so has a stop without data after a stop the trip is expected to
-  leave later than the scheduled time of the stop, as it is moved to that departure. A time, as given or propagated
-  before any is moved, more than 15 minutes before the start, or more than 12 hours before or after its scheduled time,
-  is of another day, such as with a `start_date` a day late or early: the trip runs as scheduled, and the reader warns
-  of it. An update of another stop of the same station, such as another platform, or with an `assigned_stop_id`, updates
-  the times at the scheduled stop: the trip is routed and shown at its scheduled stops. Trips the feed adds, duplicates
-  or replaces are not read; the reader logs how many updates it left out for which reason. The feed has to refer to the
-  version of the static feed the service is built from, since it names its trips by their ids: a feed whose header names
-  another `feed_version` than the schedule is refused, so that the service keeps the update before, and a feed or
-  schedule without a version is read. A feed without the `timestamp` of its header is refused too, as the service tells
-  by it whether an update is newer and how old it is, and so is one with a `timestamp` before 1970 or after the
-  year 9999, such as in milliseconds, which no later feed could follow. A trip update without `start_date` is of the
-  service day on which the trip runs closest to the first time the update gives for a stop, unless that is days from the
-  time of the feed, such as the time 0, which leaves the trip as scheduled with the warning, or, if it gives none, as it
-  cancels the trip or gives delays only, closest to the time of the feed, as GTFS Realtime suggests; such an update of a
-  trip that runs many hours later may be of another day, so a feed should give the `start_date`.
+  is routed there as scheduled, without expected times. Where an update gives only the arrival or the departure of a
+  stop, the other takes its delay. The times no update gives are moved earlier where needed to keep them in order, a
+  departure to its scheduled time if the trip arrives before it, as it may make up its delay during the stop, though not
+  by a stop without data, whose times are scheduled, so that a delay of the trip before it is kept; a time an update
+  gives is not moved by one taken or propagated. The times of updates that run backward are moved later, and a time up
+  to 15 minutes before the start of the service day, such as that of a trip expected early that leaves just after it, to
+  the start; a stop without data whose times are moved has them as expected times, as the trip is routed at them, so
+  that its stop times, its connections and the stop times of its stops agree; so has a stop without data after a stop
+  the trip is expected to leave later than the scheduled time of the stop, as it is moved to that departure. A time, as
+  given or propagated before any is moved, more than 15 minutes before the start, or more than 12 hours before or after
+  its scheduled time, is of another day, such as with a `start_date` a day late or early: the trip runs as scheduled,
+  and the reader warns of it. An update of another stop of the same station, such as another platform, or with an
+  `assigned_stop_id`, updates the times at the scheduled stop: the trip is routed and shown at its scheduled stops.
+  Trips the feed adds, duplicates or replaces are not read; the reader logs how many updates it left out for which
+  reason. The feed has to refer to the version of the static feed the service is built from, since it names its trips by
+  their ids: a feed whose header names another `feed_version` than the schedule is refused, so that the service keeps
+  the update before, and a feed or schedule without a version is read. A feed without the `timestamp` of its header is
+  refused too, as the service tells by it whether an update is newer and how old it is, and so is one with a `timestamp`
+  before 1970 or after the year 9999, such as in milliseconds, which no later feed could follow. A trip update without
+  `start_date` is of the service day on which the trip runs closest to the first time the update gives for a stop,
+  unless that is days from the time of the feed, such as the time 0, which leaves the trip as scheduled with the
+  warning, or, if it gives none, as it cancels the trip or gives delays only, closest to the time of the feed, as GTFS
+  Realtime suggests; such an update of a trip that runs many hours later may be of another day, so a feed should give
+  the `start_date`.
 - **Cost.** An update does not build the router again, which takes seconds on a large feed, but a realtime layer over it
   (`RealtimeLayer` of `naviqore-raptor`): the layer holds the realtime trips in realtime routes beside the routes of
   their scheduled trips, numbered and ordered among the routes of the router as a router built with them would, so that
