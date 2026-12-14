@@ -46,15 +46,13 @@ public class ScheduleController {
     @ApiResponse(responseCode = "200", description = "A list of details supported or not supported by the schedule and it's validity.")
     @GetMapping("")
     public ScheduleInfo getScheduleInfo() {
-        OffsetDateTime scheduleLoadedAt = service.getScheduleLoadedAt()
-                .map(instant -> instant.atOffset(ZoneOffset.UTC))
-                .orElse(null);
+        OffsetDateTime scheduleLoadedAt = service.getScheduleLoadedAt().atOffset(ZoneOffset.UTC);
         OffsetDateTime realtimeUpdatedAt = service.getRealtimeUpdatedAt()
                 .map(timestamp -> timestamp.atOffset(ZoneOffset.UTC))
                 .orElse(null);
         List<TravelMode> travelModes = service.getTravelModes().stream().map(DtoMapper::map).toList();
-        return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), service.hasTravelModes(),
-                travelModes, map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
+        return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), travelModes,
+                map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
                 realtimeUpdatedAt);
     }
 

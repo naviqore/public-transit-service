@@ -27,18 +27,14 @@ public interface ScheduleInformationService {
      *
      * @return the version, or empty if the feed does not name it
      */
-    default Optional<String> getScheduleVersion() {
-        return Optional.empty();
-    }
+    Optional<String> getScheduleVersion();
 
     /**
      * Retrieves when the service loaded its schedule.
      *
-     * @return the instant the schedule was loaded, or empty if the service does not tell
+     * @return the instant the schedule was loaded
      */
-    default Optional<Instant> getScheduleLoadedAt() {
-        return Optional.empty();
-    }
+    Instant getScheduleLoadedAt();
 
     /**
      * Retrieves when the realtime feed created the update the service answers with, see
@@ -46,9 +42,7 @@ public interface ScheduleInformationService {
      *
      * @return the instant the feed created the update, or empty if the service answers with the schedule alone
      */
-    default Optional<Instant> getRealtimeUpdatedAt() {
-        return Optional.empty();
-    }
+    Optional<Instant> getRealtimeUpdatedAt();
 
     /**
      * Checks if the schedule tells which of its trips are wheelchair accessible, see
@@ -64,13 +58,6 @@ public interface ScheduleInformationService {
      * @return true if the schedule has this information, false otherwise
      */
     boolean hasBikeAllowed();
-
-    /**
-     * Checks if the schedule tells the travel modes of its routes, see {@link Route#getTravelMode()}.
-     *
-     * @return true if the schedule has this information, false otherwise
-     */
-    boolean hasTravelModes();
 
     /**
      * Retrieves the travel modes of the routes of the schedule that have trips, in the order of the schedule: a query
@@ -109,20 +96,6 @@ public interface ScheduleInformationService {
     List<Stop> getNearestStops(GeoCoordinate location, int radius);
 
     /**
-     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window, with the
-     * realtime update of the schedule, see {@link RealtimeMode#REALTIME}.
-     *
-     * @param stop      the stop for which to retrieve stop times
-     * @param from      the inclusive start datetime
-     * @param to        the exclusive end datetime
-     * @param timeType  whether to retrieve arrivals or departures
-     * @param stopScope the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
-     * @return a list of stop times for the specified stop
-     */
-    List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                StopScope stopScope);
-
-    /**
      * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window. With the
      * realtime update of the schedule, the stop times are in the window, and in order, by their expected times where
      * their trips have them, else by their scheduled times; a canceled trip is listed at its scheduled times, a deleted
@@ -134,13 +107,10 @@ public interface ScheduleInformationService {
      * @param timeType     whether to retrieve arrivals or departures
      * @param stopScope    the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
      * @param realtimeMode whether to list the stop times with the realtime update or as scheduled
-     * @return a list of stop times for the specified stop; by default those of a service without realtime updates,
-     * which lists its schedule in either mode
+     * @return a list of stop times for the specified stop
      */
-    default List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                        StopScope stopScope, RealtimeMode realtimeMode) {
-        return getStopTimes(stop, from, to, timeType, stopScope);
-    }
+    List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
+                                StopScope stopScope, RealtimeMode realtimeMode);
 
     /**
      * Retrieves a random stop from the schedule.

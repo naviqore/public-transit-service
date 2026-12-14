@@ -22,18 +22,14 @@ public interface Transfer extends Leg {
      *
      * @return the expected end, or empty if that ride has no expected time at the stop or there is none
      */
-    default Optional<OffsetDateTime> getExpectedArrivalTime() {
-        return Optional.empty();
-    }
+    Optional<OffsetDateTime> getExpectedArrivalTime();
 
     /**
      * Retrieves when the transfer starts as expected: shifted as the ride that times it, see {@link Connection}.
      *
      * @return the expected start, or empty if that ride has no expected time at the stop or there is none
      */
-    default Optional<OffsetDateTime> getExpectedDepartureTime() {
-        return Optional.empty();
-    }
+    Optional<OffsetDateTime> getExpectedDepartureTime();
 
     Stop getSourceStop();
 

@@ -44,6 +44,7 @@ public class RaptorService implements PublicTransitService {
 
     private final ServiceConfig config;
     private final Timetable schedule;
+    @Getter
     private final Instant scheduleLoadedAt;
     @Getter
     private final Validity validity;
@@ -228,11 +229,6 @@ public class RaptorService implements PublicTransitService {
     }
 
     @Override
-    public Optional<Instant> getScheduleLoadedAt() {
-        return Optional.of(scheduleLoadedAt);
-    }
-
-    @Override
     public Optional<Instant> getRealtimeUpdatedAt() {
         return realtimeTrips.getTimestamp();
     }
@@ -245,12 +241,6 @@ public class RaptorService implements PublicTransitService {
     @Override
     public boolean hasBikeAllowed() {
         return schedule.hasTripBikeInformation();
-    }
-
-    @Override
-    public boolean hasTravelModes() {
-        // timetable routes always have a travel mode, so this is always true
-        return true;
     }
 
     @Override
@@ -301,12 +291,6 @@ public class RaptorService implements PublicTransitService {
                         .thenComparing(org.naviqore.timetable.model.Stop::getId))
                 .map(TypeMapper::map)
                 .toList();
-    }
-
-    @Override
-    public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime until, TimeType timeType,
-                                       StopScope scope) {
-        return getStopTimes(stop, from, until, timeType, scope, RealtimeMode.REALTIME);
     }
 
     @Override

@@ -42,9 +42,7 @@ public interface Timetable {
      *
      * @return the version, or empty if the source does not name it
      */
-    default Optional<String> getVersion() {
-        return Optional.empty();
-    }
+    Optional<String> getVersion();
 
     /**
      * Retrieves the first date covered by the calendars of the timetable.

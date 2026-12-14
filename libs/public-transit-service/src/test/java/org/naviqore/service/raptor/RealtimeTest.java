@@ -220,7 +220,7 @@ class RealtimeTest {
                 stopTime -> assertThat(stopTime.getExpectedDepartureTime()).isEmpty());
 
         List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(9, 0), at(11, 0),
-                TimeType.DEPARTURE, StopScope.STRICT);
+                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.REALTIME);
         assertThat(departures).extracting(stopTime -> stopTime.getTrip().getId(),
                         stopTime -> stopTime.getTrip().isCanceled())
                 .containsExactly(tuple("first", true), tuple("second", false));
@@ -234,7 +234,8 @@ class RealtimeTest {
         assertThat(ride(connection("A", "C", at(10, 0))).getTrip().getId()).isEqualTo("second");
         assertThatThrownBy(() -> service.getTripById("first", DAY)).isInstanceOf(TripNotActiveException.class);
         assertThat(service.getStopTimes(service.getStopById("A"), at(9, 0), at(11, 0), TimeType.DEPARTURE,
-                StopScope.STRICT)).extracting(stopTime -> stopTime.getTrip().getId()).containsExactly("second");
+                StopScope.STRICT, RealtimeMode.REALTIME)).extracting(stopTime -> stopTime.getTrip().getId())
+                .containsExactly("second");
     }
 
     @Test
@@ -351,9 +352,9 @@ class RealtimeTest {
         Stop stop = service.getStopById("A");
 
         List<StopTime> beforeDelay = service.getStopTimes(stop, at(9, 55), at(10, 5), TimeType.DEPARTURE,
-                StopScope.STRICT);
+                StopScope.STRICT, RealtimeMode.REALTIME);
         List<StopTime> afterDelay = service.getStopTimes(stop, at(10, 15), at(10, 35), TimeType.DEPARTURE,
-                StopScope.STRICT);
+                StopScope.STRICT, RealtimeMode.REALTIME);
 
         assertThat(beforeDelay).isEmpty();
         assertThat(afterDelay).extracting(StopTime::getDepartureTime).containsExactly(at(10, 0), at(10, 30));
@@ -367,7 +368,7 @@ class RealtimeTest {
         service = service.withRealtime();
 
         List<StopTime> departures = service.getStopTimes(service.getStopById("A"), at(10, 0), at(11, 0),
-                TimeType.DEPARTURE, StopScope.STRICT);
+                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.REALTIME);
 
         assertThat(departures).extracting(stopTime -> stopTime.getTrip().getId()).containsExactly("second", "first");
     }
@@ -701,7 +702,7 @@ class RealtimeTest {
                 .build()).get();
 
         assertThat(versionedService.getScheduleVersion()).contains("2026-12-14");
-        assertThat(versionedService.getScheduleLoadedAt().orElseThrow()).isBetween(before, Instant.now());
+        assertThat(versionedService.getScheduleLoadedAt()).isBetween(before, Instant.now());
         assertThat(versionedService.withRealtime().getScheduleLoadedAt()).isEqualTo(
                 versionedService.getScheduleLoadedAt());
         assertThat(service.getScheduleVersion()).isEmpty();

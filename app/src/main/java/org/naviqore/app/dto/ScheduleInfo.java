@@ -22,9 +22,6 @@ public class ScheduleInfo {
     @Schema(description = "Whether the schedule tells which trips allow bikes; if not, bikeAllowed of each trip is false.")
     final boolean hasBikeAllowed;
 
-    @Schema(description = "Whether the schedule tells the travel mode of each route.")
-    final boolean hasTravelModes;
-
     @Schema(description = "The travel modes of the routes with trips, in the order of the schedule: travelModes of a routing request chooses among them by their ids.")
     final List<TravelMode> travelModes;
 
@@ -36,9 +33,7 @@ public class ScheduleInfo {
     @Nullable
     final String scheduleVersion;
 
-    @Schema(description = "When the service loaded the schedule, as an ISO-8601 date-time with offset; absent if the service does not tell.")
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @Nullable
+    @Schema(description = "When the service loaded the schedule, as an ISO-8601 date-time with offset.")
     final OffsetDateTime scheduleLoadedAt;
 
     @Schema(description = "When the realtime feed created the update the service answers with, the timestamp of the feed, as an ISO-8601 date-time with offset; absent if it answers with the schedule alone.")

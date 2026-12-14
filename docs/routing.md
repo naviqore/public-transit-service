@@ -421,8 +421,7 @@ until a newer one replaces it, however old it gets, so a monitor should check `r
 - **State of the data.** `GET /schedule` gives it once, not each answer: `scheduleVersion`, the `feed_version` of
   `feed_info.txt` if the feed has one, `scheduleLoadedAt`, when the service loaded the schedule, and
   `realtimeUpdatedAt`, when the realtime feed created the update the service answers with, if it has one;
-  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java,
-  each absent where the service does not tell.
+  `getScheduleVersion()`, `getScheduleLoadedAt()` and `getRealtimeUpdatedAt()` of `ScheduleInformationService` in Java.
 - **GTFS Realtime.** `GtfsRealtimeReader` of `naviqore-gtfs` reads the trip updates of a feed in its protocol buffer
   format, as a full dataset. An update names its stop time by its `stop_sequence`, which tells the visits of a trip to
   the same stop apart, or else by its `stop_id`; the schedule keeps stop sequences up to 65 534, which order the stop

@@ -53,7 +53,7 @@ class FakePublicTransitService implements PublicTransitService {
     private boolean hasTravelModes = false;
 
     private @Nullable String scheduleVersion;
-    private @Nullable Instant scheduleLoadedAt = Instant.EPOCH;
+    private Instant scheduleLoadedAt = Instant.EPOCH;
     private @Nullable Instant realtimeUpdatedAt;
     // the delay of the rides of the connections, if they have realtime data
     private @Nullable Duration delay;
@@ -76,8 +76,8 @@ class FakePublicTransitService implements PublicTransitService {
     }
 
     @Override
-    public Optional<Instant> getScheduleLoadedAt() {
-        return Optional.ofNullable(scheduleLoadedAt);
+    public Instant getScheduleLoadedAt() {
+        return scheduleLoadedAt;
     }
 
     @Override
@@ -119,11 +119,6 @@ class FakePublicTransitService implements PublicTransitService {
     @Override
     public boolean hasBikeAllowed() {
         return hasBikeAllowed;
-    }
-
-    @Override
-    public boolean hasTravelModes() {
-        return hasTravelModes;
     }
 
     @Override
@@ -233,7 +228,7 @@ class FakePublicTransitService implements PublicTransitService {
 
     @Override
     public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                       StopScope stopScope) {
+                                       StopScope stopScope, RealtimeMode realtimeMode) {
         return List.of();
     }
 

@@ -27,13 +27,6 @@ public class RoutingQueryFacade {
 
     private final RoutingQueryUtils utils;
 
-    public RoutingQueryFacade(ServiceConfig config, Timetable schedule,
-                              KDTree<org.naviqore.timetable.model.Stop> spatialStopIndex, WalkCalculator walkCalculator,
-                              RaptorAlgorithm raptor) {
-        this(config, schedule, spatialStopIndex, walkCalculator, raptor, RealtimeTrips.NONE,
-                new TravelModeIndex(schedule));
-    }
-
     /**
      * @param realtimeTrips   the realtime trips the router runs beside the scheduled trips.
      * @param travelModeIndex the travel modes of the timetable, numbered as the router numbers them.

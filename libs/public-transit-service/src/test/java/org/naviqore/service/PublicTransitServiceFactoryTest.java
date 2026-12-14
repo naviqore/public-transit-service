@@ -97,7 +97,7 @@ class PublicTransitServiceFactoryTest {
     @Test
     void shouldListDepartures() throws StopNotFoundException {
         List<StopTime> departures = service.getStopTimes(service.getStopById("B"), at(7, 0), at(10, 0),
-                TimeType.DEPARTURE, StopScope.STRICT);
+                TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.REALTIME);
 
         assertThat(departures).extracting(StopTime::getDepartureTime).containsExactly(at(8, 11), at(9, 11));
     }

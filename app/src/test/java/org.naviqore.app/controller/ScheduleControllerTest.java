@@ -77,7 +77,6 @@ public class ScheduleControllerTest {
             org.naviqore.app.dto.ScheduleInfo scheduleInfo = scheduleController.getScheduleInfo();
             assertEquals(hasWheelchairAccessible, scheduleInfo.isHasWheelchairAccessible());
             assertEquals(hasBikeAllowed, scheduleInfo.isHasBikeAllowed());
-            assertEquals(hasTravelModes, scheduleInfo.isHasTravelModes());
             assertEquals(hasTravelModes, !scheduleInfo.getTravelModes().isEmpty());
             assertEquals(expStartDate, scheduleInfo.getScheduleValidity().getStartDate());
             assertEquals(expEndDate, scheduleInfo.getScheduleValidity().getEndDate());
@@ -113,14 +112,12 @@ public class ScheduleControllerTest {
         }
 
         @Test
-        void shouldLeaveOutTheStateTheServiceDoesNotTell() {
+        void shouldLeaveOutTheVersionAndTheRealtimeUpdateTheServiceDoesNotHave() {
             FakePublicTransitService fakeService = new FakePublicTransitService();
-            fakeService.setScheduleLoadedAt(null);
 
             org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
 
             assertNull(scheduleInfo.getScheduleVersion());
-            assertNull(scheduleInfo.getScheduleLoadedAt());
             assertNull(scheduleInfo.getRealtimeUpdatedAt());
         }
     }

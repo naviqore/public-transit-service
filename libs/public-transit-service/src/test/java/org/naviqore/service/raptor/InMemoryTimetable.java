@@ -85,6 +85,11 @@ public class InMemoryTimetable implements Timetable {
     }
 
     @Override
+    public Optional<String> getVersion() {
+        return Optional.empty();
+    }
+
+    @Override
     public LocalDate getStartDate() {
         return START_DATE;
     }
@@ -239,6 +244,11 @@ public class InMemoryTimetable implements Timetable {
 
     private record InMemoryStopTime(Stop stop, Trip trip, ServiceDayTime arrival,
                                     ServiceDayTime departure) implements StopTime {
+
+        @Override
+        public OptionalInt stopSequence() {
+            return OptionalInt.empty();
+        }
 
         @Override
         public PickupDropOffType pickupType() {

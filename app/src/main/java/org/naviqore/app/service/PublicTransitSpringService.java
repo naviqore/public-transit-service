@@ -143,7 +143,7 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     }
 
     @Override
-    public Optional<Instant> getScheduleLoadedAt() {
+    public Instant getScheduleLoadedAt() {
         return delegate.getScheduleLoadedAt();
     }
 
@@ -160,11 +160,6 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     @Override
     public boolean hasBikeAllowed() {
         return delegate.hasBikeAllowed();
-    }
-
-    @Override
-    public boolean hasTravelModes() {
-        return delegate.hasTravelModes();
     }
 
     @Override
@@ -185,12 +180,6 @@ public class PublicTransitSpringService implements PublicTransitService, Schedul
     @Override
     public List<Stop> getNearestStops(GeoCoordinate location, int radius) {
         return delegate.getNearestStops(location, radius);
-    }
-
-    @Override
-    public List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                       StopScope stopScope) {
-        return delegate.getStopTimes(stop, from, to, timeType, stopScope);
     }
 
     @Override

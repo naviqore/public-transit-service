@@ -25,9 +25,7 @@ public interface StopTime {
      *
      * @return the stop sequence, or empty if the timetable does not know it
      */
-    default OptionalInt stopSequence() {
-        return OptionalInt.empty();
-    }
+    OptionalInt stopSequence();
 
     /**
      * Retrieves whether passengers can board the trip at the stop.

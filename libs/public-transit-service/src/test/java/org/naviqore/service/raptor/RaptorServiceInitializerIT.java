@@ -33,7 +33,7 @@ class RaptorServiceInitializerIT {
         RaptorService service = initializer.get();
 
         assertNotNull(service);
-        assertTrue(service.hasTravelModes());
+        assertFalse(service.getTravelModes().isEmpty());
         assertFalse(service.hasWheelchairAccessible());
         assertFalse(service.hasBikeAllowed());
     }

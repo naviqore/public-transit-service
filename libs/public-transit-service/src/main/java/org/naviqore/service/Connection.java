@@ -38,9 +38,7 @@ public interface Connection {
      *
      * @return the expected time, or empty if its first ride has no expected departure or it has no ride
      */
-    default Optional<OffsetDateTime> getExpectedDepartureTime() {
-        return Optional.empty();
-    }
+    Optional<OffsetDateTime> getExpectedDepartureTime();
 
     /**
      * The time the connection reaches its destination as expected: shifted as its last ride arrives. That ride has no
@@ -48,8 +46,6 @@ public interface Connection {
      *
      * @return the expected time, or empty if its last ride has no expected arrival or it has no ride
      */
-    default Optional<OffsetDateTime> getExpectedArrivalTime() {
-        return Optional.empty();
-    }
+    Optional<OffsetDateTime> getExpectedArrivalTime();
 
 }
