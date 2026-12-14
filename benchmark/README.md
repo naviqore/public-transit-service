@@ -55,11 +55,11 @@ version applies them to its service after building it, one after the other, as a
 and the log shows how long each update took; `load` also shows the heap after each. The workloads then query the day
 of the last update, in the hours after it (see below), and the answers show the expected times. A feed refers to the
 trips of the static feed it was published with: pass that one with `--feed`. Each version needs a subject that applies
-realtime updates, as that of 5.1 and later; a version whose subject does not, such as one before 5.1, fails with
+realtime updates, as that of 6.0 and later; a version whose subject does not, such as one before 6.0, fails with
 `--realtime`.
 
 ```bash
-benchmark/bench.sh compare main --feed switzerland.zip --realtime feed-1.pb    # main of 5.1 or later
+benchmark/bench.sh compare main --feed switzerland.zip --realtime feed-1.pb    # main of 6.0 or later
 benchmark/bench.sh load --feed switzerland.zip --realtime feed-1.pb,feed-2.pb,feed-3.pb
 ```
 

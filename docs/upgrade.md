@@ -1,72 +1,30 @@
 # Upgrading from 5.x to 6.0
 
-Version 6.0 makes the travel modes data of the timetable: instead of a fixed list, a timetable lists its own travel
-modes, each with an id, a name in the language of the timetable and a category, so that it can have travel modes such
-as an express train beside a regional one, and a client offers those the schedule has. A GTFS feed has the travel modes
-of 5.x, with their names as ids, so that `travelModes=BUS` chooses the buses as before. How the service and the router
-apply them is described in [routing.md](routing.md#travel-modes).
-
-## REST API
-
-Breaking: a route gives its travel mode as an object, whose `id` is the string of 5.x.
-
-| Request or answer               | 5.x                       | 6.0                                                          |
-|---------------------------------|---------------------------|--------------------------------------------------------------|
-| `travelMode` of a route         | a string, such as `"BUS"` | an object, `{"id": "BUS", "name": "Bus", "category": "BUS"}` |
-| `travelModes` of `/routing/...` | values of a fixed list    | ids of `travelModes` of `GET /schedule`                      |
-| `GET /schedule`                 | –                         | `travelModes`, of the routes with trips                      |
-
-A request with a travel mode that is not one of the schedule is refused with 400 `invalid-parameters`, which names the
-travel modes of the schedule; 5.x refused a value not in its list with `type-mismatch`. A service that does not support
-travel modes (`supportsTravelModes` of `GET /routing`) refuses any with `unsupported-routing-feature`, also all of them,
-which 5.x took as none. The category is one of `BUS`, `TRAM`, `RAIL`, `SHIP`, `SUBWAY`, `AERIAL_LIFT`, `FUNICULAR`,
-`COACH`, `AIR` and `OTHER`; a client that showed the travel mode of 5.x shows the category, or the name.
-
-## Libraries
-
-| 5.x                                                         | 6.0                                                                          |
-|-------------------------------------------------------------|------------------------------------------------------------------------------|
-| `org.naviqore.timetable.type.TravelMode`, an enum           | a record of `id`, `name` and `category`, a `TravelModeCategory`              |
-| –                                                           | `Timetable.getTravelModes()`                                                 |
-| `org.naviqore.service.TravelMode`, an enum                  | a record of `id`, `name` and `category`, a `TravelModeCategory`              |
-| –                                                           | `ScheduleInformationService.getTravelModes()`                                |
-| `ConnectionQueryConfig.travelModes`, an `EnumSet`           | a `Set` of ids, empty for all                                                |
-| `org.naviqore.raptor.TravelMode`                            | removed; the router numbers the travel modes                                 |
-| `QueryConfig.travelModes`, an `EnumSet`                     | a bit mask, a `long`, `ALL_TRAVEL_MODES` for all                             |
-| `QueryConfig.needsTravelModeFiltering()`                    | `QueryConfig.allowsTravelMode(int)`                                          |
-| `TimetableTripMaskProvider(timetable, cacheSize, strategy)` | `TimetableTripMaskProvider(timetable, travelModeIndex, cacheSize, strategy)` |
-| `TypeMapper.map(ConnectionQueryConfig)`                     | `TypeMapper.map(ConnectionQueryConfig, TravelModeIndex)`                     |
-
-An implementation of `Timetable` gives its travel modes in the order to list them in, with ids of its own, which are
-unique, and among them the travel mode of each route; the service refuses a timetable whose routes with trips have more
-than 64. `GtfsTravelModes` of `naviqore-gtfs` holds the travel modes of GTFS. A query of the service with a travel mode
-that is not one of `ScheduleInformationService.getTravelModes()` fails with a `ConnectionRoutingException`.
-`TravelModeIndex` of the service numbers the travel modes for the router: the number of the travel mode of a trip is
-what `RealtimeLayer.Builder.addTrip` takes.
-
-# Upgrading from 5.0 to 5.1
-
-Version 5.1 adds GTFS Realtime trip updates: the service routes with the expected times of a realtime feed and answers
-with them beside the planned times. Without a realtime feed, which is the default, the application and the libraries
-answer as in 5.0, except for linked trips over midnight and walks when the clocks change, see Routing below, and the
-order of the stop times of a trip at the same time, see Application. How the service applies an update is described in
-[routing.md](routing.md#realtime).
+Version 6.0 adds GTFS Realtime trip updates and makes the travel modes data of the timetable. The service routes with
+the expected times of a realtime feed and answers with them beside the planned times; without a realtime feed, which is
+the default, it answers as 5.x, except for the travel modes, linked trips over midnight and walks when the clocks
+change, see Routing below, and the order of the stop times of a trip at the same time, see Application. Instead of a
+fixed list, a timetable lists its own travel modes, each with an id, a name in the language of the timetable and a
+category, so that it can have travel modes such as an express train beside a regional one, and a client offers those
+the schedule has. A GTFS feed has the travel modes of 5.x, with their names as ids, so that `travelModes=BUS` chooses
+the buses as before. How the service applies a realtime update and the travel modes is described in
+[routing.md](routing.md#realtime) and [routing.md](routing.md#travel-modes).
 
 ## Routing
 
 A vehicle continues as the linked trip of the next service day, by an in-seat transfer (`transfer_type` 4), only if that
-trip leaves less than 12 hours after the vehicle arrives; 5.0 took it up to 24 hours later. GTFS has a linked trip leave
+trip leaves less than 12 hours after the vehicle arrives; 5.x took it up to 24 hours later. GTFS has a linked trip leave
 close to the arrival, so the trip of the next day leaving about a day later is another vehicle, also when a realtime
 update has the vehicle arrive later than that trip leaves, as when the trip of its own day is canceled. A linked trip of
 the next day that leaves 12 hours or more after the arrival is changed to by the next transfer rule, see
 [routing.md](routing.md#transfer-rules).
 
 A walk to the first ride or from the last ride of a connection, and the departure or arrival of the connection, is given
-on the clock of the agency of the ride at its instant, as the ride is: in 5.0, a walk to a ride that leaves just after
+on the clock of the agency of the ride at its instant, as the ride is: in 5.x, a walk to a ride that leaves just after
 the clocks go forward gave its departure on the clock after the change, a time the clock did not show, and a walk from a
 ride that arrives just before they go back gave its arrival on the clock before the change.
 
-Without realtime data, a query does a little more work than in 5.0, as the service looks up for each ride whether it has
+Without realtime data, a query does a little more work than in 5.x, as the service looks up for each ride whether it has
 realtime data, so it may take a few percent longer, most of all an isoline, which maps tens of thousands of rides.
 
 ## Application
@@ -74,13 +32,13 @@ realtime data, so it may take a few percent longer, most of all an isoline, whic
 Three properties configure the realtime feed; without `naviqore.gtfs.realtime.uri`, the application has no realtime
 updates.
 
-| 5.1 property                           | 5.1 variable                           | Default                          |
+| 6.0 property                           | 6.0 variable                           | Default                          |
 |----------------------------------------|----------------------------------------|----------------------------------|
 | `naviqore.gtfs.realtime.uri`           | `NAVIQORE_GTFS_REALTIME_URI`           | empty, no realtime updates       |
 | `naviqore.gtfs.realtime.authorization` | `NAVIQORE_GTFS_REALTIME_AUTHORIZATION` | empty, no `Authorization` header |
 | `naviqore.gtfs.realtime.update-cron`   | `NAVIQORE_GTFS_REALTIME_UPDATE_CRON`   | `0 * * * * *`, every minute      |
 
-The static feed is read as in 5.0, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
+The static feed is read as in 5.x, except that `stop_times.txt` must have the `stop_sequence` column, as GTFS requires,
 with values that are not negative: a feed without it is refused. The stop times of a trip that leave at the same time
 are in the order of their `stop_sequence`, not of the file, if it is below 65 535. A download of the feed from a URL has
 to connect and receive the response headers within a minute and be done within half an hour, so that a connection that
@@ -89,38 +47,80 @@ realtime updates go on while the static feed is downloaded and read.
 
 ## REST API
 
-Not breaking: an answer without realtime data has the fields of 5.0 with the same values, except for linked trips over
-midnight and walks when the clocks change (see Routing) and the stop times of a trip at the same time (see Application),
-and the fields 5.1 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false, the expected times are
-absent, and `GET /schedule` has `scheduleLoadedAt` if the service tells it, as the service of the application does,
-and `scheduleVersion` if the static feed has a version.
+Breaking: a route gives its travel mode as an object, whose `id` is the string of 5.x, and `GET /schedule` lists the
+travel modes instead of telling whether there are any.
+
+| Request or answer               | 5.x                       | 6.0                                                          |
+|---------------------------------|---------------------------|--------------------------------------------------------------|
+| `travelMode` of a route         | a string, such as `"BUS"` | an object, `{"id": "BUS", "name": "Bus", "category": "BUS"}` |
+| `travelModes` of `/routing/...` | values of a fixed list    | ids of `travelModes` of `GET /schedule`                      |
+| `GET /schedule`                 | `hasTravelModes`          | `travelModes`, of the routes with trips                      |
+
+A request with a travel mode that is not one of the schedule is refused with 400 `invalid-parameters`, which names the
+travel modes of the schedule; 5.x refused a value not in its list with `type-mismatch`. A service that does not support
+travel modes (`supportsTravelModes` of `GET /routing`) refuses any with `unsupported-routing-feature`, also all of them,
+which 5.x took as none. The category is one of `BUS`, `TRAM`, `RAIL`, `SHIP`, `SUBWAY`, `AERIAL_LIFT`, `FUNICULAR`,
+`COACH`, `AIR` and `OTHER`; a client that showed the travel mode of 5.x shows the category, or the name.
+
+Otherwise, an answer without realtime data has the fields of 5.x with the same values, except for linked trips over
+midnight and walks when the clocks change (see Routing) and the stop times of a trip at the same time (see
+Application), and the fields 6.0 adds: a trip has `realtime` and `canceled`, a stop time `skipped`, all false, the
+expected times are absent, and `GET /schedule` has `scheduleLoadedAt` and, if the static feed has a version,
+`scheduleVersion`.
 
 - Stop times, legs, connections and the stops of isolines have `expectedDepartureTime` and `expectedArrivalTime` where
   their trip has realtime data on the stop; a trip tells whether it has an update and whether it is canceled, and a stop
   time whether its trip skips the stop.
 - Connections, isolines and the stop times of a stop take `realtimeMode`: `REALTIME`, the default, or `SCHEDULED`, which
   leaves the realtime data out for the query. A service with a realtime feed applies it without the parameter.
-- `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and `realtimeUpdatedAt`, each where the service has it.
+- `GET /schedule` gives `scheduleVersion`, `scheduleLoadedAt` and, if the service answers with a realtime update,
+  `realtimeUpdatedAt`.
 
 ## Libraries
 
-Compatible with 5.0: the constructors and methods of 5.0 stay, and a method added to an interface has a default for
-implementations of 5.0, which have no realtime data. One class of the service changed beyond that:
-`RaptorServiceInitializer` lost the constructor Lombok generated from its fields, as it now builds its router itself, so
-it is built from a `ServiceConfig`. The record `StopTime` of `naviqore-gtfs` has the stop sequence as a component of its
-own, `packedStopSequence`: a record pattern of 5.0 does not compile, and two stop times that differ in it only are not
-equal; a stop time built with a constructor of 5.0 has none, `NO_STOP_SEQUENCE`.
+The interfaces of the service and the timetable have methods without a default, which an implementation of its own
+implements, and the constructors and methods they replace are removed.
+
+| 5.x                                                                       | 6.0                                                                           |
+|---------------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| `org.naviqore.timetable.type.TravelMode`, an enum                         | a record of `id`, `name` and `category`, a `TravelModeCategory`               |
+| –                                                                         | `Timetable.getTravelModes()`, `getVersion()`                                  |
+| –                                                                         | `StopTime.stopSequence()` of the timetable                                    |
+| `org.naviqore.service.TravelMode`, an enum                                | a record of `id`, `name` and `category`, a `TravelModeCategory`               |
+| `ScheduleInformationService.hasTravelModes()`                             | removed, see `getTravelModes()`                                               |
+| –                                                                         | `ScheduleInformationService.getScheduleVersion()`, `getScheduleLoadedAt()`    |
+| –                                                                         | `ScheduleInformationService.getRealtimeUpdatedAt()`                           |
+| `ScheduleInformationService.getStopTimes(..., stopScope)`                 | `getStopTimes(..., stopScope, realtimeMode)`                                  |
+| –                                                                         | `PublicTransitService.withRealtime()`                                         |
+| –                                                                         | the expected times of `StopTime`, `Connection`, `Walk`, `Transfer`            |
+| –                                                                         | `StopTime.isSkipped()`, `Trip.isRealtime()`, `Trip.isCanceled()`              |
+| `ConnectionQueryConfig.travelModes`, an `EnumSet`                         | a `Set` of ids, empty for all; and `realtimeMode`                             |
+| `ServiceConfig(timetableRepository, ...)`                                 | `ServiceConfig(timetableRepository, realtimeRepository, ...)`, or its builder |
+| `RaptorServiceInitializer`, built from its fields                         | `RaptorServiceInitializer(ServiceConfig)`                                     |
+| `RoutingQueryFacade(config, schedule, stopIndex, walkCalculator, raptor)` | with `realtimeTrips` and `travelModeIndex`                                    |
+| `TimetableTripMaskProvider(timetable, cacheSize, strategy)`               | `TimetableTripMaskProvider(timetable, travelModeIndex, cacheSize, strategy)`  |
+| `TypeMapper.map(ConnectionQueryConfig)`                                   | `TypeMapper.map(ConnectionQueryConfig, TravelModeIndex)`                      |
+| `org.naviqore.raptor.TravelMode`                                          | removed; the router numbers the travel modes                                  |
+| `QueryConfig.travelModes`, an `EnumSet`                                   | a bit mask, a `long`, `ALL_TRAVEL_MODES` for all; and `realtime`              |
+| `QueryConfig.needsTravelModeFiltering()`                                  | `QueryConfig.allowsTravelMode(int)`                                           |
+| `StopTime` of `naviqore-gtfs`, a record without the stop sequence         | a record with `packedStopSequence`                                            |
 
 - `org.naviqore.timetable.realtime` holds a realtime update of a timetable (`RealtimeUpdate`, `TripUpdate`,
   `StopTimeUpdate`), which `GtfsRealtimeReader` of `naviqore-gtfs` reads from a feed.
 - The service takes a `RealtimeRepository` in its `ServiceConfig` and builds itself anew with the current update by
-  `PublicTransitService.withRealtime()`. `ScheduleInformationService` gives the version of the schedule, when it was
-  loaded and when the realtime feed created the update the service answers with.
-- Stop times, legs, connections, walks and transfers of the service have expected times (`getExpected...()`, as
-  `Optional`), a stop time `isSkipped()`, a trip `isRealtime()` and `isCanceled()`. `ConnectionQueryConfig` has
-  `realtimeMode`, and `getStopTimes` takes a `RealtimeMode`; its signature of 5.0 means `REALTIME`.
-- A stop time of the timetable has its stop sequence (`stopSequence()`), which a GTFS stop time keeps up to 65 534, and
-  a timetable its version (`getVersion()`). The router's `QueryConfig` has `realtime`.
+  `PublicTransitService.withRealtime()`, which a service without realtime updates refuses with an
+  `UnsupportedOperationException`. `ScheduleInformationService` gives the version of the schedule, when it was loaded
+  and when the realtime feed created the update the service answers with.
+- An implementation of `Timetable` gives its version, or none, and the stop sequence of each stop time, or none, and
+  its travel modes in the order to list them in, with ids of its own, which are unique, and among them the travel mode
+  of each route; the service refuses a timetable whose routes with trips have more than 64. `GtfsTravelModes` of
+  `naviqore-gtfs` holds the travel modes of GTFS.
+- A query of the service with a travel mode that is not one of `ScheduleInformationService.getTravelModes()` fails with
+  a `ConnectionRoutingException`. `TravelModeIndex` of the service numbers the travel modes for the router: the number
+  of the travel mode of a trip is what `RealtimeLayer.Builder.addTrip` takes.
+- The record `StopTime` of `naviqore-gtfs` keeps the stop sequence up to 65 534 in a component of its own,
+  `packedStopSequence`: a record pattern of 5.x does not compile, and two stop times that differ in it only are not
+  equal; `GtfsScheduleBuilder.addStopTime` without a stop sequence adds a stop time with none, `NO_STOP_SEQUENCE`.
 
 # Upgrading from 4.x to 5.0
 
