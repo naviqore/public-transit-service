@@ -36,14 +36,14 @@ class IsolineGeoSource extends IsolineQueryTemplate<GeoCoordinate> {
                                                         org.naviqore.raptor.Connection connection) {
         RoutingQueryUtils.Mile firstMile = utils.createFirstWalk(source, connection.getFromStopId(),
                 connection.getDepartureTime());
-        return utils.composeConnection(firstMile, connection, RoutingQueryUtils.Mile.NONE, trips);
+        return compose(firstMile, connection, RoutingQueryUtils.Mile.NONE);
     }
 
     @Override
     protected Connection postprocessArrivalConnection(GeoCoordinate source, org.naviqore.raptor.Connection connection) {
         RoutingQueryUtils.Mile lastMile = utils.createLastWalk(source, connection.getToStopId(),
                 connection.getArrivalTime());
-        return utils.composeConnection(RoutingQueryUtils.Mile.NONE, connection, lastMile, trips);
+        return compose(RoutingQueryUtils.Mile.NONE, connection, lastMile);
     }
 
 }

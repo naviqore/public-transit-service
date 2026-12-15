@@ -39,6 +39,8 @@ public class GtfsScheduleBuilder {
     private final Map<String, Trip> trips = new HashMap<>();
     private final Map<String, List<Stop>> parents = new HashMap<>();
 
+    private @Nullable String feedVersion;
+    private boolean hasFeedInfo = false;
     private boolean built = false;
 
     private static boolean linksTrips(TransferType transferType) {
@@ -82,6 +84,23 @@ public class GtfsScheduleBuilder {
                     String.format("Transfer names stop %s of location type %s, which is neither a stop nor a station",
                             stop.getId(), locationType.name()));
         }
+    }
+
+    /**
+     * Sets the version of the feed, the feed_version of its only record of feed_info.txt.
+     *
+     * @param version the version, or null if the feed does not name it
+     * @throws IllegalArgumentException if the feed info is set already
+     */
+    public GtfsScheduleBuilder setFeedVersion(@Nullable String version) {
+        checkNotBuilt();
+        if (hasFeedInfo) {
+            throw new IllegalArgumentException("Feed info already exists");
+        }
+        log.debug("Setting feed version {}", version);
+        feedVersion = version;
+        hasFeedInfo = true;
+        return this;
     }
 
     public GtfsScheduleBuilder addAgency(String id, String name, String url, ZoneId timezone) {
@@ -203,6 +222,18 @@ public class GtfsScheduleBuilder {
     public GtfsScheduleBuilder addStopTime(String tripId, String stopId, ServiceDayTime arrival,
                                            ServiceDayTime departure, PickupDropOffType pickupType,
                                            PickupDropOffType dropOffType) {
+        return addStopTime(tripId, stopId, StopTime.NO_STOP_SEQUENCE, arrival, departure, pickupType, dropOffType);
+    }
+
+    /**
+     * Adds a stop time of a trip.
+     *
+     * @param stopSequence the stop sequence, which the schedule does not keep from {@link StopTime#NO_STOP_SEQUENCE}
+     *                     on.
+     */
+    public GtfsScheduleBuilder addStopTime(String tripId, String stopId, int stopSequence, ServiceDayTime arrival,
+                                           ServiceDayTime departure, PickupDropOffType pickupType,
+                                           PickupDropOffType dropOffType) {
         checkNotBuilt();
         Trip trip = trips.get(tripId);
         if (trip == null) {
@@ -214,7 +245,7 @@ public class GtfsScheduleBuilder {
         }
         log.debug("Adding stop time at {} to trip {} ({}-{})", stopId, tripId, arrival, departure);
         StopTime stopTime = new StopTime(stop, trip, serviceDayTimeCache.getOrAdd(arrival),
-                serviceDayTimeCache.getOrAdd(departure), pickupType, dropOffType);
+                serviceDayTimeCache.getOrAdd(departure), pickupType, dropOffType, stopSequence);
         stop.addStopTime(stopTime);
         trip.addStopTime(stopTime);
         return this;
@@ -348,7 +379,7 @@ public class GtfsScheduleBuilder {
         routes.values().parallelStream().forEach(Initializable::initialize);
         calendars.values().parallelStream().forEach(Initializable::initialize);
 
-        GtfsSchedule schedule = new GtfsSchedule(agencies, calendars, stops, routes, trips);
+        GtfsSchedule schedule = new GtfsSchedule(feedVersion, agencies, calendars, stops, routes, trips);
         clear();
         built = true;
 
@@ -381,6 +412,8 @@ public class GtfsScheduleBuilder {
 
     private void clear() {
         log.debug("Clearing cache and maps of the builder");
+        feedVersion = null;
+        hasFeedInfo = false;
         localDateCache.clear();
         serviceDayTimeCache.clear();
         agencies.clear();

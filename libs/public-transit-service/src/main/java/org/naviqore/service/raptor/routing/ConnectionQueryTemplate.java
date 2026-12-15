@@ -8,11 +8,15 @@ import org.naviqore.service.LegType;
 import org.naviqore.service.TimeType;
 import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.exception.ConnectionRoutingException;
+import org.naviqore.service.raptor.TypeMapper;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+
+import static org.naviqore.service.raptor.routing.RoutingQueryUtils.getRoutedArrivalTime;
+import static org.naviqore.service.raptor.routing.RoutingQueryUtils.getRoutedDepartureTime;
 
 /**
  * Template for executing a connection query between a source and a target location, encapsulating common logic and
@@ -46,6 +50,11 @@ abstract class ConnectionQueryTemplate<S, T> {
     private final boolean allowTargetTransfers;
 
     /**
+     * The trips the connections of this query ride, mapped once each instead of once per ride.
+     */
+    private final TypeMapper.Trips trips = new TypeMapper.Trips();
+
+    /**
      * Keeps the connections of several searches that no other one beats: a later search finds a connection again, or
      * one that arrives no earlier (leaves no later, for an arrival query) with no fewer rides than one found before. Of
      * two that are equal in both, the shorter one stays.
@@ -68,8 +77,8 @@ abstract class ConnectionQueryTemplate<S, T> {
 
     private static boolean beats(Connection connection, Connection other, boolean forward, boolean first) {
         // the time at the target of the search, then the time at its source: positive if the connection is better
-        int byDeparture = connection.getDepartureTime().compareTo(other.getDepartureTime());
-        int byArrival = other.getArrivalTime().compareTo(connection.getArrivalTime());
+        int byDeparture = getRoutedDepartureTime(connection).compareTo(getRoutedDepartureTime(other));
+        int byArrival = getRoutedArrivalTime(other).compareTo(getRoutedArrivalTime(connection));
         int atTarget = forward ? byArrival : byDeparture;
         int atSource = forward ? byDeparture : byArrival;
         int rides = Long.compare(rides(other), rides(connection));
@@ -106,9 +115,9 @@ abstract class ConnectionQueryTemplate<S, T> {
                                              List<Connection> connections, boolean forward) {
         int rides = raptorConnection.getRouteLegs().size();
         for (Connection connection : connections) {
-            boolean sooner = forward ? connection.getArrivalTime()
-                    .isBefore(raptorConnection.getArrivalTime()) : connection.getDepartureTime()
-                    .isAfter(raptorConnection.getDepartureTime());
+            boolean sooner = forward ? getRoutedArrivalTime(connection).isBefore(
+                    raptorConnection.getArrivalTime()) : getRoutedDepartureTime(connection).isAfter(
+                    raptorConnection.getDepartureTime());
             if (sooner && rides(connection) <= rides) {
                 return true;
             }
@@ -127,8 +136,8 @@ abstract class ConnectionQueryTemplate<S, T> {
     private static boolean isSettled(List<Connection> connections, long fewestRides, OffsetDateTime searchedTo,
                                      boolean forward) {
         for (Connection connection : connections) {
-            boolean reached = forward ? !connection.getArrivalTime()
-                    .isAfter(searchedTo) : !connection.getDepartureTime().isBefore(searchedTo);
+            boolean reached = forward ? !getRoutedArrivalTime(connection).isAfter(searchedTo) : !getRoutedDepartureTime(
+                    connection).isBefore(searchedTo);
             if (reached && rides(connection) <= fewestRides) {
                 return true;
             }
@@ -235,8 +244,8 @@ abstract class ConnectionQueryTemplate<S, T> {
                 }
 
                 int limit = queryConfig.getMaximumTravelDuration();
-                OffsetDateTime withinLimit = forward ? serviceConnection.getArrivalTime()
-                        .minusSeconds(limit) : serviceConnection.getDepartureTime().plusSeconds(limit);
+                OffsetDateTime withinLimit = forward ? getRoutedArrivalTime(serviceConnection).minusSeconds(
+                        limit) : getRoutedDepartureTime(serviceConnection).plusSeconds(limit);
                 boolean sooner = withinLimitFrom == null || (forward ? withinLimit.isBefore(
                         withinLimitFrom) : withinLimit.isAfter(withinLimitFrom));
                 if (sooner) {
@@ -358,6 +367,14 @@ abstract class ConnectionQueryTemplate<S, T> {
         return shifted;
     }
 
+    /**
+     * Composes a connection of this query from a connection of the router and its first and last mile.
+     */
+    protected Connection compose(RoutingQueryUtils.Mile firstMile, org.naviqore.raptor.Connection connection,
+                                 RoutingQueryUtils.Mile lastMile) {
+        return utils.composeConnection(firstMile, connection, lastMile, queryConfig, trips);
+    }
+
     private Connection postprocess(org.naviqore.raptor.Connection raptorConnection) {
         return switch (timeType) {
             case ARRIVAL -> postprocessArrivalConnection(source, raptorConnection, target);
@@ -367,9 +384,12 @@ abstract class ConnectionQueryTemplate<S, T> {
 
     private List<Connection> sortConnectionsBasedOnTimeType(List<Connection> connections) {
         return switch (timeType) {
-            case DEPARTURE -> connections.stream().sorted(Comparator.comparing(Connection::getDepartureTime)).toList();
-            case ARRIVAL ->
-                    connections.stream().sorted(Comparator.comparing(Connection::getArrivalTime).reversed()).toList();
+            case DEPARTURE -> connections.stream()
+                    .sorted(Comparator.comparing(RoutingQueryUtils::getRoutedDepartureTime))
+                    .toList();
+            case ARRIVAL -> connections.stream()
+                    .sorted(Comparator.comparing(RoutingQueryUtils::getRoutedArrivalTime).reversed())
+                    .toList();
         };
     }
 

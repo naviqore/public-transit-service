@@ -13,6 +13,7 @@ import org.naviqore.app.exception.StopNotFoundException;
 import org.naviqore.app.exception.ValidationException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -111,14 +112,14 @@ public class RoutingControllerTest {
                                     OffsetDateTime departureDateTime) throws org.naviqore.service.exception.ConnectionRoutingException {
         return routingController.getConnections(sourceStopId, sourceLatitude, sourceLongitude, targetStopId,
                 targetLatitude, targetLongitude, departureDateTime, TimeType.DEPARTURE, 0, null, null, null, 0, false,
-                false, null);
+                false, null, RealtimeMode.REALTIME);
     }
 
     List<StopConnection> getIsolines(String sourceStopId, Double sourceLatitude, Double sourceLongitude,
                                      OffsetDateTime departureDateTime, TimeType timeType,
                                      boolean returnConnections) throws org.naviqore.service.exception.ConnectionRoutingException {
         return routingController.getIsolines(sourceStopId, sourceLatitude, sourceLongitude, departureDateTime, timeType,
-                0, null, null, null, 0, false, false, null, returnConnections);
+                0, null, null, null, 0, false, false, null, RealtimeMode.REALTIME, returnConnections);
     }
 
     @Nested
@@ -138,6 +139,39 @@ public class RoutingControllerTest {
                     departureDateTime);
 
             assertNotNull(connections);
+        }
+
+        @Test
+        void testRealtimeModeIsPassedToTheService() throws org.naviqore.service.exception.ConnectionRoutingException {
+            routingController.getConnections("A", null, null, "G", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
+                    0, null, null, null, 0, false, false, null, RealtimeMode.OFF);
+
+            assertNotNull(fakeService.getLastConfig());
+            assertEquals(org.naviqore.service.RealtimeMode.OFF, fakeService.getLastConfig().getRealtimeMode());
+        }
+
+        @Test
+        void testExpectedTimesBesideThePlannedOnes() throws org.naviqore.service.exception.ConnectionRoutingException {
+            fakeService.setDelay(Duration.ofMinutes(3));
+
+            List<Connection> connections = getConnections("A", null, null, "G", null, null, OffsetDateTime.now());
+
+            assertFalse(connections.isEmpty());
+            for (Connection connection : connections) {
+                assertEquals(connection.getDepartureTime().plusMinutes(3), connection.getExpectedDepartureTime());
+                assertEquals(connection.getArrivalTime().plusMinutes(3), connection.getExpectedArrivalTime());
+            }
+        }
+
+        @Test
+        void testNoExpectedTimesWithoutRealtime() throws org.naviqore.service.exception.ConnectionRoutingException {
+            List<Connection> connections = getConnections("A", null, null, "G", null, null, OffsetDateTime.now());
+
+            assertFalse(connections.isEmpty());
+            for (Connection connection : connections) {
+                assertNull(connection.getExpectedDepartureTime());
+                assertNull(connection.getExpectedArrivalTime());
+            }
         }
 
         @Test
@@ -251,13 +285,13 @@ public class RoutingControllerTest {
             if (errorMessage == null) {
                 routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(), TimeType.DEPARTURE,
                         timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration, minTransferDuration,
-                        wheelchairAccessible, bikeAllowed, travelModes);
+                        wheelchairAccessible, bikeAllowed, travelModes, RealtimeMode.REALTIME);
             } else {
                 ValidationException exception = assertThrows(ValidationException.class,
                         () -> routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(),
                                 TimeType.DEPARTURE, timeWindowDuration, maxWalkDuration, maxTransfers,
-                                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed,
-                                travelModes));
+                                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes,
+                                RealtimeMode.REALTIME));
                 assertEquals(errorMessage, exception.getMessage());
             }
         }
@@ -276,7 +310,7 @@ public class RoutingControllerTest {
             OffsetDateTime time = OffsetDateTime.now();
 
             List<StopConnection> stopConnections = routingController.getIsolines(sourceStopId, null, null, time,
-                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, false);
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.REALTIME, false);
 
             assertNotNull(stopConnections);
 
@@ -292,12 +326,29 @@ public class RoutingControllerTest {
         }
 
         @Test
+        void testExpectedTimesToAStop() throws org.naviqore.service.exception.ConnectionRoutingException {
+            fakeService.setDelay(Duration.ofMinutes(3));
+
+            List<StopConnection> stopConnections = routingController.getIsolines("A", null, null, null,
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.OFF, false);
+
+            assertFalse(stopConnections.isEmpty());
+            assertNotNull(fakeService.getLastConfig());
+            assertEquals(org.naviqore.service.RealtimeMode.OFF, fakeService.getLastConfig().getRealtimeMode());
+            for (StopConnection stopConnection : stopConnections) {
+                assertEquals(stopConnection.getDepartureTime().plusMinutes(3),
+                        stopConnection.getExpectedDepartureTime());
+                assertEquals(stopConnection.getArrivalTime().plusMinutes(3), stopConnection.getExpectedArrivalTime());
+            }
+        }
+
+        @Test
         void testFromStopReturnConnectionsTrue() throws org.naviqore.service.exception.ConnectionRoutingException {
             String sourceStopId = "A";
             OffsetDateTime expectedStartTime = OffsetDateTime.now();
 
             List<StopConnection> stopConnections = routingController.getIsolines(sourceStopId, null, null, null,
-                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, true);
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.REALTIME, true);
 
             assertNotNull(stopConnections);
 
@@ -558,12 +609,13 @@ public class RoutingControllerTest {
             if (errorMessage == null) {
                 routingController.getIsolines("A", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
                         timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration, minTransferDuration,
-                        wheelchairAccessible, bikeAllowed, travelModes, false);
+                        wheelchairAccessible, bikeAllowed, travelModes, RealtimeMode.REALTIME, false);
             } else {
                 ValidationException exception = assertThrows(ValidationException.class,
                         () -> routingController.getIsolines("A", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
                                 timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration,
-                                minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, false));
+                                minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes,
+                                RealtimeMode.REALTIME, false));
                 assertEquals(errorMessage, exception.getMessage());
             }
         }

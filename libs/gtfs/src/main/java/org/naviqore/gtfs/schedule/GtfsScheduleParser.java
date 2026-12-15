@@ -43,12 +43,12 @@ class GtfsScheduleParser {
             DayOfWeek.TUESDAY, "wednesday", DayOfWeek.WEDNESDAY, "thursday", DayOfWeek.THURSDAY, "friday",
             DayOfWeek.FRIDAY, "saturday", DayOfWeek.SATURDAY, "sunday", DayOfWeek.SUNDAY);
     private static final EnumMap<GtfsScheduleFile, Reader> READERS = new EnumMap<>(
-            Map.of(GtfsScheduleFile.AGENCY, GtfsScheduleParser::readAgency, GtfsScheduleFile.CALENDAR,
-                    GtfsScheduleParser::readCalendar, GtfsScheduleFile.CALENDAR_DATES,
-                    GtfsScheduleParser::readCalendarDate, GtfsScheduleFile.STOPS, GtfsScheduleParser::readStop,
-                    GtfsScheduleFile.ROUTES, GtfsScheduleParser::readRoute, GtfsScheduleFile.TRIPS,
-                    GtfsScheduleParser::readTrip, GtfsScheduleFile.STOP_TIMES, GtfsScheduleParser::readStopTime,
-                    GtfsScheduleFile.TRANSFERS, GtfsScheduleParser::readTransfer));
+            Map.of(GtfsScheduleFile.FEED_INFO, GtfsScheduleParser::readFeedInfo, GtfsScheduleFile.AGENCY,
+                    GtfsScheduleParser::readAgency, GtfsScheduleFile.CALENDAR, GtfsScheduleParser::readCalendar,
+                    GtfsScheduleFile.CALENDAR_DATES, GtfsScheduleParser::readCalendarDate, GtfsScheduleFile.STOPS,
+                    GtfsScheduleParser::readStop, GtfsScheduleFile.ROUTES, GtfsScheduleParser::readRoute,
+                    GtfsScheduleFile.TRIPS, GtfsScheduleParser::readTrip, GtfsScheduleFile.STOP_TIMES,
+                    GtfsScheduleParser::readStopTime, GtfsScheduleFile.TRANSFERS, GtfsScheduleParser::readTransfer));
 
     private final GtfsScheduleBuilder builder;
 
@@ -71,6 +71,7 @@ class GtfsScheduleParser {
      */
     private static List<String> requiredColumns(GtfsScheduleFile fileType) {
         return switch (fileType) {
+            case FEED_INFO -> List.of();
             case AGENCY -> List.of("agency_id", "agency_name", "agency_url", "agency_timezone");
             case CALENDAR ->
                     List.of("service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -79,7 +80,7 @@ class GtfsScheduleParser {
             case STOPS -> List.of("stop_id", "stop_name", "stop_lat", "stop_lon");
             case ROUTES -> List.of("route_id", "agency_id", "route_short_name", "route_long_name", "route_type");
             case TRIPS -> List.of("route_id", "service_id", "trip_id");
-            case STOP_TIMES -> List.of("trip_id", "arrival_time", "departure_time", "stop_id");
+            case STOP_TIMES -> List.of("trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence");
             case TRANSFERS -> List.of("transfer_type");
         };
     }
@@ -118,6 +119,8 @@ class GtfsScheduleParser {
      */
     private static String idOf(CSVRecord record, Columns columns, GtfsScheduleFile fileType) {
         List<String> fields = switch (fileType) {
+            // the file has a single record
+            case FEED_INFO -> List.of();
             case AGENCY -> List.of("agency_id");
             case CALENDAR -> List.of("service_id");
             case CALENDAR_DATES -> List.of("service_id", "date");
@@ -148,6 +151,27 @@ class GtfsScheduleParser {
 
     private static LocalDate parseDate(String value) {
         return LocalDate.parse(value, DATE_FORMATTER);
+    }
+
+    private static int parseStopSequence(String value) {
+        int stopSequence = Integer.parseInt(value);
+        if (stopSequence < 0) {
+            throw new IllegalArgumentException("A stop sequence is not negative");
+        }
+        return stopSequence;
+    }
+
+    private static ParsedRecord readFeedInfo(CSVRecord record, Columns columns) {
+        String version = columns.get(record, "feed_version");
+        return builder -> {
+            try {
+                builder.setFeedVersion(version.isEmpty() ? null : version);
+                return true;
+            } catch (IllegalArgumentException e) {
+                log.warn("Skipping feed info: {}", e.getMessage());
+                return false;
+            }
+        };
     }
 
     private static ParsedRecord readAgency(CSVRecord record, Columns columns) {
@@ -235,6 +259,8 @@ class GtfsScheduleParser {
     private static ParsedRecord readStopTime(CSVRecord record, Columns columns) {
         String trip = columns.required(record, "trip_id");
         String stop = columns.required(record, "stop_id");
+        int stopSequence = Columns.parse("stop_sequence", columns.required(record, "stop_sequence"),
+                GtfsScheduleParser::parseStopSequence);
         String arrivalTime = columns.get(record, "arrival_time");
         String departureTime = columns.get(record, "departure_time");
         // GTFS leaves the times of a stop time between timepoints out, which the schedule cannot place
@@ -247,7 +273,7 @@ class GtfsScheduleParser {
         PickupDropOffType dropOffType = columns.parseOrDefault(record, "drop_off_type", "0", PickupDropOffType::parse);
         return builder -> {
             try {
-                builder.addStopTime(trip, stop, arrival, departure, pickupType, dropOffType);
+                builder.addStopTime(trip, stop, stopSequence, arrival, departure, pickupType, dropOffType);
                 return true;
             } catch (IllegalArgumentException e) {
                 return warnStopTime(trip, stop, e.getMessage());

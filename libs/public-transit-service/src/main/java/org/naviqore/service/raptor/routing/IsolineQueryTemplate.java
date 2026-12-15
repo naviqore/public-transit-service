@@ -31,12 +31,20 @@ abstract class IsolineQueryTemplate<T> {
     /**
      * The trips the connections of this query ride, mapped once each instead of once per ride.
      */
-    protected final TypeMapper.Trips trips = new TypeMapper.Trips();
+    private final TypeMapper.Trips trips = new TypeMapper.Trips();
 
     private final T source;
     private final boolean allowSourceTransfers;
 
     protected abstract Map<String, OffsetDateTime> prepareSourceStops(T source);
+
+    /**
+     * Composes a connection of this query from a connection of the router and its first and last mile.
+     */
+    protected Connection compose(RoutingQueryUtils.Mile firstMile, org.naviqore.raptor.Connection connection,
+                                 RoutingQueryUtils.Mile lastMile) {
+        return utils.composeConnection(firstMile, connection, lastMile, queryConfig, trips);
+    }
 
     protected abstract Map<Stop, Connection> handleInvalidStopException(RaptorAlgorithm.InvalidStopException exception,
                                                                         T source) throws ConnectionRoutingException;
@@ -110,8 +118,8 @@ abstract class IsolineQueryTemplate<T> {
 
         static ReachedStop of(Stop stop, Connection connection, TimeType timeType) {
             OffsetDateTime time = switch (timeType) {
-                case DEPARTURE -> connection.getArrivalTime();
-                case ARRIVAL -> connection.getDepartureTime();
+                case DEPARTURE -> RoutingQueryUtils.getRoutedArrivalTime(connection);
+                case ARRIVAL -> RoutingQueryUtils.getRoutedDepartureTime(connection);
             };
             return new ReachedStop(stop, connection, time.toEpochSecond() * 1_000_000_000L + time.getNano(),
                     time.getOffset().getTotalSeconds(), stop.getName());

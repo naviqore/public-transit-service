@@ -21,20 +21,20 @@ public class DtoMapper {
     }
 
     public static StopEvent map(org.naviqore.service.StopTime stopTime) {
-        return new StopEvent(
-                new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(), stopTime.getDepartureTime()),
-                map(stopTime.getTrip()));
+        return new StopEvent(mapStopTime(stopTime), map(stopTime.getTrip()));
     }
 
     public static Trip map(org.naviqore.service.Trip trip) {
-        List<StopTime> stopTimes = trip.getStopTimes()
-                .stream()
-                .map(stopTime -> new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(),
-                        stopTime.getDepartureTime()))
-                .toList();
+        List<StopTime> stopTimes = trip.getStopTimes().stream().map(DtoMapper::mapStopTime).toList();
 
         return new Trip(trip.getHeadSign(), map(trip.getRoute()), stopTimes, trip.isBikeAllowed(),
-                trip.isWheelchairAccessible());
+                trip.isWheelchairAccessible(), trip.isRealtime(), trip.isCanceled());
+    }
+
+    private static StopTime mapStopTime(org.naviqore.service.StopTime stopTime) {
+        return new StopTime(map(stopTime.getStop()), stopTime.getArrivalTime(), stopTime.getDepartureTime(),
+                stopTime.getExpectedArrivalTime().orElse(null), stopTime.getExpectedDepartureTime().orElse(null),
+                stopTime.isSkipped());
     }
 
     public static Route map(org.naviqore.service.Route route) {
@@ -78,13 +78,21 @@ public class DtoMapper {
         return org.naviqore.service.StopScope.valueOf(scope.name());
     }
 
+    public static org.naviqore.service.RealtimeMode map(RealtimeMode realtimeMode) {
+        return switch (realtimeMode) {
+            case REALTIME -> org.naviqore.service.RealtimeMode.REALTIME;
+            case OFF -> org.naviqore.service.RealtimeMode.OFF;
+        };
+    }
+
     public static Leg map(org.naviqore.service.Leg leg) {
         return leg.accept(new LegVisitorImpl());
     }
 
     public static Connection map(org.naviqore.service.Connection connection) {
         List<Leg> legs = connection.getLegs().stream().map(DtoMapper::map).toList();
-        return new Connection(legs, connection.getDepartureTime(), connection.getArrivalTime());
+        return new Connection(legs, connection.getDepartureTime(), connection.getArrivalTime(),
+                connection.getExpectedDepartureTime().orElse(null), connection.getExpectedArrivalTime().orElse(null));
     }
 
     public static List<Connection> map(List<org.naviqore.service.Connection> connections) {
@@ -98,6 +106,8 @@ public class DtoMapper {
         Stop stop = DtoMapper.map(serviceStop);
         OffsetDateTime departureTime = serviceConnection.getDepartureTime();
         OffsetDateTime arrivalTime = serviceConnection.getArrivalTime();
+        OffsetDateTime expectedDepartureTime = serviceConnection.getExpectedDepartureTime().orElse(null);
+        OffsetDateTime expectedArrivalTime = serviceConnection.getExpectedArrivalTime().orElse(null);
 
         int transfers = Math.max(0, (int) serviceConnection.getLegs()
                 .stream()
@@ -110,10 +120,11 @@ public class DtoMapper {
         };
 
         if (detailed) {
-            return new StopConnection(stop, departureTime, arrivalTime, transfers, leg,
-                    DtoMapper.map(serviceConnection));
+            return new StopConnection(stop, departureTime, arrivalTime, expectedDepartureTime, expectedArrivalTime,
+                    transfers, leg, DtoMapper.map(serviceConnection));
         } else {
-            return new StopConnection(stop, departureTime, arrivalTime, transfers, stripStopTimes(leg), null);
+            return new StopConnection(stop, departureTime, arrivalTime, expectedDepartureTime, expectedArrivalTime,
+                    transfers, stripStopTimes(leg), null);
         }
     }
 
@@ -151,7 +162,8 @@ public class DtoMapper {
 
         return new Leg(legDto.getType(), sourceStopTime.getStop().getCoordinates(), legDto.getTo(),
                 sourceStopTime.getStop(), legDto.getToStop(), sourceStopTime.getDepartureTime(),
-                legDto.getArrivalTime(), legDto.getTrip());
+                legDto.getArrivalTime(), sourceStopTime.getExpectedDepartureTime(), legDto.getExpectedArrivalTime(),
+                legDto.getTrip());
     }
 
     /**
@@ -174,7 +186,8 @@ public class DtoMapper {
 
         return new Leg(legDto.getType(), legDto.getFrom(), targetStopTime.getStop().getCoordinates(),
                 legDto.getFromStop(), targetStopTime.getStop(), legDto.getDepartureTime(),
-                targetStopTime.getArrivalTime(), legDto.getTrip());
+                targetStopTime.getArrivalTime(), legDto.getExpectedDepartureTime(),
+                targetStopTime.getExpectedArrivalTime(), legDto.getTrip());
     }
 
     /**
@@ -187,10 +200,11 @@ public class DtoMapper {
 
         Trip trip = leg.getTrip();
         Trip reducedTrip = new Trip(trip.getHeadSign(), trip.getRoute(), null, trip.isBikeAllowed(),
-                trip.isWheelchairAccessible());
+                trip.isWheelchairAccessible(), trip.isRealtime(), trip.isCanceled());
 
         return new Leg(leg.getType(), leg.getFrom(), leg.getTo(), leg.getFromStop(), leg.getToStop(),
-                leg.getDepartureTime(), leg.getArrivalTime(), reducedTrip);
+                leg.getDepartureTime(), leg.getArrivalTime(), leg.getExpectedDepartureTime(),
+                leg.getExpectedArrivalTime(), reducedTrip);
     }
 
     /**
@@ -223,18 +237,21 @@ public class DtoMapper {
     private static class LegVisitorImpl implements LegVisitor<Leg> {
         @Override
         public Leg visit(PublicTransitLeg publicTransitLeg) {
-            return new Leg(LegType.ROUTE, publicTransitLeg.getDeparture().getStop().getCoordinate(),
-                    publicTransitLeg.getArrival().getStop().getCoordinate(),
-                    map(publicTransitLeg.getDeparture().getStop()), map(publicTransitLeg.getArrival().getStop()),
-                    publicTransitLeg.getDeparture().getDepartureTime(), publicTransitLeg.getArrival().getArrivalTime(),
-                    map(publicTransitLeg.getTrip()));
+            org.naviqore.service.StopTime departure = publicTransitLeg.getDeparture();
+            org.naviqore.service.StopTime arrival = publicTransitLeg.getArrival();
+            return new Leg(LegType.ROUTE, departure.getStop().getCoordinate(), arrival.getStop().getCoordinate(),
+                    map(departure.getStop()), map(arrival.getStop()), departure.getDepartureTime(),
+                    arrival.getArrivalTime(), departure.getExpectedDepartureTime().orElse(null),
+                    arrival.getExpectedArrivalTime().orElse(null), map(publicTransitLeg.getTrip()));
         }
 
         @Override
         public Leg visit(Transfer transfer) {
             return new Leg(LegType.WALK, transfer.getSourceStop().getCoordinate(),
                     transfer.getTargetStop().getCoordinate(), map(transfer.getSourceStop()),
-                    map(transfer.getTargetStop()), transfer.getDepartureTime(), transfer.getArrivalTime(), null);
+                    map(transfer.getTargetStop()), transfer.getDepartureTime(), transfer.getArrivalTime(),
+                    transfer.getExpectedDepartureTime().orElse(null), transfer.getExpectedArrivalTime().orElse(null),
+                    null);
         }
 
         @Override
@@ -254,7 +271,8 @@ public class DtoMapper {
             }
 
             return new Leg(LegType.WALK, walk.getSourceLocation(), walk.getTargetLocation(), sourceStop, targetStop,
-                    walk.getDepartureTime(), walk.getArrivalTime(), null);
+                    walk.getDepartureTime(), walk.getArrivalTime(), walk.getExpectedDepartureTime().orElse(null),
+                    walk.getExpectedArrivalTime().orElse(null), null);
         }
     }
 
