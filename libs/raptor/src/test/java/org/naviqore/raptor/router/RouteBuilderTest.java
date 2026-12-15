@@ -3,6 +3,7 @@ package org.naviqore.raptor.router;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -198,6 +199,34 @@ class RouteBuilderTest {
                     () -> builder.addStopTime(TRIP_1, 3, STOP_1, stopTime4));
             assertEquals("Departure time at previous stop is greater than arrival time at current stop.",
                     exception.getMessage());
+        }
+    }
+
+    /**
+     * A route of one stop, as trips with a single stop time make it: RAPTOR never boards its trips, as they go nowhere.
+     */
+    @Nested
+    class SingleStopRoute {
+
+        private static final String TRIP_2 = "trip2";
+
+        @BeforeEach
+        void setUp() {
+            builder = new RouteBuilder(ROUTE_1, ZONE_ID, List.of(STOP_1));
+            builder.addTrip(TRIP_1);
+            builder.addTrip(TRIP_2);
+        }
+
+        @Test
+        @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+        void shouldHoldTripsInOneContainer() {
+            builder.addStopTime(TRIP_2, 0, STOP_1, new StopTime(200, 200));
+            builder.addStopTime(TRIP_1, 0, STOP_1, new StopTime(100, 100));
+
+            List<RouteBuilder.RouteContainer> containers = builder.build(DAY_LENGTHS);
+
+            assertEquals(1, containers.size());
+            assertEquals(List.of(TRIP_1, TRIP_2), List.copyOf(containers.getFirst().trips().keySet()));
         }
     }
 
