@@ -19,6 +19,11 @@ public interface Route {
 
     String getLongName();
 
+    /**
+     * Retrieves the travel mode of the route, one of those of its timetable, see {@link Timetable#getTravelModes()}.
+     *
+     * @return the travel mode
+     */
     TravelMode getTravelMode();
 
     /**

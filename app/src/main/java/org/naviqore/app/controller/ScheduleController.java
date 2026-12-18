@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,14 +39,21 @@ public class ScheduleController {
     private static final String DEFAULT_SEARCH_TYPE = "CONTAINS";
     private static final String DEFAULT_SORT_BY = "RELEVANCE";
     private static final String DEFAULT_TIME_TYPE = "DEPARTURE";
+    private static final String DEFAULT_REALTIME_MODE = "REALTIME";
     private final ScheduleInformationService service;
 
     @Operation(summary = "Get information about the schedule", description = "Get all relevant information about the schedule, such as supported features and validity.")
     @ApiResponse(responseCode = "200", description = "A list of details supported or not supported by the schedule and it's validity.")
     @GetMapping("")
     public ScheduleInfo getScheduleInfo() {
-        return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), service.hasTravelModes(),
-                map(service.getValidity()));
+        OffsetDateTime scheduleLoadedAt = service.getScheduleLoadedAt().atOffset(ZoneOffset.UTC);
+        OffsetDateTime realtimeUpdatedAt = service.getRealtimeUpdatedAt()
+                .map(timestamp -> timestamp.atOffset(ZoneOffset.UTC))
+                .orElse(null);
+        List<TravelMode> travelModes = service.getTravelModes().stream().map(DtoMapper::map).toList();
+        return new ScheduleInfo(service.hasWheelchairAccessible(), service.hasBikeAllowed(), travelModes,
+                map(service.getValidity()), service.getScheduleVersion().orElse(null), scheduleLoadedAt,
+                realtimeUpdatedAt);
     }
 
     @Operation(summary = "Autocomplete stop names", description = "Provides stop names and their corresponding stop IDs based on a partial input query.")
@@ -105,12 +113,13 @@ public class ScheduleController {
                                         @RequestParam(required = false) @Parameter(description = "End of the time window, excluded, as an ISO-8601 date-time with offset. 6 hours after from if omitted; must not be before from.") OffsetDateTime to,
                                         @RequestParam(defaultValue = DEFAULT_TIME_TYPE) @Parameter(description = "Whether to list the departures (DEPARTURE) or the arrivals (ARRIVAL) in the time window.") TimeType timeType,
                                         @RequestParam(defaultValue = DEFAULT_STOP_SCOPE) @Parameter(description = "The stops to list the times of: the stop alone (STRICT), with its children (CHILDREN), its whole station (RELATED), or all stops within the walk search radius (NEARBY).") StopScope stopScope,
+                                        @RequestParam(defaultValue = DEFAULT_REALTIME_MODE) @Parameter(description = "Whether to list the stop times with the realtime data of the service (REALTIME, the default) or from the timetable alone (SCHEDULED). A service with a realtime feed applies it to every query by default (see realtimeUpdatedAt of GET /schedule); without realtime data, REALTIME lists them as scheduled. REALTIME gives the expected times beside the scheduled ones, and takes the stop times in the time window, and orders them, by their expected times where they have them; a canceled trip is listed at its scheduled times, a deleted one not at all. SCHEDULED lists all stop times at their scheduled times, without expected times.") RealtimeMode realtimeMode,
                                         @RequestParam(defaultValue = DEFAULT_LIMIT) @Parameter(description = "Maximum number of stop times, the earliest first.") @Min(1) int limit) {
         OffsetDateTime effectiveFrom = RequestValidator.validateAndSetDefaultDateTime(from, service);
         OffsetDateTime effectiveTo = Optional.ofNullable(to).orElseGet(() -> effectiveFrom.plus(DEFAULT_WINDOW));
         RequestValidator.validateTimeWindow(effectiveFrom, effectiveTo);
 
         return service.getStopTimes(RequestValidator.getStopById(stopId, service), effectiveFrom, effectiveTo,
-                map(timeType), map(stopScope)).stream().limit(limit).map(DtoMapper::map).toList();
+                map(timeType), map(stopScope), map(realtimeMode)).stream().limit(limit).map(DtoMapper::map).toList();
     }
 }

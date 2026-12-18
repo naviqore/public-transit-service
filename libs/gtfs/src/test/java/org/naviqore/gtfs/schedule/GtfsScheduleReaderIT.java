@@ -202,6 +202,7 @@ class GtfsScheduleReaderIT {
     @CsvSource(delimiter = '|', value = {
             "stop_times.txt     | BEATTY_AIRPORT,2,,,,         | BEATTY_AIRPORT,2,,0.0,,        | " + "Invalid pickup_type '0.0' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
             "stop_times.txt     | STBA,6:20:00,6:20:00         | STBA,6:x0:00,6:20:00           | " + "Invalid arrival_time '6:x0:00' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=2): ",
+            "stop_times.txt     | BEATTY_AIRPORT,2,,,,         | BEATTY_AIRPORT,-2,,,,          | " + "Invalid stop_sequence '-2' in record 2 of stop_times.txt (trip_id=STBA, stop_sequence=-2): ",
             "routes.txt         | AB,DTA,10,Airport - Bullfrog,,3, | AB,DTA,10,Airport - Bullfrog,,3.0, | " + "Invalid route_type '3.0' in record 1 of routes.txt (route_id=AB): ",
             "calendar.txt       | FULLW,1,1                    | FULLW,1.0,1                    | " + "Invalid monday '1.0' in record 1 of calendar.txt (service_id=FULLW): ",
             "calendar_dates.txt | FULLW,20070604,2             | FULLW,20070604,7               | " + "Invalid exception_type '7' in record 1 of calendar_dates.txt (service_id=FULLW, date=20070604): ",
@@ -225,7 +226,8 @@ class GtfsScheduleReaderIT {
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {"stops.txt | stop_lat | latitude", "stop_times.txt | arrival_time | arrival",
-            "calendar.txt | monday | mon", "routes.txt | route_type | type"})
+            "stop_times.txt | stop_sequence | sequence", "calendar.txt | monday | mon",
+            "routes.txt | route_type | type"})
     void missingRequiredColumn_failsNamingTheFileAndTheColumn(String file, String column, String renamed,
                                                               @TempDir Path tempDir) throws IOException {
         Path directory = GTFS_SCHEDULE_DATASET.getUnzipped(tempDir).toPath();

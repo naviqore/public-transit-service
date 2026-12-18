@@ -3,8 +3,8 @@ package org.naviqore.gtfs.schedule.model;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.naviqore.gtfs.schedule.type.GtfsTravelModes;
 import org.naviqore.gtfs.schedule.type.RouteType;
-import org.naviqore.gtfs.schedule.type.RouteTypeMapper;
 import org.naviqore.timetable.type.TravelMode;
 
 import java.util.ArrayList;
@@ -29,15 +29,7 @@ public final class Route implements Initializable, org.naviqore.timetable.model.
 
     @Override
     public TravelMode getTravelMode() {
-        return switch (RouteTypeMapper.map(type)) {
-            case BUS, TROLLEYBUS -> TravelMode.BUS;
-            case TRAM, CABLE_TRAM -> TravelMode.TRAM;
-            case RAIL, MONORAIL -> TravelMode.RAIL;
-            case FERRY -> TravelMode.SHIP;
-            case SUBWAY -> TravelMode.SUBWAY;
-            case AERIAL_LIFT -> TravelMode.AERIAL_LIFT;
-            case FUNICULAR -> TravelMode.FUNICULAR;
-        };
+        return GtfsTravelModes.of(type);
     }
 
     @Override

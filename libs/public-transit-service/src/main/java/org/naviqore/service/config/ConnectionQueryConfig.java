@@ -2,9 +2,9 @@ package org.naviqore.service.config;
 
 import lombok.Builder;
 import lombok.Value;
-import org.naviqore.service.TravelMode;
+import org.naviqore.service.RealtimeMode;
 
-import java.util.EnumSet;
+import java.util.Set;
 
 @Builder(toBuilder = true)
 @Value
@@ -39,8 +39,19 @@ public class ConnectionQueryConfig {
     @Builder.Default
     boolean bikeAllowed = false;
 
+    /**
+     * The ids of the travel modes whose trips the connections ride, each one of
+     * {@link org.naviqore.service.ScheduleInformationService#getTravelModes()}; all if empty.
+     */
     @Builder.Default
-    EnumSet<TravelMode> travelModes = EnumSet.allOf(TravelMode.class);
+    Set<String> travelModes = Set.of();
+
+    /**
+     * Whether the connections are routed with the realtime update of the schedule, if the service has one, or as
+     * scheduled. See {@link RealtimeMode}.
+     */
+    @Builder.Default
+    RealtimeMode realtimeMode = RealtimeMode.REALTIME;
 
     public static ConnectionQueryConfig defaults() {
         return builder().build();

@@ -1,11 +1,13 @@
 package org.naviqore.timetable.model;
 
 import org.naviqore.timetable.type.TimeType;
+import org.naviqore.timetable.type.TravelMode;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Public transit timetable: the stops, routes, trips, calendars and transfers of a schedule.
@@ -26,6 +28,21 @@ public interface Timetable {
     Map<String, ? extends Route> getRoutes();
 
     Map<String, ? extends Trip> getTrips();
+
+    /**
+     * Retrieves the travel modes of the timetable, in the order to list them in: each route has one of them, see
+     * {@link Route#getTravelMode()}, and their ids are unique.
+     *
+     * @return the travel modes of the timetable
+     */
+    List<TravelMode> getTravelModes();
+
+    /**
+     * Retrieves the version of the timetable, as its source names it, such as the feed_version of a GTFS feed.
+     *
+     * @return the version, or empty if the source does not name it
+     */
+    Optional<String> getVersion();
 
     /**
      * Retrieves the first date covered by the calendars of the timetable.

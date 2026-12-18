@@ -12,9 +12,11 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -90,6 +92,10 @@ public record Version(String name, Subject subject) {
         return String.format(Locale.ROOT, "%.1f", nanos / 1e9);
     }
 
+    private static String millis(long nanos) {
+        return String.format(Locale.ROOT, "%,.0f", nanos / 1e6);
+    }
+
     /**
      * Reads the feed into the version and builds its service, logging how long each took.
      *
@@ -102,6 +108,24 @@ public record Version(String name, Subject subject) {
         subject.build();
         log.info("Version {}: read the feed in {} s, built the service in {} s", name, seconds(read - started),
                 seconds(System.nanoTime() - read));
+    }
+
+    /**
+     * Applies realtime updates to the version's service, one after the other, logging how long each took, see
+     * {@link Subject#realtime(String)}.
+     *
+     * @param feeds the paths of the GTFS Realtime feeds, in order
+     * @return the timestamp of the last update, or empty without one
+     */
+    public Optional<Instant> applyRealtime(List<Path> feeds) {
+        Optional<Instant> timestamp = Optional.empty();
+        for (Path feed : feeds) {
+            long[] update = subject.realtime(feed.toString());
+            timestamp = Optional.of(Instant.ofEpochSecond(update[2]));
+            log.info("Version {}: applied the realtime update {} of {} in {} ms, {} ms of it reading the feed", name,
+                    feed.getFileName(), timestamp.get(), millis(update[0]), millis(update[1]));
+        }
+        return timestamp;
     }
 
     /**

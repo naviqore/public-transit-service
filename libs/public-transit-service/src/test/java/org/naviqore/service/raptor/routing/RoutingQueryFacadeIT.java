@@ -16,9 +16,7 @@ import org.naviqore.service.exception.ConnectionRoutingException;
 import org.naviqore.service.raptor.GtfsRaptorTestSchedule;
 import org.naviqore.service.raptor.RaptorServiceTransfer;
 import org.naviqore.service.raptor.TypeMapper;
-import org.naviqore.service.raptor.convert.TimetableToRaptorConverter;
-import org.naviqore.service.raptor.convert.TimetableTripMaskProvider;
-import org.naviqore.service.raptor.convert.TransferGenerator;
+import org.naviqore.service.raptor.convert.*;
 import org.naviqore.service.repo.NoTimetableRepository;
 import org.naviqore.service.walk.BeeLineWalkCalculator;
 import org.naviqore.service.walk.WalkCalculator;
@@ -127,7 +125,7 @@ class RoutingQueryFacadeIT {
         EvictionCache.Strategy cacheStrategy = EvictionCache.Strategy.valueOf(
                 serviceConfig.getRaptorStopTimeCacheStrategy().name());
         TimetableTripMaskProvider tripMaskProvider = new TimetableTripMaskProvider(gtfsSchedule,
-                serviceConfig.getRaptorStopTimeCacheSize(), cacheStrategy);
+                new TravelModeIndex(gtfsSchedule), serviceConfig.getRaptorStopTimeCacheSize(), cacheStrategy);
 
         // configure and setup raptor
         RaptorConfig raptorConfig = RaptorConfig.builder()
@@ -139,7 +137,8 @@ class RoutingQueryFacadeIT {
                 .build();
         RaptorAlgorithm raptor = new TimetableToRaptorConverter(raptorConfig, gtfsSchedule, transferGenerators).run();
 
-        return new RoutingQueryFacade(serviceConfig, gtfsSchedule, spatialStopIndex, walkCalculator, raptor);
+        return new RoutingQueryFacade(serviceConfig, gtfsSchedule, spatialStopIndex, walkCalculator, raptor,
+                RealtimeTrips.NONE, new TravelModeIndex(gtfsSchedule));
     }
 
     private PublicTransitLegAssertArgs getPublicTransitLegAssert(int tripNumber) {

@@ -6,6 +6,7 @@ import org.naviqore.service.exception.TripNotActiveException;
 import org.naviqore.service.exception.TripNotFoundException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,6 +21,28 @@ public interface ScheduleInformationService {
      * @return the validity period during which the schedule is considered valid
      */
     Validity getValidity();
+
+    /**
+     * Retrieves the version of the schedule, as its feed names it, such as the feed_version of a GTFS feed.
+     *
+     * @return the version, or empty if the feed does not name it
+     */
+    Optional<String> getScheduleVersion();
+
+    /**
+     * Retrieves when the service loaded its schedule.
+     *
+     * @return the instant the schedule was loaded
+     */
+    Instant getScheduleLoadedAt();
+
+    /**
+     * Retrieves when the realtime feed created the update the service answers with, see
+     * {@link PublicTransitService#withRealtime()}.
+     *
+     * @return the instant the feed created the update, or empty if the service answers with the schedule alone
+     */
+    Optional<Instant> getRealtimeUpdatedAt();
 
     /**
      * Checks if the schedule tells which of its trips are wheelchair accessible, see
@@ -37,11 +60,12 @@ public interface ScheduleInformationService {
     boolean hasBikeAllowed();
 
     /**
-     * Checks if the schedule tells the travel modes of its routes, see {@link Route#getTravelMode()}.
+     * Retrieves the travel modes of the routes of the schedule that have trips, in the order of the schedule: a query
+     * chooses among them by their ids, see {@link org.naviqore.service.config.ConnectionQueryConfig}.
      *
-     * @return true if the schedule has this information, false otherwise
+     * @return the travel modes, each once
      */
-    boolean hasTravelModes();
+    List<TravelMode> getTravelModes();
 
     /**
      * Searches for stops by name.
@@ -72,17 +96,21 @@ public interface ScheduleInformationService {
     List<Stop> getNearestStops(GeoCoordinate location, int radius);
 
     /**
-     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window.
+     * Retrieves the stop times (departures or arrivals) for a specific stop within a given time window. With the
+     * realtime update of the schedule, the stop times are in the window, and in order, by their expected times where
+     * their trips have them, else by their scheduled times; a canceled trip is listed at its scheduled times, a deleted
+     * one not at all.
      *
-     * @param stop      the stop for which to retrieve stop times
-     * @param from      the inclusive start datetime
-     * @param to        the exclusive end datetime
-     * @param timeType  whether to retrieve arrivals or departures
-     * @param stopScope the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
+     * @param stop         the stop for which to retrieve stop times
+     * @param from         the inclusive start datetime
+     * @param to           the exclusive end datetime
+     * @param timeType     whether to retrieve arrivals or departures
+     * @param stopScope    the scope for resolving stops (STRICT, CHILDREN, RELATED, NEARBY)
+     * @param realtimeMode whether to list the stop times with the realtime update or as scheduled
      * @return a list of stop times for the specified stop
      */
     List<StopTime> getStopTimes(Stop stop, OffsetDateTime from, OffsetDateTime to, TimeType timeType,
-                                StopScope stopScope);
+                                StopScope stopScope, RealtimeMode realtimeMode);
 
     /**
      * Retrieves a random stop from the schedule.
@@ -111,13 +139,14 @@ public interface ScheduleInformationService {
     Stop getStopById(String stopId) throws StopNotFoundException;
 
     /**
-     * Retrieves a trip by its ID.
+     * Retrieves a trip by its ID. A trip that the realtime update names on the date is retrieved with its update, also
+     * if canceled, see {@link Trip#isCanceled()}, but not if deleted: then it is not active on the date.
      *
      * @param tripId the ID of the trip to retrieve
      * @param date   the date on which the trip should take place
      * @return the trip with the specified ID
-     * @throws TripNotFoundException if no trip with the specified ID is found
-     * @throws TripNotFoundException if the trip is found but not active on specified date
+     * @throws TripNotFoundException  if no trip with the specified ID is found
+     * @throws TripNotActiveException if the trip is found but not active on specified date, or deleted on it
      */
     Trip getTripById(String tripId, LocalDate date) throws TripNotFoundException, TripNotActiveException;
 

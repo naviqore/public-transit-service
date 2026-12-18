@@ -9,9 +9,11 @@ Public transit schedule information and connection routing service based on GTFS
 - **Efficient Routing:** Utilizes the RAPTOR (Round-based Public Transit Routing) algorithm for optimized transit
   routes [2].
 - **RESTful API:** Provides an API for querying transit schedule information and connections.
+- **GTFS Realtime:** Optionally routes with the trip updates of a GTFS Realtime feed and answers with the expected times
+  beside the planned ones, see [docs/routing.md](docs/routing.md#realtime).
 
-How connections and isolines are routed, with and without a time window, and the options of the router and the
-service: [docs/routing.md](docs/routing.md). What changes when upgrading from 4.x: [docs/upgrade.md](docs/upgrade.md).
+How connections and isolines are routed, with and without a time window, and the options of the router and the service:
+[docs/routing.md](docs/routing.md). What changes when upgrading from 4.x or 5.0: [docs/upgrade.md](docs/upgrade.md).
 
 ## Installation
 

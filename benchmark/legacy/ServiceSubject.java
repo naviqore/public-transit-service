@@ -176,6 +176,16 @@ public class ServiceSubject implements Subject {
     }
 
     @Override
+    public long[] realtime(String feed) {
+        throw new UnsupportedOperationException("A version before naviqore-timetable has no realtime updates");
+    }
+
+    @Override
+    public List<String> realtimeCalls(int count, int hours, long seed) {
+        return List.of();
+    }
+
+    @Override
     public List<String> log() {
         List<String> lines = new ArrayList<>(logEvents.list.size());
         for (ILoggingEvent event : logEvents.list) {
