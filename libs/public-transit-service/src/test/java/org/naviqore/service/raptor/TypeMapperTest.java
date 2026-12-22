@@ -14,12 +14,15 @@ import org.naviqore.service.config.ConnectionQueryConfig;
 import org.naviqore.service.config.ServiceConfig;
 import org.naviqore.service.exception.ConnectionRoutingException;
 import org.naviqore.service.exception.StopNotFoundException;
+import org.naviqore.timetable.type.PickupDropOffType;
 import org.naviqore.timetable.type.ServiceDayTime;
+import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.io.IOException;
 import java.time.*;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.OptionalInt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,7 +30,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Maps the rides of the router to the calls of their trips in the nights the clocks change. The time of a call counts
  * from "noon minus 12h" of its service day, which on the day of a change is not midnight, and the clocks change while
- * the trips of the day before still run: the time of a call is then not the time on the clock.
+ * the trips of the day before still run: the time of a call is then not the time on the clock. A walk to a ride may
+ * start before the clocks change, and a stop time may be given as an object of its own.
  */
 class TypeMapperTest {
 
@@ -53,6 +57,47 @@ class TypeMapperTest {
         builder.addStopTime(id, "B", ServiceDayTime.parse(arrival), ServiceDayTime.parse(arrival));
     }
 
+    // a call of a trip as a stop time of its own, which knows a stop sequence or none
+    private org.naviqore.timetable.model.StopTime detached(String tripId, int index, OptionalInt stopSequence) {
+        org.naviqore.timetable.model.StopTime call = schedule.getTrips().get(tripId).getStopTimes().get(index);
+        return new org.naviqore.timetable.model.StopTime() {
+            @Override
+            public org.naviqore.timetable.model.Stop stop() {
+                return call.stop();
+            }
+
+            @Override
+            public org.naviqore.timetable.model.Trip trip() {
+                return call.trip();
+            }
+
+            @Override
+            public ServiceDayTime arrival() {
+                return call.arrival();
+            }
+
+            @Override
+            public ServiceDayTime departure() {
+                return call.departure();
+            }
+
+            @Override
+            public OptionalInt stopSequence() {
+                return stopSequence;
+            }
+
+            @Override
+            public PickupDropOffType pickupType() {
+                return call.pickupType();
+            }
+
+            @Override
+            public PickupDropOffType dropOffType() {
+                return call.dropOffType();
+            }
+        };
+    }
+
     @BeforeEach
     void setUp() throws IOException, InterruptedException {
         GtfsScheduleBuilder builder = GtfsSchedule.builder();
@@ -64,6 +109,24 @@ class TypeMapperTest {
         addTrip(builder, "spring-day-before", SPRING_CHANGE.minusDays(1), "26:53:00", "27:10:00");
         addTrip(builder, "autumn-change-day", AUTUMN_CHANGE, "00:30:00", "00:45:00");
         addTrip(builder, "autumn-day-before", AUTUMN_CHANGE.minusDays(1), "26:45:00", "27:01:00");
+        // from C, which a walk of about five minutes from 47.196, 8.0 reaches, just after the clocks go forward
+        builder.addStop("C", "C", 47.2, 8.0);
+        builder.addStop("D", "D", 47.3, 8.0);
+        builder.addCalendar("spring-walk", EnumSet.allOf(DayOfWeek.class), SPRING_CHANGE, SPRING_CHANGE);
+        builder.addRoute("spring-walk", "agency", "spring-walk", "spring-walk", RouteType.parse(3));
+        builder.addTrip("spring-walk", "spring-walk", "spring-walk", "D");
+        builder.addStopTime("spring-walk", "C", ServiceDayTime.parse("03:02:00"), ServiceDayTime.parse("03:02:00"));
+        builder.addStopTime("spring-walk", "D", ServiceDayTime.parse("03:10:00"), ServiceDayTime.parse("03:10:00"));
+        // calls at E twice at the same times, as its vehicle waits there, with stop sequences
+        builder.addStop("E", "E", 47.4, 8.0);
+        builder.addStop("F", "F", 47.4, 8.01);
+        builder.addTrip("loop", "spring-walk", "spring-walk", "E");
+        List<String> loop = List.of("E", "F", "E");
+        for (int i = 0; i < loop.size(); i++) {
+            ServiceDayTime time = ServiceDayTime.parse("06:00:00");
+            builder.addStopTime("loop", loop.get(i), (i + 1) * 10, time, time, PickupDropOffType.REGULAR,
+                    PickupDropOffType.REGULAR);
+        }
         schedule = builder.build();
 
         ServiceConfig config = ServiceConfig.builder().timetableRepository(() -> schedule).build();
@@ -100,6 +163,66 @@ class TypeMapperTest {
             TimeType timeType) throws StopNotFoundException, ConnectionRoutingException {
         // the clocks go back while the trip runs: it leaves at 02:45 and arrives sixteen minutes later, at 02:01
         assertRide(timeType, "autumn-day-before", "2026-10-25T02:45+02:00", "2026-10-25T02:01+01:00");
+    }
+
+    /**
+     * The walk to a ride leaving at 03:02, just after the clocks go forward, leaves before they do: at the offset then,
+     * not at a time the clock did not show.
+     */
+    @Test
+    void shouldGiveFirstMileLeavingBeforeClocksGoForwardTheOffsetThen() throws Exception {
+        List<Connection> connections = service.getConnections(new GeoCoordinate(47.196, 8.0), service.getStopById("D"),
+                OffsetDateTime.parse("2026-03-29T01:30+01:00"), TimeType.DEPARTURE,
+                ConnectionQueryConfig.builder().build());
+
+        assertThat(connections).hasSize(1);
+        Connection connection = connections.getFirst();
+        Walk firstMile = (Walk) connection.getLegs().getFirst();
+        // by their text, as isEqualTo of AssertJ compares the instants alone
+        assertThat(firstMile.getArrivalTime()).hasToString("2026-03-29T03:02+02:00");
+        assertThat(firstMile.getDepartureTime().getOffset()).isEqualTo(ZoneOffset.ofHours(1));
+        assertThat(connection.getDepartureTime()).hasToString(firstMile.getDepartureTime().toString());
+    }
+
+    /**
+     * A timetable may give a stop time as an object of its own, which is not equal to the one of its trip: it is mapped
+     * as the call of its trip alike.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwn() {
+        StopTime stopTime = TypeMapper.map(detached("spring-walk", 1, OptionalInt.empty()), SPRING_CHANGE);
+
+        assertThat(stopTime.getStop().getId()).isEqualTo("D");
+        assertThat(stopTime.getTrip().getStopTimes().get(1)).isSameAs(stopTime);
+    }
+
+    /**
+     * Only the call of the trip knows the stop sequence of the stop time, which a timetable gives as an object of its
+     * own without one, but it is the one call alike.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwnWithoutTheStopSequenceOfItsCall() {
+        StopTime stopTime = TypeMapper.map(detached("loop", 1, OptionalInt.empty()), SPRING_CHANGE);
+
+        assertThat(stopTime.getStop().getId()).isEqualTo("F");
+        assertThat(stopTime.getTrip().getStopTimes().get(1)).isSameAs(stopTime);
+    }
+
+    /**
+     * The trip calls at E twice at the same times: the stop sequence tells the calls apart, and without it the stop
+     * time could be either and is refused, as is one of another stop sequence than its call.
+     */
+    @Test
+    void shouldMapStopTimeGivenAsObjectOfItsOwnByItsStopSequence_andRefuseItWithoutOrWithAnother() {
+        StopTime stopTime = TypeMapper.map(detached("loop", 2, OptionalInt.of(30)), SPRING_CHANGE);
+
+        assertThat(stopTime.getTrip().getStopTimes().get(2)).isSameAs(stopTime);
+        org.naviqore.timetable.model.StopTime withoutStopSequence = detached("loop", 2, OptionalInt.empty());
+        org.naviqore.timetable.model.StopTime ofAnotherStopSequence = detached("loop", 1, OptionalInt.of(99));
+        assertThatThrownBy(() -> TypeMapper.map(withoutStopSequence, SPRING_CHANGE)).isInstanceOf(
+                IllegalArgumentException.class).hasMessage("Stop time is alike several calls of its trip loop.");
+        assertThatThrownBy(() -> TypeMapper.map(ofAnotherStopSequence, SPRING_CHANGE)).isInstanceOf(
+                IllegalArgumentException.class).hasMessage("Stop time is no call of its trip loop.");
     }
 
     @Test

@@ -25,8 +25,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
-import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.naviqore.app.dto.DtoMapper.map;
 
@@ -39,6 +39,7 @@ import static org.naviqore.app.dto.DtoMapper.map;
 public class RoutingController {
 
     private static final String DEFAULT_TIME_TYPE = "DEPARTURE";
+    private static final String DEFAULT_REALTIME_MODE = "REALTIME";
 
     private final PublicTransitService service;
     private final NaviqoreProperties properties;
@@ -76,7 +77,8 @@ public class RoutingController {
             @RequestParam(required = false, defaultValue = "0") @Parameter(description = Descriptions.MIN_TRANSFER_DURATION) @Min(0) Integer minTransferDuration,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.WHEELCHAIR_ACCESSIBLE) boolean wheelchairAccessible,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.BIKE_ALLOWED) boolean bikeAllowed,
-            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) EnumSet<TravelMode> travelModes) throws ConnectionRoutingException {
+            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) Set<String> travelModes,
+            @RequestParam(required = false, defaultValue = DEFAULT_REALTIME_MODE) @Parameter(description = Descriptions.REALTIME_MODE) RealtimeMode realtimeMode) throws ConnectionRoutingException {
         // get coordinates if available
         GeoCoordinate sourceCoordinate = RequestValidator.getCoordinateIfAvailable(sourceStopId, sourceLatitude,
                 sourceLongitude, StopType.SOURCE);
@@ -90,8 +92,8 @@ public class RoutingController {
         // configure routing request
         dateTime = RequestValidator.validateAndSetDefaultDateTime(dateTime, service);
         ConnectionQueryConfig config = Utils.createConfig(timeWindowDuration, maxWalkDuration, maxTransfers,
-                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, service,
-                properties.getRouting());
+                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, realtimeMode,
+                service, properties.getRouting());
 
         // determine routing case and get connections
         if (sourceStop != null && targetStop != null) {
@@ -129,7 +131,8 @@ public class RoutingController {
             @RequestParam(required = false, defaultValue = "0") @Parameter(description = Descriptions.MIN_TRANSFER_DURATION) @Min(0) Integer minTransferDuration,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.WHEELCHAIR_ACCESSIBLE) boolean wheelchairAccessible,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = Descriptions.BIKE_ALLOWED) boolean bikeAllowed,
-            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) EnumSet<TravelMode> travelModes,
+            @RequestParam(required = false) @Parameter(description = Descriptions.TRAVEL_MODES) Set<String> travelModes,
+            @RequestParam(required = false, defaultValue = DEFAULT_REALTIME_MODE) @Parameter(description = Descriptions.REALTIME_MODE) RealtimeMode realtimeMode,
             @RequestParam(required = false, defaultValue = "false") @Parameter(description = "Whether to add the whole connection to each stop, and the stop times to the trip of its connecting leg.") boolean detailed) throws ConnectionRoutingException {
 
         // get stops or coordinates if available
@@ -140,8 +143,8 @@ public class RoutingController {
         // configure routing request
         dateTime = RequestValidator.validateAndSetDefaultDateTime(dateTime, service);
         ConnectionQueryConfig config = Utils.createConfig(timeWindowDuration, maxWalkDuration, maxTransfers,
-                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, service,
-                properties.getRouting());
+                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, realtimeMode,
+                service, properties.getRouting());
 
         // determine routing case and get isolines
         if (sourceStop != null) {
@@ -158,9 +161,8 @@ public class RoutingController {
                                                           @Nullable Integer maxTransfers,
                                                           @Nullable Integer maxTravelDuration,
                                                           Integer minTransferDuration, boolean wheelchairAccessible,
-                                                          boolean bikeAllowed,
-                                                          @Nullable EnumSet<TravelMode> travelModes,
-                                                          PublicTransitService service,
+                                                          boolean bikeAllowed, @Nullable Set<String> travelModes,
+                                                          RealtimeMode realtimeMode, PublicTransitService service,
                                                           NaviqoreProperties.Routing routing) {
 
             RequestValidator.validateTimeWindowDuration(timeWindowDuration, routing.getTimeWindowDurationMaximum());
@@ -170,13 +172,13 @@ public class RoutingController {
             int maximumTransfers = java.util.Optional.ofNullable(maxTransfers).orElse(Integer.MAX_VALUE);
             int maximumTravelDuration = java.util.Optional.ofNullable(maxTravelDuration).orElse(Integer.MAX_VALUE);
 
-            if (travelModes == null || travelModes.isEmpty()) {
-                travelModes = EnumSet.allOf(TravelMode.class);
-            }
+            Set<String> travelModeIds = travelModes == null ? Set.of() : travelModes;
 
             // validate feature support
             RequestValidator.validateRoutingFeatureSupport(maximumWalkDuration, maximumTransfers, maximumTravelDuration,
-                    minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, service.getRoutingFeatures());
+                    minTransferDuration, wheelchairAccessible, bikeAllowed, travelModeIds,
+                    service.getRoutingFeatures());
+            RequestValidator.validateTravelModes(travelModeIds, service);
 
             return ConnectionQueryConfig.builder()
                     .timeWindowDuration(timeWindowDuration)
@@ -186,7 +188,8 @@ public class RoutingController {
                     .maximumTravelDuration(maximumTravelDuration)
                     .wheelchairAccessible(wheelchairAccessible)
                     .bikeAllowed(bikeAllowed)
-                    .travelModes(map(travelModes))
+                    .travelModes(travelModeIds)
+                    .realtimeMode(map(realtimeMode))
                     .build();
         }
     }
@@ -205,6 +208,7 @@ public class RoutingController {
         private static final String MIN_TRANSFER_DURATION = "Shortest transfer in seconds: a change at a stop takes at least this long, a walk between stops this much longer.";
         private static final String WHEELCHAIR_ACCESSIBLE = "Only trips accessible by wheelchair. Refused with 400 if the schedule does not tell, see supportsWheelchairAccessible of GET /routing.";
         private static final String BIKE_ALLOWED = "Only trips that allow bikes. Refused with 400 if the schedule does not tell, see supportsBikeAllowed of GET /routing.";
-        private static final String TRAVEL_MODES = "Only trips of these travel modes, comma-separated or repeated. All if omitted or empty.";
+        private static final String REALTIME_MODE = "Whether to route with the realtime data of the service (REALTIME, the default) or from the timetable alone (SCHEDULED). A service with a realtime feed applies it to every query by default (see realtimeUpdatedAt of GET /schedule); without realtime data, REALTIME routes as scheduled. REALTIME routes the trips at their expected times, without canceled trips and skipped stops, orders and limits the connections by their expected times, and gives these beside the scheduled times. SCHEDULED leaves the realtime data out for this query: the trips run as scheduled, canceled ones included, and the answer has no expected times, so a connection may not work in reality.";
+        private static final String TRAVEL_MODES = "Only trips of these travel modes, by the ids of travelModes of GET /schedule, comma-separated or repeated. All if omitted or empty. An id that is not one of them is refused with 400, and so is any if the service does not support travel modes, see supportsTravelModes of GET /routing.";
     }
 }

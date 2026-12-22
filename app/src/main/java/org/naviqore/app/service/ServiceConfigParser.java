@@ -3,10 +3,9 @@ package org.naviqore.app.service;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.app.config.NaviqoreProperties;
-import org.naviqore.app.infrastructure.GtfsScheduleFile;
-import org.naviqore.app.infrastructure.GtfsScheduleS3;
-import org.naviqore.app.infrastructure.GtfsScheduleUrl;
+import org.naviqore.app.infrastructure.*;
 import org.naviqore.service.config.ServiceConfig;
+import org.naviqore.service.repo.RealtimeRepository;
 import org.naviqore.service.repo.TimetableRepository;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +22,7 @@ import java.util.Locale;
 public class ServiceConfigParser {
 
     private static final String URI_PROPERTY = "naviqore.gtfs.static.uri";
+    private static final String REALTIME_URI_PROPERTY = "naviqore.gtfs.realtime.uri";
 
     private final ServiceConfig serviceConfig;
 
@@ -38,6 +38,7 @@ public class ServiceConfigParser {
 
         this.serviceConfig = ServiceConfig.builder()
                 .timetableRepository(getRepository(gtfsStaticUri))
+                .realtimeRepository(getRealtimeRepository(properties.getGtfs().getRealtime()))
                 .transferDurationBetweenStopsMinimum(transferDuration.getBetweenStopsMinimum())
                 .transferDurationAccessEgress(transferDuration.getAccessEgress())
                 .walkSearchRadius(walk.getSearchRadius())
@@ -71,9 +72,39 @@ public class ServiceConfigParser {
         };
     }
 
+    // none without a realtime feed, so that the service answers with the schedule alone
+    private static @Nullable RealtimeRepository getRealtimeRepository(NaviqoreProperties.Gtfs.Realtime realtime) {
+        String uri = realtime.getUri();
+        if (uri.isBlank()) {
+            return null;
+        }
+        if (isLocalFile(uri)) {
+            return new GtfsRealtimeFile(uri);
+        }
+
+        String scheme;
+        try {
+            scheme = new URI(uri).getScheme();
+        } catch (URISyntaxException e) {
+            throw invalidRealtimeUri(uri, e);
+        }
+
+        return switch (scheme == null ? "" : scheme.toLowerCase(Locale.ROOT)) {
+            case "http", "https" -> new GtfsRealtimeUrl(uri,
+                    realtime.getAuthorization().isBlank() ? null : realtime.getAuthorization());
+            default -> throw invalidRealtimeUri(uri, null);
+        };
+    }
+
     private static boolean isLocalFile(String path) {
         File file = new File(path);
         return file.exists() && file.isFile();
+    }
+
+    private static IllegalArgumentException invalidRealtimeUri(String uri, @Nullable URISyntaxException cause) {
+        return new IllegalArgumentException(
+                REALTIME_URI_PROPERTY + " is neither an existing file nor a URI with scheme http or https: " + uri,
+                cause);
     }
 
     private static IllegalArgumentException invalidUri(String gtfsStaticUri, @Nullable URISyntaxException cause) {

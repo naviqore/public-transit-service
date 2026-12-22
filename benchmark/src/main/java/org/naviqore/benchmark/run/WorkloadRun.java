@@ -11,6 +11,7 @@ import org.naviqore.benchmark.workload.Query;
 import org.naviqore.benchmark.workload.Workload;
 import org.naviqore.benchmark.workload.Workloads;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -41,6 +42,7 @@ public class WorkloadRun {
         Feed feed = arguments.feed();
         Version version = arguments.version(0);
         version.build(feed.path());
+        Instant realtime = version.applyRealtime(arguments.realtime()).orElse(null);
         int runs = arguments.number("runs", DEFAULT_RUNS);
 
         LocalDateTime timestamp = LocalDateTime.now(ZoneId.systemDefault());
@@ -49,7 +51,7 @@ public class WorkloadRun {
              CSVPrinter summary = BenchmarkUtils.openCsv(arguments.output(), feed.name(), timestamp, "run_summary",
                      SUMMARY_HEADERS)) {
             for (String name : arguments.workloads(DEFAULT_WORKLOADS)) {
-                Workload workload = Workloads.of(name, version.subject());
+                Workload workload = Workloads.of(name, version.subject(), realtime);
                 log.info("Running the {} queries of workload {}, {} times each", workload.queries().size(), name, runs);
                 LongSummaryStatistics workloadTimes = new LongSummaryStatistics();
                 for (Query query : workload.queries()) {

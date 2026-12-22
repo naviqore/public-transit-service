@@ -19,7 +19,7 @@ public class Route {
     @Schema(description = "Short name of the route, such as its number; may be empty.")
     private final String shortName;
 
-    @Schema(description = "Travel mode of the route.")
+    @Schema(description = "Travel mode of the route, one of travelModes of GET /schedule.")
     private final TravelMode travelMode;
 
     @Schema(description = "Description of the route type in the schedule, which may be more specific than the travel mode, e.g. Suburban Railway.")

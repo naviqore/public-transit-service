@@ -9,7 +9,6 @@ import org.naviqore.timetable.model.Timetable;
 import org.naviqore.timetable.model.Trip;
 import org.naviqore.timetable.type.AccessibilityInformation;
 import org.naviqore.timetable.type.BikeInformation;
-import org.naviqore.timetable.type.TravelMode;
 import org.naviqore.utils.cache.EvictionCache;
 
 import java.time.LocalDate;
@@ -29,35 +28,28 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
     private static final byte BIKE_ALLOWED = 2;
 
     private final Timetable schedule;
+    private final TravelModeIndex travelModeIndex;
     private final TimetableTripMaskProvider.MaskCache cache;
     private Calendar[] calendars = new Calendar[0];
     private RouteTrips @Nullable [] routes = null;
 
     public TimetableTripMaskProvider(Timetable schedule) {
-        this(schedule, ServiceConfig.DEFAULT_RAPTOR_STOP_TIME_CACHE_SIZE,
+        this(schedule, new TravelModeIndex(schedule), ServiceConfig.DEFAULT_RAPTOR_STOP_TIME_CACHE_SIZE,
                 EvictionCache.Strategy.valueOf(ServiceConfig.DEFAULT_RAPTOR_STOP_TIME_CACHE_STRATEGY.name()));
     }
 
     /**
-     * @param schedule  the timetable.
-     * @param cacheSize the number of service days whose stop times the router caches: the active services of twenty
-     *                  times as many dates are cached, at most 365.
-     * @param strategy  the eviction strategy of the cache.
+     * @param schedule        the timetable.
+     * @param travelModeIndex the numbers of the travel modes of the timetable, by which a query chooses them.
+     * @param cacheSize       the number of service days whose stop times the router caches: the active services of
+     *                        twenty times as many dates are cached, at most 365.
+     * @param strategy        the eviction strategy of the cache.
      */
-    public TimetableTripMaskProvider(Timetable schedule, int cacheSize, EvictionCache.Strategy strategy) {
+    public TimetableTripMaskProvider(Timetable schedule, TravelModeIndex travelModeIndex, int cacheSize,
+                                     EvictionCache.Strategy strategy) {
         this.schedule = schedule;
+        this.travelModeIndex = travelModeIndex;
         this.cache = new TimetableTripMaskProvider.MaskCache(cacheSize, strategy);
-    }
-
-    private static EnumSet<TravelMode> mapToTravelModes(EnumSet<org.naviqore.raptor.TravelMode> travelModes) {
-        if (travelModes.isEmpty()) {
-            return EnumSet.allOf(TravelMode.class);
-        }
-        EnumSet<TravelMode> timetableTravelModes = EnumSet.noneOf(TravelMode.class);
-        for (org.naviqore.raptor.TravelMode travelMode : travelModes) {
-            timetableTravelModes.add(TravelMode.valueOf(travelMode.name()));
-        }
-        return timetableTravelModes;
     }
 
     private static byte flagsOf(Trip trip) {
@@ -84,14 +76,14 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
 
         for (Map.Entry<String, String[]> entry : routeTripIds.entrySet()) {
             String[] tripIds = entry.getValue();
-            TravelMode travelMode = null;
+            int travelMode = 0;
             int[] tripCalendars = new int[tripIds.length];
             byte[] tripFlags = hasTripFlags ? new byte[tripIds.length] : null;
 
             for (int i = 0; i < tripIds.length; i++) {
                 Trip trip = Objects.requireNonNull(schedule.getTrips().get(tripIds[i]));
                 if (i == 0) {
-                    travelMode = trip.getRoute().getTravelMode();
+                    travelMode = travelModeIndex.indexOf(trip.getRoute().getTravelMode());
                 }
 
                 Calendar calendar = trip.getCalendar();
@@ -132,8 +124,6 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
     private DayTripMask buildTripMask(RouteTrips[] routes, LocalDate date, String serviceId, QueryConfig queryConfig) {
         validateQueryConfig(queryConfig);
 
-        boolean hasTravelModeFilter = queryConfig.needsTravelModeFiltering();
-        EnumSet<TravelMode> travelModes = mapToTravelModes(queryConfig.getTravelModes());
         int requiredFlags = 0;
         if (queryConfig.isWheelchairAccessible()) {
             requiredFlags |= WHEELCHAIR_ACCESSIBLE;
@@ -154,7 +144,7 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
             boolean[] tripMask = new boolean[tripCalendars.length];
 
             // no need for further checks if travel mode is not allowed
-            if (!hasTravelModeFilter || travelModes.contains(route.travelMode())) {
+            if (queryConfig.allowsTravelMode(route.travelMode())) {
                 for (int i = 0; i < tripMask.length; i++) {
                     tripMask[i] = running[tripCalendars[i]] && route.hasFlags(i, requiredFlags);
                 }
@@ -177,9 +167,10 @@ public class TimetableTripMaskProvider implements RaptorTripMaskProvider {
 
     /**
      * The trips of a RAPTOR route in RAPTOR's order: the index of each trip's calendar and, if the timetable has
-     * wheelchair or bike information, each trip's flags. The travel mode is the one of the route's first trip.
+     * wheelchair or bike information, each trip's flags. The travel mode is the number of the one of the route's first
+     * trip, see {@link TravelModeIndex}.
      */
-    private record RouteTrips(String id, @Nullable TravelMode travelMode, int[] calendars, byte @Nullable [] flags) {
+    private record RouteTrips(String id, int travelMode, int[] calendars, byte @Nullable [] flags) {
 
         boolean hasFlags(int trip, int requiredFlags) {
             return requiredFlags == 0 || (flags != null && (flags[trip] & requiredFlags) == requiredFlags);

@@ -68,7 +68,7 @@ class StopTimesTest {
     private List<OffsetDateTime> departures(OffsetDateTime from, OffsetDateTime to, String offset) {
         ZoneOffset zoneOffset = ZoneOffset.of(offset);
         List<StopTime> stopTimes = service.getStopTimes(stop, from.withOffsetSameInstant(zoneOffset),
-                to.withOffsetSameInstant(zoneOffset), TimeType.DEPARTURE, StopScope.STRICT);
+                to.withOffsetSameInstant(zoneOffset), TimeType.DEPARTURE, StopScope.STRICT, RealtimeMode.REALTIME);
 
         return stopTimes.stream().map(StopTime::getDepartureTime).toList();
     }

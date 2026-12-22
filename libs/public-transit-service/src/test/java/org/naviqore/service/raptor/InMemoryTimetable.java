@@ -13,7 +13,7 @@ import java.util.*;
 
 /**
  * Timetable held in memory, without any schedule format behind it: one tram route from Alpha via Bravo to Charlie, with
- * a trip at 08:00 and at 09:00 on every day of 2026.
+ * a trip at 08:00 and at 09:00 on every day of 2026. It lists a boat besides the tram, which no route has.
  * <p>
  * Each stop, route, trip and calendar exists once, so identity equality is equality by ID.
  */
@@ -22,6 +22,8 @@ public class InMemoryTimetable implements Timetable {
     public static final ZoneId ZONE_ID = ZoneId.of("Europe/Zurich");
     public static final LocalDate START_DATE = LocalDate.of(2026, Month.JANUARY, 1);
     public static final LocalDate END_DATE = LocalDate.of(2026, Month.DECEMBER, 31);
+    public static final TravelMode BOAT = new TravelMode("boat", "Boat", TravelModeCategory.SHIP);
+    public static final TravelMode TRAM = new TravelMode("tram", "Tram", TravelModeCategory.TRAM);
 
     private final Map<String, InMemoryCalendar> calendars = new LinkedHashMap<>();
     private final Map<String, InMemoryStop> stops = new LinkedHashMap<>();
@@ -75,6 +77,16 @@ public class InMemoryTimetable implements Timetable {
     @Override
     public Map<String, ? extends Trip> getTrips() {
         return trips;
+    }
+
+    @Override
+    public List<TravelMode> getTravelModes() {
+        return List.of(BOAT, TRAM);
+    }
+
+    @Override
+    public Optional<String> getVersion() {
+        return Optional.empty();
     }
 
     @Override
@@ -191,7 +203,7 @@ public class InMemoryTimetable implements Timetable {
 
         @Override
         public TravelMode getTravelMode() {
-            return TravelMode.TRAM;
+            return TRAM;
         }
 
         @Override
@@ -232,6 +244,11 @@ public class InMemoryTimetable implements Timetable {
 
     private record InMemoryStopTime(Stop stop, Trip trip, ServiceDayTime arrival,
                                     ServiceDayTime departure) implements StopTime {
+
+        @Override
+        public OptionalInt stopSequence() {
+            return OptionalInt.empty();
+        }
 
         @Override
         public PickupDropOffType pickupType() {

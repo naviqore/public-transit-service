@@ -82,7 +82,7 @@ public class RaptorRouterBuilder {
      */
     // the stop of a slot is an index of the stops without slots
     @SuppressWarnings("javabugs:S6466")
-    private static StopContext addSlots(StopContext stopContext, TripTransfers tripTransfers) {
+    static StopContext addSlots(StopContext stopContext, TripTransfers tripTransfers) {
         if (tripTransfers.numberOfSlots() == 0) {
             return stopContext;
         }
@@ -252,7 +252,8 @@ public class RaptorRouterBuilder {
         TripTransfers compiledTripTransfers = tripTransfersBuilder.build();
         stopContext = addSlots(stopContext, compiledTripTransfers);
 
-        return new RaptorRouter(lookup, stopContext, routeTraversal, compiledTripTransfers, config);
+        return new RaptorRouter(lookup, stopContext, routeTraversal, compiledTripTransfers, config, firstServiceDay,
+                lastServiceDay);
     }
 
     /**

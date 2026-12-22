@@ -13,11 +13,9 @@ import org.naviqore.app.exception.StopNotFoundException;
 import org.naviqore.app.exception.ValidationException;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.util.Arrays;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -37,7 +35,7 @@ public class RoutingControllerTest {
         int validMinTransferDuration = 5;
         boolean validWheelchairAccessible = false;
         boolean validBikeAllowed = false;
-        EnumSet<TravelMode> validTravelModes = EnumSet.allOf(TravelMode.class);
+        Set<String> validTravelModes = Set.of();
 
         boolean hasWheelchairAccessible = true;
         boolean hasBikeAllowed = true;
@@ -65,7 +63,7 @@ public class RoutingControllerTest {
                         "The parameter 'bikeAllowed' is not supported by this service."),
                 Arguments.of("travelModesWhenServiceProvidesNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.of(TravelMode.BUS), hasWheelchairAccessible, hasBikeAllowed, false,
+                        validBikeAllowed, Set.of("BUS"), hasWheelchairAccessible, hasBikeAllowed, false,
                         "The parameter 'travelModes' is not supported by this service."),
                 Arguments.of("wheelchairAccessibleWhenServiceProvidesSupport", validTimeWindowDuration,
                         validMaxWalkDuration, validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, true,
@@ -76,25 +74,31 @@ public class RoutingControllerTest {
                         true, validTravelModes, hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
                 Arguments.of("travelModesWhenServiceProvidesSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.of(TravelMode.BUS), hasWheelchairAccessible, hasBikeAllowed,
+                        validBikeAllowed, Set.of("BUS"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
+                Arguments.of("allTravelModesWhenServiceProvidesSupport", validTimeWindowDuration, validMaxWalkDuration,
+                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
+                        validBikeAllowed, Set.of("BUS", "TRAM"), hasWheelchairAccessible, hasBikeAllowed,
                         hasTravelModes, null),
+                Arguments.of("unknownTravelMode", validTimeWindowDuration, validMaxWalkDuration, validMaxTransfers,
+                        validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible, validBikeAllowed,
+                        Set.of("BUS", "SHIP"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes,
+                        "Unknown travel mode 'SHIP'; those of the schedule are BUS, TRAM, see GET /schedule."),
+                Arguments.of("travelModeInAnotherCase", validTimeWindowDuration, validMaxWalkDuration,
+                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
+                        validBikeAllowed, Set.of("bus"), hasWheelchairAccessible, hasBikeAllowed, hasTravelModes,
+                        "Unknown travel mode 'bus'; those of the schedule are BUS, TRAM, see GET /schedule."),
                 Arguments.of("defaultWheelchairAccessibleWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, false, validBikeAllowed,
                         validTravelModes, false, hasBikeAllowed, hasTravelModes, null),
                 Arguments.of("defaultBikeAllowedWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
                         false, validTravelModes, hasWheelchairAccessible, false, hasTravelModes, null),
-                Arguments.of("defaultTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
-                        validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.allOf(TravelMode.class), hasWheelchairAccessible, hasBikeAllowed,
-                        false, null),
                 Arguments.of("emptyTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, EnumSet.noneOf(TravelMode.class), hasWheelchairAccessible, hasBikeAllowed,
-                        hasTravelModes, null),
+                        validBikeAllowed, Set.of(), hasWheelchairAccessible, hasBikeAllowed, false, null),
                 Arguments.of("nullTravelModesWhenNoSupport", validTimeWindowDuration, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
-                        validBikeAllowed, null, hasWheelchairAccessible, hasBikeAllowed, hasTravelModes, null),
+                        validBikeAllowed, null, hasWheelchairAccessible, hasBikeAllowed, false, null),
                 Arguments.of("timeWindowDurationOfTheMaximum",
                         NaviqoreProperties.Routing.DEFAULT_TIME_WINDOW_DURATION_MAXIMUM, validMaxWalkDuration,
                         validMaxTransfers, validMaxTravelDuration, validMinTransferDuration, validWheelchairAccessible,
@@ -111,14 +115,14 @@ public class RoutingControllerTest {
                                     OffsetDateTime departureDateTime) throws org.naviqore.service.exception.ConnectionRoutingException {
         return routingController.getConnections(sourceStopId, sourceLatitude, sourceLongitude, targetStopId,
                 targetLatitude, targetLongitude, departureDateTime, TimeType.DEPARTURE, 0, null, null, null, 0, false,
-                false, null);
+                false, null, RealtimeMode.REALTIME);
     }
 
     List<StopConnection> getIsolines(String sourceStopId, Double sourceLatitude, Double sourceLongitude,
                                      OffsetDateTime departureDateTime, TimeType timeType,
                                      boolean returnConnections) throws org.naviqore.service.exception.ConnectionRoutingException {
         return routingController.getIsolines(sourceStopId, sourceLatitude, sourceLongitude, departureDateTime, timeType,
-                0, null, null, null, 0, false, false, null, returnConnections);
+                0, null, null, null, 0, false, false, null, RealtimeMode.REALTIME, returnConnections);
     }
 
     @Nested
@@ -138,6 +142,39 @@ public class RoutingControllerTest {
                     departureDateTime);
 
             assertNotNull(connections);
+        }
+
+        @Test
+        void testRealtimeModeIsPassedToTheService() throws org.naviqore.service.exception.ConnectionRoutingException {
+            routingController.getConnections("A", null, null, "G", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
+                    0, null, null, null, 0, false, false, null, RealtimeMode.SCHEDULED);
+
+            assertNotNull(fakeService.getLastConfig());
+            assertEquals(org.naviqore.service.RealtimeMode.SCHEDULED, fakeService.getLastConfig().getRealtimeMode());
+        }
+
+        @Test
+        void testExpectedTimesBesideThePlannedOnes() throws org.naviqore.service.exception.ConnectionRoutingException {
+            fakeService.setDelay(Duration.ofMinutes(3));
+
+            List<Connection> connections = getConnections("A", null, null, "G", null, null, OffsetDateTime.now());
+
+            assertFalse(connections.isEmpty());
+            for (Connection connection : connections) {
+                assertEquals(connection.getDepartureTime().plusMinutes(3), connection.getExpectedDepartureTime());
+                assertEquals(connection.getArrivalTime().plusMinutes(3), connection.getExpectedArrivalTime());
+            }
+        }
+
+        @Test
+        void testNoExpectedTimesWithoutRealtime() throws org.naviqore.service.exception.ConnectionRoutingException {
+            List<Connection> connections = getConnections("A", null, null, "G", null, null, OffsetDateTime.now());
+
+            assertFalse(connections.isEmpty());
+            for (Connection connection : connections) {
+                assertNull(connection.getExpectedDepartureTime());
+                assertNull(connection.getExpectedArrivalTime());
+            }
         }
 
         @Test
@@ -240,7 +277,7 @@ public class RoutingControllerTest {
         @MethodSource("provideQueryConfigTestCombinations")
         void testQueryConfigValues(String name, Integer timeWindowDuration, Integer maxWalkDuration,
                                    Integer maxTransfers, Integer maxTravelDuration, int minTransferDuration,
-                                   boolean wheelchairAccessible, boolean bikeAllowed, EnumSet<TravelMode> travelModes,
+                                   boolean wheelchairAccessible, boolean bikeAllowed, Set<String> travelModes,
                                    boolean hasWheelchairAccessible, boolean hasBikeAllowed, boolean hasTravelModes,
                                    String errorMessage) throws org.naviqore.service.exception.ConnectionRoutingException {
 
@@ -251,13 +288,15 @@ public class RoutingControllerTest {
             if (errorMessage == null) {
                 routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(), TimeType.DEPARTURE,
                         timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration, minTransferDuration,
-                        wheelchairAccessible, bikeAllowed, travelModes);
+                        wheelchairAccessible, bikeAllowed, travelModes, RealtimeMode.REALTIME);
+                Set<String> expectedTravelModes = travelModes == null ? Set.of() : travelModes;
+                assertEquals(expectedTravelModes, Objects.requireNonNull(fakeService.getLastConfig()).getTravelModes());
             } else {
                 ValidationException exception = assertThrows(ValidationException.class,
                         () -> routingController.getConnections(null, 0., 0., null, 1., 1., OffsetDateTime.now(),
                                 TimeType.DEPARTURE, timeWindowDuration, maxWalkDuration, maxTransfers,
-                                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed,
-                                travelModes));
+                                maxTravelDuration, minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes,
+                                RealtimeMode.REALTIME));
                 assertEquals(errorMessage, exception.getMessage());
             }
         }
@@ -276,7 +315,7 @@ public class RoutingControllerTest {
             OffsetDateTime time = OffsetDateTime.now();
 
             List<StopConnection> stopConnections = routingController.getIsolines(sourceStopId, null, null, time,
-                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, false);
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.REALTIME, false);
 
             assertNotNull(stopConnections);
 
@@ -292,12 +331,29 @@ public class RoutingControllerTest {
         }
 
         @Test
+        void testExpectedTimesToAStop() throws org.naviqore.service.exception.ConnectionRoutingException {
+            fakeService.setDelay(Duration.ofMinutes(3));
+
+            List<StopConnection> stopConnections = routingController.getIsolines("A", null, null, null,
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.SCHEDULED, false);
+
+            assertFalse(stopConnections.isEmpty());
+            assertNotNull(fakeService.getLastConfig());
+            assertEquals(org.naviqore.service.RealtimeMode.SCHEDULED, fakeService.getLastConfig().getRealtimeMode());
+            for (StopConnection stopConnection : stopConnections) {
+                assertEquals(stopConnection.getDepartureTime().plusMinutes(3),
+                        stopConnection.getExpectedDepartureTime());
+                assertEquals(stopConnection.getArrivalTime().plusMinutes(3), stopConnection.getExpectedArrivalTime());
+            }
+        }
+
+        @Test
         void testFromStopReturnConnectionsTrue() throws org.naviqore.service.exception.ConnectionRoutingException {
             String sourceStopId = "A";
             OffsetDateTime expectedStartTime = OffsetDateTime.now();
 
             List<StopConnection> stopConnections = routingController.getIsolines(sourceStopId, null, null, null,
-                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, true);
+                    TimeType.DEPARTURE, 0, 30, 2, 120, 5, false, false, null, RealtimeMode.REALTIME, true);
 
             assertNotNull(stopConnections);
 
@@ -547,7 +603,7 @@ public class RoutingControllerTest {
         @MethodSource("provideQueryConfigTestCombinations")
         void testQueryConfigValues(String name, Integer timeWindowDuration, Integer maxWalkDuration,
                                    Integer maxTransfers, Integer maxTravelDuration, int minTransferDuration,
-                                   boolean wheelchairAccessible, boolean bikeAllowed, EnumSet<TravelMode> travelModes,
+                                   boolean wheelchairAccessible, boolean bikeAllowed, Set<String> travelModes,
                                    boolean hasWheelchairAccessible, boolean hasBikeAllowed, boolean hasTravelModes,
                                    String errorMessage) throws org.naviqore.service.exception.ConnectionRoutingException {
 
@@ -558,12 +614,13 @@ public class RoutingControllerTest {
             if (errorMessage == null) {
                 routingController.getIsolines("A", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
                         timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration, minTransferDuration,
-                        wheelchairAccessible, bikeAllowed, travelModes, false);
+                        wheelchairAccessible, bikeAllowed, travelModes, RealtimeMode.REALTIME, false);
             } else {
                 ValidationException exception = assertThrows(ValidationException.class,
                         () -> routingController.getIsolines("A", null, null, OffsetDateTime.now(), TimeType.DEPARTURE,
                                 timeWindowDuration, maxWalkDuration, maxTransfers, maxTravelDuration,
-                                minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes, false));
+                                minTransferDuration, wheelchairAccessible, bikeAllowed, travelModes,
+                                RealtimeMode.REALTIME, false));
                 assertEquals(errorMessage, exception.getMessage());
             }
         }

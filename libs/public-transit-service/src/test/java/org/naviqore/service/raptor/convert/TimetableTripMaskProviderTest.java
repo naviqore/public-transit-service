@@ -8,7 +8,6 @@ import org.naviqore.gtfs.schedule.model.GtfsScheduleBuilder;
 import org.naviqore.gtfs.schedule.type.ExceptionType;
 import org.naviqore.gtfs.schedule.type.HierarchicalVehicleType;
 import org.naviqore.raptor.QueryConfig;
-import org.naviqore.raptor.TravelMode;
 import org.naviqore.raptor.router.RaptorTripMaskProvider;
 import org.naviqore.timetable.type.AccessibilityInformation;
 import org.naviqore.timetable.type.BikeInformation;
@@ -31,40 +30,46 @@ public class TimetableTripMaskProviderTest {
 
     static Stream<Arguments> provideTestCases() {
         List<Arguments> argumentsList = new ArrayList<>();
-        argumentsList.add(Arguments.of("Weekday, all travel modes, all accessibility, all bike", WEEKDAY,
-                QueryConfig.defaults()));
-        argumentsList.add(Arguments.of("Weekend, all travel modes, all accessibility, all bike", WEEKEND,
-                QueryConfig.defaults()));
-        argumentsList.add(Arguments.of("Exception, all travel modes, all accessibility, all bike", EXCEPTION,
-                QueryConfig.defaults()));
-        argumentsList.add(Arguments.of("Weekday, bus only, all accessibility, all bike", WEEKDAY,
-                QueryConfig.builder().travelModes(EnumSet.of(TravelMode.BUS)).build()));
-        argumentsList.add(Arguments.of("Weekday, bus and tram, all accessibility, all bike", WEEKDAY,
-                QueryConfig.builder().travelModes(EnumSet.of(TravelMode.BUS, TravelMode.TRAM)).build()));
-        argumentsList.add(Arguments.of("Weekday, all travel modes, accessible only, all bike", WEEKDAY,
-                QueryConfig.builder().wheelchairAccessible(true).build()));
-        argumentsList.add(Arguments.of("Weekday, all travel modes, all accessibility, bike allowed", WEEKDAY,
-                QueryConfig.builder().bikeAllowed(true).build()));
-        argumentsList.add(Arguments.of("Weekday, bus only, accessible only, bike allowed", WEEKDAY,
-                QueryConfig.builder()
-                        .travelModes(EnumSet.of(TravelMode.BUS))
-                        .wheelchairAccessible(true)
-                        .bikeAllowed(true)
-                        .build()));
+        QueryConfig defaults = QueryConfig.defaults();
+        QueryConfig accessible = QueryConfig.builder().wheelchairAccessible(true).build();
+        QueryConfig bike = QueryConfig.builder().bikeAllowed(true).build();
+        QueryConfig accessibleWithBike = QueryConfig.builder().wheelchairAccessible(true).bikeAllowed(true).build();
+        argumentsList.add(
+                Arguments.of("Weekday, all travel modes, all accessibility, all bike", WEEKDAY, Set.of(), defaults));
+        argumentsList.add(
+                Arguments.of("Weekend, all travel modes, all accessibility, all bike", WEEKEND, Set.of(), defaults));
+        argumentsList.add(Arguments.of("Exception, all travel modes, all accessibility, all bike", EXCEPTION, Set.of(),
+                defaults));
+        argumentsList.add(
+                Arguments.of("Weekday, bus only, all accessibility, all bike", WEEKDAY, Set.of("BUS"), defaults));
+        argumentsList.add(
+                Arguments.of("Weekday, bus and tram, all accessibility, all bike", WEEKDAY, Set.of("BUS", "TRAM"),
+                        defaults));
+        argumentsList.add(
+                Arguments.of("Weekday, rail only, all accessibility, all bike", WEEKDAY, Set.of("RAIL"), defaults));
+        argumentsList.add(Arguments.of("Weekday, all travel modes by id, all accessibility, all bike", WEEKDAY,
+                Set.of("BUS", "TRAM", "RAIL"), defaults));
+        argumentsList.add(
+                Arguments.of("Weekday, all travel modes, accessible only, all bike", WEEKDAY, Set.of(), accessible));
+        argumentsList.add(
+                Arguments.of("Weekday, all travel modes, all accessibility, bike allowed", WEEKDAY, Set.of(), bike));
+        argumentsList.add(Arguments.of("Weekday, bus only, accessible only, bike allowed", WEEKDAY, Set.of("BUS"),
+                accessibleWithBike));
 
         return argumentsList.stream();
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("provideTestCases")
-    void testMasks(String name, LocalDate date, QueryConfig queryConfig) {
-        TimetableTripMaskProvider provider = new TimetableTripMaskProvider(Utilities.prepareSchedule());
+    void testMasks(String name, LocalDate date, Set<String> travelModes, QueryConfig filters) {
+        GtfsSchedule schedule = Utilities.prepareSchedule();
+        TimetableTripMaskProvider provider = new TimetableTripMaskProvider(schedule);
         provider.setTripIds(Utilities.getTripIds());
+        long travelModeMask = new TravelModeIndex(schedule).getMask(travelModes);
+        QueryConfig queryConfig = filters.toBuilder().travelModes(travelModeMask).build();
 
-        List<String> expectedRoutes = queryConfig.getTravelModes()
-                .stream()
+        Collection<String> expectedRoutes = travelModes.isEmpty() ? Utilities.TRAVEL_MODE_MAP.values() : travelModes.stream()
                 .map(Utilities.TRAVEL_MODE_MAP::get)
-                .filter(Objects::nonNull)
                 .toList();
 
         String[] expectedServiceIds = date.equals(WEEKDAY) ? new String[]{"weekdays"} : date.equals(
@@ -110,8 +115,8 @@ public class TimetableTripMaskProviderTest {
         private static final BikeInformation[] BIKE_VALUES = {BikeInformation.UNKNOWN, BikeInformation.ALLOWED,
                 BikeInformation.NOT_ALLOWED};
         private static final int NUM_TRIPS_PER_ROUTE = SERVICE_IDS.length * ACCESSIBILITY_VALUES.length * BIKE_VALUES.length;
-        private static final Map<TravelMode, String> TRAVEL_MODE_MAP = Map.of(TravelMode.BUS, "route1", TravelMode.TRAM,
-                "route2", TravelMode.RAIL, "route3");
+        private static final Map<String, String> TRAVEL_MODE_MAP = Map.of("BUS", "route1", "TRAM", "route2", "RAIL",
+                "route3");
 
         private static GtfsSchedule prepareSchedule() {
             GtfsScheduleBuilder builder = GtfsSchedule.builder();

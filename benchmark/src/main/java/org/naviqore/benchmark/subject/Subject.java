@@ -26,6 +26,16 @@ public interface Subject {
     void build();
 
     /**
+     * Applies a realtime update to the service built: reads a GTFS Realtime feed, a snapshot of the trip updates, and
+     * replaces the service with the service with the update, as an application does on each update.
+     *
+     * @param feed the path of the file of the feed, in the protocol buffer format
+     * @return the wall time of the update in nanoseconds, the part of it spent reading the feed, and the timestamp of
+     * the update in seconds since the epoch
+     */
+    long[] realtime(String feed);
+
+    /**
      * Returns what the libraries logged at info level or above while reading the feed and building the service, one
      * line per event: its time in milliseconds since the epoch, the logger and the message, separated by tabs.
      */
@@ -53,6 +63,18 @@ public interface Subject {
      * @param seed  the seed of the random draws
      */
     List<String> randomStops(int count, long seed);
+
+    /**
+     * Returns calls of the trips the last realtime update changes, drawn at random: of the trips that run, at stops
+     * they do not skip, leaving in the hours after the update. A call is its stop, its expected departure and arrival
+     * in seconds since the epoch, its position on the trip and the number of calls of the trip, separated by spaces.
+     * Without a realtime update, there are none.
+     *
+     * @param count the number of calls, at most
+     * @param hours the hours after the timestamp of the update the calls leave in
+     * @param seed  the seed of the random draws
+     */
+    List<String> realtimeCalls(int count, int hours, long seed);
 
     /**
      * Answers a query: a line per connection in the order of the service, or a line per stop an isoline reaches, sorted

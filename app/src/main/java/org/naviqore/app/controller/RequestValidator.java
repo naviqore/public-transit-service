@@ -4,12 +4,8 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.naviqore.app.dto.StopType;
-import org.naviqore.app.dto.TravelMode;
 import org.naviqore.app.exception.*;
-import org.naviqore.service.PublicTransitService;
-import org.naviqore.service.RoutingFeatures;
-import org.naviqore.service.ScheduleInformationService;
-import org.naviqore.service.Stop;
+import org.naviqore.service.*;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
 import java.time.LocalDateTime;
@@ -17,8 +13,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Validator for all REST API request parameters and business rules.
@@ -168,8 +165,7 @@ final class RequestValidator {
      */
     static void validateRoutingFeatureSupport(int maximumWalkDuration, int maximumTransfers, int maximumTravelDuration,
                                               int minimumTransferDuration, boolean wheelchairAccessible,
-                                              boolean bikeAllowed, EnumSet<TravelMode> travelModes,
-                                              RoutingFeatures features) {
+                                              boolean bikeAllowed, Set<String> travelModes, RoutingFeatures features) {
         if (maximumWalkDuration != Integer.MAX_VALUE && !features.supportsMaximumWalkDuration()) {
             throw unsupportedParameter("maxWalkDuration");
         }
@@ -188,8 +184,27 @@ final class RequestValidator {
         if (bikeAllowed && !features.supportsBikeAllowed()) {
             throw unsupportedParameter("bikeAllowed");
         }
-        if (!travelModes.containsAll(EnumSet.allOf(TravelMode.class)) && !features.supportsTravelModes()) {
+        if (!travelModes.isEmpty() && !features.supportsTravelModes()) {
             throw unsupportedParameter("travelModes");
+        }
+    }
+
+    /**
+     * Validates that the travel modes of a routing query are travel modes of the schedule.
+     *
+     * @throws InvalidParametersException if a travel mode is not one of the schedule
+     */
+    static void validateTravelModes(Set<String> travelModes, ScheduleInformationService service) {
+        if (travelModes.isEmpty()) {
+            return;
+        }
+        List<String> ids = service.getTravelModes().stream().map(TravelMode::id).toList();
+        for (String travelMode : travelModes) {
+            if (!ids.contains(travelMode)) {
+                throw new InvalidParametersException(
+                        String.format("Unknown travel mode '%s'; those of the schedule are %s, see GET /schedule.",
+                                travelMode, String.join(", ", ids)));
+            }
         }
     }
 

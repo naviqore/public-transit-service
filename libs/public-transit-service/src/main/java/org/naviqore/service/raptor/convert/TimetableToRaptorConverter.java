@@ -41,9 +41,20 @@ public class TimetableToRaptorConverter {
 
     public TimetableToRaptorConverter(RaptorConfig config, Timetable schedule,
                                       List<TransferGenerator> transferGenerators) {
+        this(config, schedule, new RoutePartitioner(schedule), transferGenerators);
+    }
+
+    /**
+     * @param config             the configuration of the router.
+     * @param schedule           the timetable.
+     * @param partitioner        the sub-routes of the timetable, which are the routes of the router.
+     * @param transferGenerators the generators of the walks between stops, by their priority.
+     */
+    public TimetableToRaptorConverter(RaptorConfig config, Timetable schedule, RoutePartitioner partitioner,
+                                      List<TransferGenerator> transferGenerators) {
         this.schedule = schedule;
         this.transferGenerators = transferGenerators;
-        this.partitioner = new RoutePartitioner(schedule);
+        this.partitioner = partitioner;
         this.builder = RaptorRouter.builder(config);
     }
 

@@ -19,10 +19,13 @@ import org.naviqore.service.ScheduleInformationService;
 import org.naviqore.service.Validity;
 import org.naviqore.utils.spatial.GeoCoordinate;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -74,9 +77,48 @@ public class ScheduleControllerTest {
             org.naviqore.app.dto.ScheduleInfo scheduleInfo = scheduleController.getScheduleInfo();
             assertEquals(hasWheelchairAccessible, scheduleInfo.isHasWheelchairAccessible());
             assertEquals(hasBikeAllowed, scheduleInfo.isHasBikeAllowed());
-            assertEquals(hasTravelModes, scheduleInfo.isHasTravelModes());
+            assertEquals(hasTravelModes, !scheduleInfo.getTravelModes().isEmpty());
             assertEquals(expStartDate, scheduleInfo.getScheduleValidity().getStartDate());
             assertEquals(expEndDate, scheduleInfo.getScheduleValidity().getEndDate());
+        }
+
+        @Test
+        void shouldListTheTravelModes() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+            fakeService.setHasTravelModes(true);
+
+            List<TravelMode> travelModes = new ScheduleController(fakeService).getScheduleInfo().getTravelModes();
+
+            assertEquals(List.of("BUS", "TRAM"), travelModes.stream().map(TravelMode::getId).toList());
+            assertEquals(List.of("Bus", "Tram"), travelModes.stream().map(TravelMode::getName).toList());
+            assertEquals(List.of(TravelModeCategory.BUS, TravelModeCategory.TRAM),
+                    travelModes.stream().map(TravelMode::getCategory).toList());
+        }
+
+        @Test
+        void shouldGiveTheStateOfTheData() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+            Instant loadedAt = Instant.parse("2026-12-14T03:00:00Z");
+            Instant realtimeUpdatedAt = Instant.parse("2026-12-14T10:05:00Z");
+            fakeService.setScheduleVersion("2026-12-14");
+            fakeService.setScheduleLoadedAt(loadedAt);
+            fakeService.setRealtimeUpdatedAt(realtimeUpdatedAt);
+
+            org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
+
+            assertEquals("2026-12-14", scheduleInfo.getScheduleVersion());
+            assertEquals(loadedAt.atOffset(ZoneOffset.UTC), scheduleInfo.getScheduleLoadedAt());
+            assertEquals(realtimeUpdatedAt.atOffset(ZoneOffset.UTC), scheduleInfo.getRealtimeUpdatedAt());
+        }
+
+        @Test
+        void shouldLeaveOutTheVersionAndTheRealtimeUpdateTheServiceDoesNotHave() {
+            FakePublicTransitService fakeService = new FakePublicTransitService();
+
+            org.naviqore.app.dto.ScheduleInfo scheduleInfo = new ScheduleController(fakeService).getScheduleInfo();
+
+            assertNull(scheduleInfo.getScheduleVersion());
+            assertNull(scheduleInfo.getRealtimeUpdatedAt());
         }
     }
 
@@ -190,14 +232,16 @@ public class ScheduleControllerTest {
 
             org.naviqore.service.Stop serviceStop = mock(org.naviqore.service.Stop.class);
             when(scheduleInformationService.getStopById(stopId)).thenReturn(serviceStop);
-            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any())).thenReturn(List.of());
+            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any(), any())).thenReturn(
+                    List.of());
 
             List<StopEvent> result = scheduleController.getStopTimes(stopId, fromTime, null, TimeType.DEPARTURE,
-                    StopScope.CHILDREN, limit);
+                    StopScope.CHILDREN, RealtimeMode.REALTIME, limit);
 
             assertNotNull(result);
             verify(scheduleInformationService).getStopTimes(eq(serviceStop), eq(fromTime), eq(expectedUntil),
-                    eq(org.naviqore.service.TimeType.DEPARTURE), eq(org.naviqore.service.StopScope.CHILDREN));
+                    eq(org.naviqore.service.TimeType.DEPARTURE), eq(org.naviqore.service.StopScope.CHILDREN),
+                    eq(org.naviqore.service.RealtimeMode.REALTIME));
         }
 
         @Test
@@ -212,18 +256,46 @@ public class ScheduleControllerTest {
             org.naviqore.service.StopTime st1 = mock(org.naviqore.service.StopTime.class);
             org.naviqore.service.StopTime st2 = mock(org.naviqore.service.StopTime.class);
             org.naviqore.service.Trip trip1 = mock(org.naviqore.service.Trip.class, RETURNS_DEEP_STUBS);
-            when(trip1.getRoute().getTravelMode()).thenReturn(org.naviqore.service.TravelMode.BUS);
+            when(trip1.getRoute().getTravelMode()).thenReturn(FakePublicTransitService.BUS);
             when(st1.getStop()).thenReturn(serviceStop);
             when(st1.getTrip()).thenReturn(trip1);
-            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any())).thenReturn(
+            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any(), any())).thenReturn(
                     List.of(st1, st2));
 
             List<StopEvent> result = scheduleController.getStopTimes(stopId, fromTime, untilTime, TimeType.ARRIVAL,
-                    StopScope.CHILDREN, limit);
+                    StopScope.CHILDREN, RealtimeMode.SCHEDULED, limit);
 
             assertEquals(1, result.size());
             verify(scheduleInformationService).getStopTimes(eq(serviceStop), eq(fromTime), eq(untilTime),
-                    eq(org.naviqore.service.TimeType.ARRIVAL), eq(org.naviqore.service.StopScope.CHILDREN));
+                    eq(org.naviqore.service.TimeType.ARRIVAL), eq(org.naviqore.service.StopScope.CHILDREN),
+                    eq(org.naviqore.service.RealtimeMode.SCHEDULED));
+        }
+
+        @Test
+        void shouldGiveExpectedAndPlannedTimes() throws org.naviqore.service.exception.StopNotFoundException {
+            String stopId = "stopId";
+            OffsetDateTime fromTime = OffsetDateTime.now();
+            OffsetDateTime expectedTime = fromTime.plusMinutes(3);
+
+            org.naviqore.service.Stop serviceStop = mock(org.naviqore.service.Stop.class);
+            when(scheduleInformationService.getStopById(stopId)).thenReturn(serviceStop);
+            org.naviqore.service.StopTime stopTime = mock(org.naviqore.service.StopTime.class);
+            org.naviqore.service.Trip trip = mock(org.naviqore.service.Trip.class, RETURNS_DEEP_STUBS);
+            when(trip.getRoute().getTravelMode()).thenReturn(FakePublicTransitService.BUS);
+            when(stopTime.getStop()).thenReturn(serviceStop);
+            when(stopTime.getTrip()).thenReturn(trip);
+            when(stopTime.getDepartureTime()).thenReturn(fromTime);
+            when(stopTime.getExpectedDepartureTime()).thenReturn(Optional.of(expectedTime));
+            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any(), any())).thenReturn(
+                    List.of(stopTime));
+
+            List<StopEvent> result = scheduleController.getStopTimes(stopId, fromTime, null, TimeType.DEPARTURE,
+                    StopScope.CHILDREN, RealtimeMode.REALTIME, 10);
+
+            StopTime departure = result.getFirst().getStopTime();
+            assertEquals(fromTime, departure.getDepartureTime());
+            assertEquals(expectedTime, departure.getExpectedDepartureTime());
+            assertNull(departure.getExpectedArrivalTime());
         }
 
         @Test
@@ -232,14 +304,15 @@ public class ScheduleControllerTest {
 
             org.naviqore.service.Stop serviceStop = mock(org.naviqore.service.Stop.class);
             when(scheduleInformationService.getStopById(stopId)).thenReturn(serviceStop);
-            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any())).thenReturn(
+            when(scheduleInformationService.getStopTimes(any(), any(), any(), any(), any(), any())).thenReturn(
                     Collections.emptyList());
 
-            scheduleController.getStopTimes(stopId, null, null, TimeType.DEPARTURE, StopScope.CHILDREN, 10);
+            scheduleController.getStopTimes(stopId, null, null, TimeType.DEPARTURE, StopScope.CHILDREN,
+                    RealtimeMode.REALTIME, 10);
 
             verify(scheduleInformationService).getStopTimes(eq(serviceStop), any(OffsetDateTime.class),
                     any(OffsetDateTime.class), eq(org.naviqore.service.TimeType.DEPARTURE),
-                    eq(org.naviqore.service.StopScope.CHILDREN));
+                    eq(org.naviqore.service.StopScope.CHILDREN), eq(org.naviqore.service.RealtimeMode.REALTIME));
         }
 
         @Test
@@ -250,7 +323,7 @@ public class ScheduleControllerTest {
 
             StopNotFoundException exception = assertThrows(StopNotFoundException.class,
                     () -> scheduleController.getStopTimes(stopId, null, null, TimeType.DEPARTURE, StopScope.CHILDREN,
-                            10));
+                            RealtimeMode.REALTIME, 10));
 
             assertEquals("Stop with ID 'stopId' not found.", exception.getMessage());
         }
@@ -263,7 +336,7 @@ public class ScheduleControllerTest {
 
             InvalidParametersException exception = assertThrows(InvalidParametersException.class,
                     () -> scheduleController.getStopTimes(stopId, from, until, TimeType.DEPARTURE, StopScope.CHILDREN,
-                            10));
+                            RealtimeMode.REALTIME, 10));
             assertEquals("Until date time must be after from date time.", exception.getMessage());
         }
     }
